@@ -22,11 +22,11 @@ type Row = {
 };
 type Data = { rows: Row[]; mrrCents: number; pendingInvoices: Inv[] };
 
-const TONE: Record<SubStatus, Tone> = { TESTE: "info", ATIVA: "success", ATRASADA: "danger", SUSPENSA: "danger", CANCELADA: "neutral", CORTESIA: "purple" };
+const TONE: Record<SubStatus, Tone> = { PENDENTE: "warning", TESTE: "info", ATIVA: "success", ATRASADA: "danger", SUSPENSA: "danger", CANCELADA: "neutral", CORTESIA: "purple" };
 const d = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "—");
 const FILTERS = [
   { key: "TODAS", label: "Todas" },
-  { key: "TESTE", label: "Em teste" },
+  { key: "PENDENTE", label: "Aguardando pagamento" },
   { key: "PAGANTES", label: "Pagantes" },
   { key: "PROBLEMA", label: "Atrasadas/suspensas" },
   { key: "CANCELADA", label: "Canceladas" },
@@ -54,7 +54,7 @@ export function PlatformView({ data, mode, pixConfigured }: { data: Data; mode: 
         items={[
           { label: "Receita mensal recorrente", value: formatBRL(data.mrrCents), hint: "anuais contam 1/12" },
           { label: "Lojas pagantes", value: String(count((r) => r.subscription.status === "ATIVA" || r.subscription.status === "ATRASADA")) },
-          { label: "Em teste grátis", value: String(count((r) => r.subscription.status === "TESTE")), tone: "info" },
+          { label: "Aguardando 1º pagamento", value: String(count((r) => r.subscription.status === "PENDENTE")), tone: "warning" },
           { label: "Atrasadas ou suspensas", value: String(count((r) => ["ATRASADA", "SUSPENSA"].includes(r.subscription.status))), tone: "danger" },
           { label: "Pagamentos a confirmar", value: String(data.pendingInvoices.length), tone: data.pendingInvoices.length ? "warning" : "neutral" },
         ]}
@@ -164,7 +164,8 @@ export function PlatformView({ data, mode, pixConfigured }: { data: Data; mode: 
 
 function next(r: Row) {
   const s = r.subscription;
-  if (s.status === "TESTE") return `Teste até ${d(s.trialEndsAt)}`;
+  if (s.status === "PENDENTE") return "Aguardando 1º pagamento";
+  if (s.status === "TESTE") return `Acesso temporário até ${d(s.trialEndsAt)}`;
   if (s.status === "CORTESIA") return `Cortesia até ${d(s.periodEnd)}`;
   if (s.status === "ATRASADA") return "Fatura vencida";
   if (s.status === "SUSPENSA") return "Só consulta";
@@ -237,8 +238,8 @@ function ManageModal({ row, onClose, cmd, pending }: { row: Row; onClose: () => 
 
         <section className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2 rounded-xl border border-line p-4">
-            <h3 className="font-semibold text-ink">Teste grátis</h3>
-            <p className="text-xs text-ink-3">Libera a loja por mais dias, mesmo se o teste já acabou.</p>
+            <h3 className="font-semibold text-ink">Acesso temporário</h3>
+            <p className="text-xs text-ink-3">Libera a loja por alguns dias sem pagamento (exceção; o normal é confirmar o Pix).</p>
             <div className="flex gap-2">
               <Button size="sm" variant="secondary" disabled={pending} onClick={() => act({ type: "extendTrial", orgId: row.id, days: 7 })}>
                 +7 dias

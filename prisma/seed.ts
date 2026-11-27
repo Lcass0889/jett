@@ -48,6 +48,8 @@ async function main() {
     company: { displayName: "Loja Movimento", segment: "Artigos esportivos — loja física, online e B2B", email: "contato@lojamovimento.example", phone: "(11) 4000-0000", businessHours: "Seg. a sex., 9h às 18h; sáb., 9h às 13h" },
   });
   const org = await prisma.organization.create({ data: { name: "Loja Movimento (fictícia)", slug: "loja-movimento", settings: JSON.stringify(settings) } });
+  // demonstração local: acesso liberado sem cobrança
+  await prisma.subscription.create({ data: { organizationId: org.id, plan: "PROFISSIONAL", status: "CORTESIA", method: "PIX" } });
   const mk = async (name: string, email: string, role: string) => {
     const u = await prisma.user.create({ data: { name, email, passwordHash: pw } });
     await prisma.membership.create({ data: { organizationId: org.id, userId: u.id, role } });
@@ -219,6 +221,7 @@ async function main() {
 
   // ---------------- segunda organização (isolamento)
   const org2 = await prisma.organization.create({ data: { name: "Distribuidora Horizonte (fictícia)", slug: "distribuidora-horizonte", settings: JSON.stringify(orgSettingsSchema.parse({ dataMode: "DEMO" })) } });
+  await prisma.subscription.create({ data: { organizationId: org2.id, plan: "PROFISSIONAL", status: "CORTESIA", method: "PIX" } });
   const u2 = await prisma.user.create({ data: { name: "Bruno Teixeira", email: "admin@horizonte.local", passwordHash: pw } });
   await prisma.membership.create({ data: { organizationId: org2.id, userId: u2.id, role: "ADMIN" } });
   const B: Ctx = { orgId: org2.id, userId: u2.id, role: "ADMIN", actorType: "USER", tz: org2.timezone };

@@ -1,9 +1,10 @@
 /**
- * Assinatura das lojas: teste grátis, planos, faturas, atraso, suspensão (só consulta) e cancelamento.
+ * Assinatura das lojas: planos, faturas, atraso, suspensão (só consulta) e cancelamento. Sem teste grátis.
  *
  * Regras:
- * - Conta nova (ou conta antiga sem assinatura) começa em TESTE por 14 dias.
- * - Fim do teste sem assinar → SUSPENSA (só consulta). Nada é apagado.
+ * - Conta nova nasce PENDENTE (aguardando o primeiro pagamento), com a primeira fatura já emitida.
+ *   Nada funciona até o pagamento ser confirmado; aí ela vira ATIVA e o período começa no dia do pagamento.
+ * - Contas criadas pela equipe do Jett (org:create) também nascem PENDENTE, ou em CORTESIA (sem cobrança).
  * - Fatura não paga no vencimento → ATRASADA; depois de 7 dias de tolerância → SUSPENSA.
  * - Subir de plano vale na hora (fatura só da diferença proporcional); descer vale na renovação.
  * - Cancelar vale no fim do período pago; depois a conta fica CANCELADA (só consulta).
@@ -19,7 +20,6 @@ import {
   INVOICE_DUE_DAYS,
   METHOD_LABEL,
   PLANS,
-  TRIAL_DAYS,
   TRIAL_REMINDER_DAYS,
   isPlanId,
   priceOf,
@@ -48,18 +48,18 @@ export type Sub = Subscription;
 
 // ---------------------------------------------------------------- leitura
 
-/** Assinatura da organização; cria o teste grátis na primeira vez (inclusive para contas antigas). */
+/** Assinatura da organização; na primeira vez cria como "aguardando pagamento" (não existe acesso grátis). */
 export async function getSubscription(orgId: string, db: Db = prisma): Promise<Sub> {
   const s = await db.subscription.findUnique({ where: { organizationId: orgId } });
   if (s) return s;
   return db.subscription.upsert({
     where: { organizationId: orgId },
-    create: { organizationId: orgId, plan: "PROFISSIONAL", cycle: "MENSAL", status: "TESTE", trialEndsAt: addDaysTo(new Date(), TRIAL_DAYS), provider: billingMode() === "simulation" ? "SIMULACAO" : "MANUAL" },
+    create: { organizationId: orgId, plan: "PROFISSIONAL", cycle: "MENSAL", status: "PENDENTE", method: "PIX", provider: billingMode() === "simulation" ? "SIMULACAO" : "MANUAL" },
     update: {},
   });
 }
 
-export const isLocked = (status: string) => status === "SUSPENSA" || status === "CANCELADA";
+export const isLocked = (status: string) => status === "SUSPENSA" || status === "CANCELADA" || status === "PENDENTE";
 
 /** Situação já com os prazos aplicados (chamar antes de decidir qualquer coisa). */
 export async function syncSubscription(orgId: string, now = new Date()): Promise<Sub> {
@@ -80,6 +80,12 @@ export async function syncSubscription(orgId: string, now = new Date()): Promise
   if (s.status === "CORTESIA" && s.periodEnd && s.periodEnd <= now) {
     Object.assign(changes, { status: "SUSPENSA", suspendedAt: now });
     events.push(() => tell(orgId, "TESTE_FIM"));
+  }
+
+  // aguardando o primeiro pagamento e sem fatura (ex.: conta antiga): emite a primeira mensalidade
+  if (s.status === "PENDENTE" && !(await prisma.invoice.count({ where: { organizationId: orgId, status: { in: ["ABERTA", "VENCIDA", "PAGA"] } } }))) {
+    await issueFirstInvoice(prisma, s);
+    events.push(() => tell(orgId, "FATURA_NOVA"));
   }
 
   // renovação ou fim do período pago
@@ -142,7 +148,9 @@ export async function assertWritable(orgId: string) {
   if (isLocked(s.status)) {
     throw new AppError(
       402,
-      s.status === "CANCELADA"
+      s.status === "PENDENTE"
+        ? "A conta é liberada assim que o pagamento da primeira mensalidade for confirmado. Veja como pagar em Configurações → Plano e cobrança."
+        : s.status === "CANCELADA"
         ? "A assinatura desta loja foi cancelada. A conta está só para consulta. Para voltar, reative em Configurações → Plano e cobrança."
         : "A conta está só para consulta até a assinatura ser regularizada. O administrador resolve em Configurações → Plano e cobrança.",
       "ASSINATURA_SUSPENSA",
@@ -206,7 +214,7 @@ async function nextInvoiceNumber(db: Db) {
   return `JT-${year}-${String(c.value).padStart(6, "0")}`;
 }
 
-async function issueInvoice(db: Db, s: Sub, i: { kind: string; description: string; amountCents: number; dueDate: Date; periodStart?: Date; periodEnd?: Date }) {
+export async function issueInvoice(db: Db, s: Sub, i: { kind: string; description: string; amountCents: number; dueDate: Date; periodStart?: Date; periodEnd?: Date }) {
   const method = (s.method as PayMethod | null) ?? "PIX";
   // simulação com cartão: cobrança aprovada na hora (no provedor real, a confirmação chega por aviso automático)
   const paidNow = billingMode() === "simulation" && method === "CARTAO";
@@ -229,6 +237,13 @@ async function issueInvoice(db: Db, s: Sub, i: { kind: string; description: stri
   });
 }
 
+/** Primeira mensalidade de uma conta nova (vence em 3 dias). O período só começa quando o pagamento é confirmado. */
+export async function issueFirstInvoice(db: Db, s: Sub) {
+  const plan = s.plan as PlanId;
+  const cycle = s.cycle as Cycle;
+  return issueInvoice(db, s, { kind: "ASSINATURA", description: `Plano ${PLANS[plan].name} ${cycle === "ANUAL" ? "anual" : "mensal"} — primeira ${cycle === "ANUAL" ? "anuidade" : "mensalidade"}`, amountCents: priceOf(plan, cycle), dueDate: addDaysTo(new Date(), INVOICE_DUE_DAYS) });
+}
+
 /** Pagamento confirmado (pela equipe do Jett no modo manual, ou pela simulação). Regulariza a conta. */
 export async function markInvoicePaid(invoiceId: string, confirmedBy: string, actor: Pick<Ctx, "orgId" | "userId" | "actorType"> | null = null) {
   const inv = await prisma.invoice.findUnique({ where: { id: invoiceId } });
@@ -240,8 +255,8 @@ export async function markInvoicePaid(invoiceId: string, confirmedBy: string, ac
     const p = await tx.invoice.update({ where: { id: inv.id }, data: { status: "PAGA", paidAt: now, confirmedBy } });
     const s = await tx.subscription.findUnique({ where: { organizationId: inv.organizationId } });
     const stillOpen = await tx.invoice.count({ where: { organizationId: inv.organizationId, status: "VENCIDA" } });
-    if (s && (s.status === "ATRASADA" || s.status === "SUSPENSA") && stillOpen === 0) {
-      // suspensa por fim de teste e sem período: o pagamento abre um período novo a partir de hoje
+    if (s && (s.status === "ATRASADA" || s.status === "SUSPENSA" || s.status === "PENDENTE") && stillOpen === 0) {
+      // primeiro pagamento (ou conta sem período): abre um período novo a partir de hoje
       const needsPeriod = !s.periodEnd || s.periodEnd <= now;
       await tx.subscription.update({
         where: { id: s.id },
@@ -291,7 +306,12 @@ export async function choosePlan(ctx: Ctx, plan: string, cycle: string) {
   const curPlan = s.plan as PlanId;
   const curCycle = s.cycle as Cycle;
   if (!paying) {
-    await prisma.subscription.update({ where: { id: s.id }, data: { plan, cycle, nextPlan: null, nextCycle: null } });
+    const updated = await prisma.subscription.update({ where: { id: s.id }, data: { plan, cycle, nextPlan: null, nextCycle: null } });
+    // ainda aguardando o primeiro pagamento: a fatura em aberto é trocada pela do plano novo
+    if (s.status === "PENDENTE") {
+      await prisma.invoice.updateMany({ where: { organizationId: ctx.orgId, status: { in: ["ABERTA", "VENCIDA"] } }, data: { status: "CANCELADA" } });
+      await issueFirstInvoice(prisma, updated);
+    }
     effect = "AGORA";
   } else if (priceOf(plan, curCycle) > priceOf(curPlan, curCycle)) {
     // subir: vale na hora; cobra a diferença proporcional aos dias que faltam do período atual.
@@ -334,9 +354,10 @@ export async function subscribe(ctx: Ctx) {
   assertAdmin(ctx);
   const s = await syncSubscription(ctx.orgId);
   if (s.status === "ATIVA" || s.status === "ATRASADA") throw badRequest("A assinatura já está ativa.");
+  if (s.status === "PENDENTE") throw badRequest("A primeira fatura já foi emitida: falta só o pagamento.");
   if (!s.method) throw badRequest("Escolha a forma de pagamento.");
   const now = new Date();
-  // quem assina durante o teste não perde os dias grátis: o primeiro período começa quando o teste acabaria
+  // quem assina durante um acesso temporário não perde os dias: o primeiro período começa quando ele acabaria
   const start = s.status === "TESTE" && s.trialEndsAt && s.trialEndsAt > now ? s.trialEndsAt : now;
   const plan = s.plan as PlanId;
   const cycle = s.cycle as Cycle;
@@ -392,8 +413,8 @@ export async function simulatePayment(ctx: Ctx, invoiceId: string) {
 
 type Event = "TESTE_ACABANDO" | "TESTE_FIM" | "FATURA_NOVA" | "ATRASADA" | "SUSPENSA" | "CANCELADA";
 const EVENT_TITLE: Record<Event, string> = {
-  TESTE_ACABANDO: "Seu teste grátis está acabando",
-  TESTE_FIM: "O teste grátis terminou: a conta está só para consulta",
+  TESTE_ACABANDO: "Seu acesso temporário está acabando",
+  TESTE_FIM: "O acesso temporário terminou: a conta está só para consulta",
   FATURA_NOVA: "Nova fatura do Jett",
   ATRASADA: "Pagamento do Jett em atraso",
   SUSPENSA: "Conta suspensa por falta de pagamento",

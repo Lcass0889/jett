@@ -5,7 +5,7 @@ import { useState } from "react";
 import { ArrowRight, Bot, Boxes, Check, MessagesSquare, Minus, ShoppingCart } from "lucide-react";
 import { Card, CardBody, Segmented, cx } from "@/components/ui";
 import { formatBRL } from "@/lib/money";
-import { PLANS, PLAN_IDS, TRIAL_DAYS, type Cycle, type PlanId } from "@/lib/plans";
+import { PLANS, PLAN_IDS, type Cycle, type PlanId } from "@/lib/plans";
 
 export type PlansLinks = { signup: (plan: PlanId, cycle: Cycle) => string; demo?: string; terms: string };
 
@@ -19,12 +19,12 @@ const FEATURES = [
 const money = (c: number) => formatBRL(c).replace(",00", "");
 
 const FAQ: [string, string][] = [
-  ["Preciso de cartão para testar?", `Não. São ${TRIAL_DAYS} dias grátis com tudo do plano escolhido. Você só informa a forma de pagamento se decidir continuar.`],
+  ["Como começo a usar?", "Escolha o plano, crie a conta da loja e pague a primeira mensalidade por Pix. Assim que o pagamento é confirmado (em até 1 dia útil), o sistema é liberado para você e sua equipe."],
   ["Posso trocar de plano ou cancelar?", "Sim, a qualquer momento, pelo próprio sistema. Subir de plano vale na hora; descer ou cancelar vale no fim do período já pago. Não há multa."],
   ["A IA responde sozinha para os meus clientes?", "Só se você quiser. Cada agente pode responder sozinho, escrever um rascunho para a equipe aprovar, ou deixar tudo com uma pessoa."],
   ["O que acontece com meus dados se eu cancelar?", "Você pode baixar seus dados antes. Depois do cancelamento eles ficam guardados por 30 dias para você voltar, e então são apagados."],
   ["Como fica a LGPD?", "O sistema registra os consentimentos dos clientes, atende pedidos de acesso e exclusão e mostra a política de privacidade da sua loja no chat."],
-  ["Quais formas de pagamento?", "Pix. Boleto e cartão de crédito chegam em breve. No plano anual você paga 10 meses e usa 12."],
+  ["Quais formas de pagamento?", "Pix. Boleto e cartão de crédito chegam em breve. No plano anual o valor por mês é 17% menor."],
 ];
 
 /** Página de venda com os planos (a mesma no sistema real e na demonstração). */
@@ -38,7 +38,7 @@ export function PlansContent({ links }: { links: PlansLinks }) {
         <p className="mx-auto mt-4 max-w-2xl text-[15px] leading-relaxed text-ink-2">O Jett responde seus clientes, organiza pedidos e avisa o que fazer com o estoque. Você decide o que a IA pode fazer sozinha.</p>
         <div className="mt-7 flex flex-wrap justify-center gap-3">
           <Link href={links.signup("PROFISSIONAL", cycle)} className="inline-flex h-11 items-center gap-2 rounded-lg bg-brand px-5 text-sm font-semibold text-white hover:bg-brand-600">
-            Testar grátis por {TRIAL_DAYS} dias <ArrowRight className="size-4" />
+            Assinar o Jett <ArrowRight className="size-4" />
           </Link>
           {links.demo && (
             <Link href={links.demo} className="inline-flex h-11 items-center rounded-lg border border-line bg-surface px-5 text-sm font-semibold text-ink hover:bg-canvas">
@@ -46,7 +46,7 @@ export function PlansContent({ links }: { links: PlansLinks }) {
             </Link>
           )}
         </div>
-        <p className="mt-3 text-xs text-ink-3">Sem cartão para testar. Cancele quando quiser.</p>
+        <p className="mt-3 text-xs text-ink-3">Pagamento por Pix. Cancele quando quiser, sem multa.</p>
       </section>
 
       {/* o que faz */}
@@ -78,7 +78,7 @@ export function PlansContent({ links }: { links: PlansLinks }) {
             <h2 id="planos" className="text-2xl font-semibold text-ink">
               Planos
             </h2>
-            <p className="mt-1 text-sm text-ink-3">Todos com {TRIAL_DAYS} dias grátis. Os preços não mudam com o número de produtos ou clientes.</p>
+            <p className="mt-1 text-sm text-ink-3">Os preços não mudam com o número de produtos ou clientes. Sem taxa de adesão.</p>
           </div>
           <Segmented
             label="Forma de cobrança"
@@ -86,7 +86,7 @@ export function PlansContent({ links }: { links: PlansLinks }) {
             onChange={(k) => setCycle(k as Cycle)}
             options={[
               { key: "MENSAL", label: "Mensal" },
-              { key: "ANUAL", label: "Anual · 2 meses grátis" },
+              { key: "ANUAL", label: "Anual · 17% menor" },
             ]}
           />
         </div>
@@ -119,10 +119,10 @@ export function PlansContent({ links }: { links: PlansLinks }) {
       </section>
 
       <section className="rounded-2xl bg-sidebar px-6 py-10 text-center text-white sm:px-10">
-        <h2 className="text-2xl font-semibold">Comece hoje, sem compromisso</h2>
-        <p className="mx-auto mt-2 max-w-xl text-sm text-white/70">Crie a conta da loja em poucos minutos, convide a equipe e importe seus produtos por planilha.</p>
+        <h2 className="text-2xl font-semibold">Comece hoje</h2>
+        <p className="mx-auto mt-2 max-w-xl text-sm text-white/70">Crie a conta da loja em poucos minutos, pague por Pix e, liberado o acesso, convide a equipe e importe seus produtos por planilha.</p>
         <Link href={links.signup("PROFISSIONAL", cycle)} className="mt-6 inline-flex h-11 items-center gap-2 rounded-lg bg-[var(--jett-sky)] px-5 text-sm font-semibold text-white hover:opacity-90">
-          Criar conta grátis <ArrowRight className="size-4" />
+          Assinar agora <ArrowRight className="size-4" />
         </Link>
         <p className="mt-4 text-xs text-white/60">
           Ao criar a conta você aceita os{" "}
@@ -172,7 +172,7 @@ function PlanCard({ id, cycle, links }: { id: PlanId; cycle: Cycle; links: Plans
         href={links.signup(id, cycle)}
         className={cx("mt-6 inline-flex h-10 items-center justify-center rounded-lg px-4 text-sm font-semibold", hot ? "bg-brand text-white hover:bg-brand-600" : "border border-line text-ink hover:bg-canvas")}
       >
-        Testar o {p.name} grátis
+        Assinar o {p.name}
       </Link>
     </div>
   );

@@ -1,4 +1,4 @@
-import { GRACE_DAYS, RETENTION_AFTER_CANCEL_DAYS, TRIAL_DAYS } from "@/lib/plans";
+import { GRACE_DAYS, RETENTION_AFTER_CANCEL_DAYS } from "@/lib/plans";
 
 const SECTIONS: [string, string[]][] = [
   ["1. O serviço", ["O Jett é um sistema on-line de vendas, atendimento, estoque e relacionamento para lojas. A loja que assina (\"cliente\") usa o sistema pela internet; não há instalação."]],
@@ -10,9 +10,9 @@ const SECTIONS: [string, string[]][] = [
     ],
   ],
   [
-    "3. Teste grátis, planos e pagamento",
+    "3. Planos e pagamento",
     [
-      `A conta nova tem ${TRIAL_DAYS} dias grátis. Nenhuma cobrança é feita no teste e não pedimos cartão para começar.`,
+      "Não há período grátis: a conta é liberada depois que o pagamento da primeira mensalidade (ou anuidade) é confirmado.",
       "Os planos são cobrados por mês ou por ano, adiantado, por Pix (e boleto ou cartão quando essas formas estiverem disponíveis). Os limites de cada plano (pessoas, conversas com IA, e-mails) aparecem na página de planos e no próprio sistema.",
       "Subir de plano vale na hora, com cobrança só da diferença proporcional. Descer de plano vale na próxima renovação.",
       `Se um pagamento atrasar, o sistema continua funcionando por ${GRACE_DAYS} dias. Depois disso, a conta fica só para consulta até o pagamento.`,

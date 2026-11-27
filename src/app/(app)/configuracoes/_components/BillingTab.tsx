@@ -33,7 +33,7 @@ export type BillingData = {
   pix: { key: string; holder: string; contact: string | null } | null;
 };
 
-const STATUS_TONE: Record<SubStatus, Tone> = { TESTE: "info", ATIVA: "success", ATRASADA: "danger", SUSPENSA: "danger", CANCELADA: "neutral", CORTESIA: "purple" };
+const STATUS_TONE: Record<SubStatus, Tone> = { PENDENTE: "warning", TESTE: "info", ATIVA: "success", ATRASADA: "danger", SUSPENSA: "danger", CANCELADA: "neutral", CORTESIA: "purple" };
 const INVOICE_TONE: Record<InvoiceStatus, Tone> = { PAGA: "success", ABERTA: "warning", VENCIDA: "danger", CANCELADA: "neutral" };
 const METHOD_INFO: Record<PayMethod, { icon: typeof QrCode; hint: (mode: string) => string }> = {
   PIX: { icon: QrCode, hint: (m) => (m === "manual" ? "Você paga pela chave Pix do Jett. Nossa equipe confirma em até 1 dia útil." : "QR Code a cada cobrança; a confirmação chega em segundos.") },
@@ -61,9 +61,14 @@ export function BillingTab({ b }: { b: BillingData }) {
   return (
     <div className="space-y-5">
       {!b.canManage && <Notice tone="neutral">Somente leitura: o plano e a cobrança são cuidados pelo administrador da conta.</Notice>}
+      {s.status === "PENDENTE" && (
+        <Notice tone="warning" title="Aguardando o primeiro pagamento">
+          {b.canManage ? "Pague a fatura abaixo por Pix. Assim que o pagamento for confirmado, o sistema é liberado para você e sua equipe." : "O sistema é liberado assim que o administrador da conta pagar a primeira mensalidade."}
+        </Notice>
+      )}
       {s.status === "SUSPENSA" && (
         <Notice tone="danger" title="Conta só para consulta">
-          {s.trialEndsAt && !s.periodEnd ? "O teste grátis terminou." : "Há pagamento pendente."} Nada foi apagado. {b.canManage ? "Assine ou pague a fatura em aberto para voltar a usar tudo." : "Peça ao administrador da conta para regularizar."}
+          {s.trialEndsAt && !s.periodEnd ? "O acesso temporário terminou." : "Há pagamento pendente."} Nada foi apagado. {b.canManage ? "Assine ou pague a fatura em aberto para voltar a usar tudo." : "Peça ao administrador da conta para regularizar."}
         </Notice>
       )}
       {s.status === "ATRASADA" && (
@@ -82,6 +87,8 @@ export function BillingTab({ b }: { b: BillingData }) {
         </Notice>
       )}
 
+      {open.length > 0 && b.mode === "manual" && <PixBox pix={b.pix} invoices={open} />}
+
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
         <Card>
           <CardHeader title="Seu plano" actions={<Badge tone={STATUS_TONE[s.status]}>{STATUS_LABEL[s.status]}</Badge>} />
@@ -98,8 +105,8 @@ export function BillingTab({ b }: { b: BillingData }) {
             </div>
             {s.status === "TESTE" && b.banner.trialDaysLeft !== null && (
               <div className="rounded-lg bg-info-50 px-3.5 py-3 text-sm text-info">
-                <p className="font-semibold">{b.banner.trialDaysLeft > 0 ? `Faltam ${b.banner.trialDaysLeft} ${b.banner.trialDaysLeft === 1 ? "dia" : "dias"} de teste grátis` : "O teste grátis termina hoje"}</p>
-                <p className="mt-0.5 text-[13px]">Vai até {d(s.trialEndsAt)}. Se assinar agora, você não perde os dias grátis: a primeira cobrança vale a partir do fim do teste.</p>
+                <p className="font-semibold">{b.banner.trialDaysLeft > 0 ? `Faltam ${b.banner.trialDaysLeft} ${b.banner.trialDaysLeft === 1 ? "dia" : "dias"} de acesso temporário` : "O acesso temporário termina hoje"}</p>
+                <p className="mt-0.5 text-[13px]">Vai até {d(s.trialEndsAt)}. Para continuar depois disso, assine o plano.</p>
               </div>
             )}
             {s.status === "CORTESIA" && <p className="text-sm text-ink-2">Acesso de cortesia até {d(s.periodEnd)}.</p>}
@@ -139,8 +146,6 @@ export function BillingTab({ b }: { b: BillingData }) {
         </Card>
       </div>
 
-      {open.length > 0 && b.mode === "manual" && <PixBox pix={b.pix} invoices={open} />}
-
       <Card>
         <CardHeader title="Forma de pagamento e dados de cobrança" />
         <CardBody className="space-y-5">
@@ -171,7 +176,7 @@ export function BillingTab({ b }: { b: BillingData }) {
       <Card>
         <CardHeader title="Faturas" icon={<Receipt className="size-4" />} />
         {b.invoices.length === 0 ? (
-          <EmptyState title="Nenhuma fatura ainda" description={s.status === "TESTE" ? "A primeira fatura aparece quando você assinar. O teste grátis não gera cobrança." : undefined} />
+          <EmptyState title="Nenhuma fatura ainda" />
         ) : (
           <Table>
             <thead>
@@ -352,7 +357,7 @@ function ChangePlan({ open, onClose, s, users }: { open: boolean; onClose: () =>
           onChange={(k) => setCycle(k as Cycle)}
           options={[
             { key: "MENSAL", label: "Mensal" },
-            { key: "ANUAL", label: "Anual · 2 meses grátis" },
+            { key: "ANUAL", label: "Anual · 17% menor" },
           ]}
         />
         <div className="grid gap-3 sm:grid-cols-3" role="radiogroup" aria-label="Plano">
@@ -379,7 +384,7 @@ function ChangePlan({ open, onClose, s, users }: { open: boolean; onClose: () =>
             A equipe tem {users} pessoas ativas e o plano {PLANS[plan].name} permite {limit}. Desative acessos em Usuários e permissões antes de mudar.
           </Notice>
         ) : same ? null : !paying ? (
-          <Notice tone="info">Sem cobrança agora: o plano vale para a próxima assinatura.</Notice>
+          <Notice tone="info">{s.status === "PENDENTE" ? "A fatura em aberto é trocada pela do plano novo." : "Sem cobrança agora: o plano vale para a próxima assinatura."}</Notice>
         ) : up ? (
           <Notice tone="info">Vale na hora. Você paga só a diferença proporcional aos dias que faltam do período atual.{cycle !== s.cycle ? " A troca para cobrança " + (cycle === "ANUAL" ? "anual" : "mensal") + " vale na renovação." : ""}</Notice>
         ) : (

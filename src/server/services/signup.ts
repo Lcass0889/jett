@@ -1,6 +1,7 @@
 /**
  * Cadastro de loja pelo site: a pessoa informa empresa, nome, e-mail, senha e plano; recebe um código
- * por e-mail; ao confirmar, nasce a organização (modo REAL), o administrador e o teste grátis de 14 dias.
+ * por e-mail; ao confirmar, nasce a organização (modo REAL), o administrador e a primeira fatura.
+ * Não há acesso grátis: a conta fica "aguardando pagamento" até o Pix ser confirmado pela equipe do Jett.
  * Até a confirmação nada é criado: os dados ficam num pedido temporário (senha só como hash).
  */
 import { createHash, randomInt, timingSafeEqual } from "node:crypto";
@@ -13,7 +14,10 @@ import { hashPassword } from "../auth/session-core";
 import { passwordProblem } from "../auth/password";
 import { getMailAdapter, mailMode } from "../mail/adapter";
 import { orgSettingsSchema } from "./settings";
-import { CYCLES, PLANS, PLAN_IDS, TRIAL_DAYS } from "@/lib/plans";
+import { CYCLES, PLANS, PLAN_IDS } from "@/lib/plans";
+import { issueFirstInvoice } from "../billing/service";
+import { sendBillingMail } from "../billing/mail";
+import { platformAdmins } from "../billing/mode";
 import { billingMode } from "../billing/mode";
 
 const CODE_TTL_MS = 15 * 60_000;
@@ -105,12 +109,22 @@ export async function verifySignup(rawId: unknown, rawCode: unknown, ip: string)
     const user = await tx.user.create({ data: { name: p.name, email: r.email, passwordHash: p.passwordHash, passwordChangedAt: new Date() } });
     await tx.membership.create({ data: { organizationId: org.id, userId: user.id, role: "ADMIN" } });
     await tx.warehouse.create({ data: { organizationId: org.id, name: "Loja", isDefault: true } });
-    await tx.subscription.create({
-      data: { organizationId: org.id, plan: p.plan, cycle: p.cycle, status: "TESTE", trialEndsAt: new Date(Date.now() + TRIAL_DAYS * 86_400_000), billingEmail: r.email, provider: billingMode() === "simulation" ? "SIMULACAO" : "MANUAL" },
+    const sub = await tx.subscription.create({
+      data: { organizationId: org.id, plan: p.plan, cycle: p.cycle, status: "PENDENTE", method: "PIX", billingEmail: r.email, provider: billingMode() === "simulation" ? "SIMULACAO" : "MANUAL" },
     });
+    await issueFirstInvoice(tx, sub);
     await tx.signupRequest.update({ where: { id: r.id }, data: { completedAt: new Date(), payload: "{}" } });
     await audit(tx, { orgId: org.id, userId: user.id, actorType: "USER" }, "organizacao.cadastro_site", "Organization", org.id, { plano: p.plan, ciclo: p.cycle });
     return { orgId: org.id, userId: user.id, slug };
   });
+  // a loja recebe a fatura com o Pix; a equipe do Jett é avisada de que há pagamento a conferir
+  try {
+    await sendBillingMail(result.orgId, "FATURA_NOVA");
+    const mail = getMailAdapter();
+    for (const to of platformAdmins())
+      await mail.send({ to, subject: `Nova loja no Jett: ${p.company}`, body: `${p.company} (${r.email}) criou a conta no plano ${PLANS[p.plan].name} ${p.cycle === "ANUAL" ? "anual" : "mensal"} e está aguardando o pagamento.\n\nConfira o Pix e confirme em ${process.env.APP_URL ?? ""}/plataforma`, fromName: "Jett" });
+  } catch (e) {
+    console.error("[cadastro] aviso não enviado", e);
+  }
   return result;
 }

@@ -1,7 +1,7 @@
 # Implantação: Jett no ar para vender por assinatura
 
-Guia para colocar o Jett no ar como **produto**: várias lojas se cadastram pelo site, testam 14 dias grátis e
-pagam uma assinatura. Cada loja tem a própria equipe, os próprios clientes e os próprios dados.
+Guia para colocar o Jett no ar como **produto**: várias lojas se cadastram pelo site e pagam uma
+assinatura. **Não há conta grátis:** a loja só usa o sistema depois do primeiro pagamento confirmado. Cada loja tem a própria equipe, os próprios clientes e os próprios dados.
 Arquitetura: **banco PostgreSQL no Supabase** + **site na Vercel** (ou qualquer hospedagem com Docker).
 
 ## 1. O que você precisa providenciar (contas e custos são seus)
@@ -70,12 +70,12 @@ Não precisa de disco persistente (os dados ficam no Supabase).
 ## 4. Primeiro acesso e as lojas do beta
 
 1. **Sua conta de administradora da plataforma:** crie a loja de vocês mesmas (ou use a primeira loja do beta) com
-   `npm run org:create -- --nome "Jett" --slug jett --admin-nome "Seu Nome" --admin-email voce@seudominio.com.br`
-   (mostra uma senha temporária uma vez) e coloque esse e-mail em `PLATFORM_ADMIN_EMAILS`.
+   `npm run org:create -- --nome "Jett" --slug jett --admin-nome "Seu Nome" --admin-email voce@seudominio.com.br --cortesia`
+   (liberada sem cobrança; mostra uma senha temporária uma vez) e coloque esse e-mail em `PLATFORM_ADMIN_EMAILS`.
 2. **Lojas do beta (já pagaram):** crie cada uma com `npm run org:create` (ou peça para se cadastrarem em `/planos`).
    Depois, em **Plataforma → Gerenciar → Ativar como paga**, escolha o plano e o valor que elas pagaram.
    O sistema registra a fatura como paga e abre o período a partir daquele dia.
-3. **Lojas novas:** entram sozinhas por `/planos` → "Testar grátis" → código no e-mail → já entram no sistema com 14 dias grátis.
+3. **Lojas novas:** entram por `/planos` → "Assinar" → código no e-mail → a conta nasce **aguardando pagamento**, com a fatura e a sua chave Pix na tela (e por e-mail). Você recebe um aviso, confere o Pix e clica em **Confirmar pagamento** em `/plataforma`: a loja é liberada na hora.
 
 Nunca rode `npm run db:seed`/`db:reset` em produção (o seed de demonstração é bloqueado em produção).
 
@@ -83,11 +83,9 @@ Nunca rode `npm run db:seed`/`db:reset` em produção (o seed de demonstração 
 
 | Momento | O que acontece |
 |---|---|
-| Cadastro | 14 dias grátis do plano escolhido, sem cartão. |
-| 3 dias antes do fim do teste | e-mail e aviso no sistema para o administrador da loja. |
-| Loja assina (Configurações → Plano e cobrança) | gera a fatura; o primeiro período começa no fim do teste (ninguém perde dias grátis). A fatura mostra sua chave Pix. |
-| Loja paga o Pix | você confere no banco e clica **Confirmar pagamento** em `/plataforma`. A loja recebe aviso. |
-| Fim do teste sem assinar | a conta fica **só para consulta** (nada é apagado). Assinou → volta na hora. |
+| Cadastro | a conta nasce **aguardando pagamento** com a 1ª fatura (vence em 3 dias). Nada funciona até o pagamento. |
+| Loja paga o Pix (1ª fatura ou renovação) | você confere no banco e clica **Confirmar pagamento** em `/plataforma`. A loja recebe aviso. |
+| Exceção | em `/plataforma` você pode dar **acesso temporário** (alguns dias) ou **cortesia** (sem cobrança) a uma loja. |
 | Fatura vence sem pagamento | "pagamento atrasado" com 7 dias de tolerância; depois, só consulta até o pagamento. |
 | Renovação | no fim de cada período o sistema gera a fatura seguinte (vence em 3 dias). |
 | Subir de plano | vale na hora; fatura só da diferença proporcional. |

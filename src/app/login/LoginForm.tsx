@@ -66,7 +66,7 @@ export function LoginForm({ next, demo }: { next: string; demo: boolean }) {
             <p className="mt-6 border-t border-line-2 pt-5 text-center text-sm text-ink-3">
               Sua loja ainda não usa o Jett?{" "}
               <Link href="/planos" className="font-semibold text-brand-700 hover:underline">
-                Teste grátis por 14 dias
+                Conheça os planos
               </Link>
             </p>
             {demo && (

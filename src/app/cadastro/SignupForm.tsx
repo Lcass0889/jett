@@ -6,7 +6,7 @@ import { ArrowLeft, ArrowRight, MailCheck } from "lucide-react";
 import { Button, Card, CardBody, Checkbox, Field, Input, Notice, Select, ToastProvider } from "@/components/ui";
 import { api } from "@/lib/api";
 import { formatBRL } from "@/lib/money";
-import { PLANS, PLAN_IDS, TRIAL_DAYS, priceOf, type Cycle, type PlanId } from "@/lib/plans";
+import { PLANS, PLAN_IDS, priceOf, type Cycle, type PlanId } from "@/lib/plans";
 
 export function SignupForm({ initialPlan, initialCycle }: { initialPlan: PlanId; initialCycle: Cycle }) {
   const [plan, setPlan] = useState<PlanId>(initialPlan);
@@ -39,7 +39,7 @@ export function SignupForm({ initialPlan, initialCycle }: { initialPlan: PlanId;
     setLoading(true);
     try {
       await api("/api/public/signup/verify", { body: { id: pending.id, code } });
-      window.location.href = "/?bemvindo=1";
+      window.location.href = "/configuracoes?tab=plano";
     } catch (err) {
       setError(err instanceof Error ? err.message : "Código incorreto.");
       setLoading(false);
@@ -49,17 +49,17 @@ export function SignupForm({ initialPlan, initialCycle }: { initialPlan: PlanId;
   return (
     <ToastProvider>
       <div className="mb-6 text-center">
-        <h1 className="text-2xl font-semibold text-ink">Criar a conta da sua loja</h1>
+        <h1 className="text-2xl font-semibold text-ink">Assinar o Jett</h1>
         <p className="mt-1 text-sm text-ink-3">Leva poucos minutos. Você vira o administrador e depois adiciona a equipe.</p>
       </div>
 
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3">
         <div className="min-w-0 text-sm">
           <p className="font-semibold text-ink">
-            {TRIAL_DAYS} dias grátis no plano {PLANS[plan].name}
+            Plano {PLANS[plan].name}: {formatBRL(priceOf(plan, cycle))}/{cycle === "ANUAL" ? "ano" : "mês"}
           </p>
           <p className="text-xs text-ink-3">
-            Sem cartão. Depois, {formatBRL(priceOf(plan, cycle))}/{cycle === "ANUAL" ? "ano" : "mês"} se você continuar.{" "}
+            Depois de criar a conta você paga por Pix; o sistema é liberado quando o pagamento for confirmado.{" "}
             <Link href="/planos" className="font-medium text-brand-700 hover:underline">
               Comparar planos
             </Link>
@@ -144,7 +144,7 @@ export function SignupForm({ initialPlan, initialCycle }: { initialPlan: PlanId;
                   Corrigir dados
                 </Button>
                 <Button type="submit" loading={loading} disabled={code.length !== 6}>
-                  Criar a conta
+                  Criar a conta e ver o pagamento
                 </Button>
               </div>
             </form>

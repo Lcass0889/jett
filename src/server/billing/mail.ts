@@ -32,8 +32,8 @@ export async function sendBillingMail(orgId: string, ev: Event, extra: { ate?: D
     : "";
 
   const texts: Record<Event, [string, string]> = {
-    TESTE_ACABANDO: ["Seu teste grátis do Jett está acabando", `Olá! O teste grátis da ${org.name} termina em ${extra.ate ? fmt(extra.ate) : "breve"}.\n\nPara continuar usando sem interrupção, escolha o plano e a forma de pagamento: ${link}\n\nSe não assinar, nada é apagado: a conta fica só para consulta até você decidir.`],
-    TESTE_FIM: ["O teste grátis do Jett terminou", `Olá! O teste grátis da ${org.name} terminou e a conta está só para consulta.\n\nSeus dados continuam guardados. Para voltar a usar, assine em: ${link}`],
+    TESTE_ACABANDO: ["Seu acesso temporário ao Jett está acabando", `Olá! O acesso temporário da ${org.name} termina em ${extra.ate ? fmt(extra.ate) : "breve"}.\n\nPara continuar usando sem interrupção, escolha o plano e a forma de pagamento: ${link}\n\nSe não assinar, nada é apagado: a conta fica só para consulta até você decidir.`],
+    TESTE_FIM: ["O acesso temporário ao Jett terminou", `Olá! O acesso temporário da ${org.name} terminou e a conta está só para consulta.\n\nSeus dados continuam guardados. Para voltar a usar, assine em: ${link}`],
     FATURA_NOVA: ["Nova fatura do Jett", `Olá! Há uma nova fatura da assinatura da ${org.name}.${payLine}\n\nDetalhes em: ${link}`],
     ATRASADA: ["Pagamento do Jett em atraso", `Olá! Não identificamos o pagamento da assinatura da ${org.name}.${payLine}\n\nO sistema continua funcionando até ${extra.ate ? fmt(extra.ate) : `${GRACE_DAYS} dias após o vencimento`}. Depois disso a conta fica só para consulta até o pagamento.\n\n${link}`],
     SUSPENSA: ["Conta do Jett suspensa", `Olá! A conta da ${org.name} está só para consulta por falta de pagamento. Nada foi apagado.${payLine}\n\nAssim que o pagamento for confirmado, tudo volta a funcionar: ${link}`],

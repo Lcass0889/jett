@@ -8,8 +8,11 @@ import { addDays, todayKey } from "@/lib/dates";
 
 export const T = todayKey("America/Sao_Paulo");
 
-/** Cria uma organização isolada com usuários dos três papéis, depósito, fornecedor e produtos básicos. */
-export async function makeOrg(label = "Org") {
+/**
+ * Cria uma organização isolada com usuários dos três papéis, depósito, fornecedor e produtos básicos.
+ * Por padrão a loja já está liberada (cortesia); `{ paid: false }` deixa sem assinatura (nasce aguardando pagamento).
+ */
+export async function makeOrg(label = "Org", opts: { paid?: boolean } = {}) {
   const slug = `${label.toLowerCase()}-${randomUUID().slice(0, 8)}`;
   const org = await prisma.organization.create({ data: { name: `${label} (teste)`, slug, settings: JSON.stringify(orgSettingsSchema.parse({ dataMode: "DEMO" })) } });
   const mkUser = async (role: "ADMIN" | "GESTOR" | "OPERADOR") => {
@@ -23,6 +26,7 @@ export async function makeOrg(label = "Org") {
   const wh = await prisma.warehouse.create({ data: { organizationId: org.id, name: "Central", isDefault: true } });
   const wh2 = await prisma.warehouse.create({ data: { organizationId: org.id, name: "Loja" } });
   const sup = await prisma.supplier.create({ data: { organizationId: org.id, name: "Fornecedor Teste" } });
+  if (opts.paid !== false) await prisma.subscription.create({ data: { organizationId: org.id, plan: "PROFISSIONAL", status: "CORTESIA", method: "PIX" } });
   return { org, admin, gestor, oper, wh, wh2, sup };
 }
 

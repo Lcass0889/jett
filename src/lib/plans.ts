@@ -23,6 +23,7 @@ export type Plan = {
 
 export const PLAN_IDS: PlanId[] = ["ESSENCIAL", "PROFISSIONAL", "COMPLETO"];
 export const CYCLES: Cycle[] = ["MENSAL", "ANUAL"];
+/** Sem teste grátis: a conta só é liberada depois do primeiro pagamento. (Mantido só para assinaturas antigas em TESTE.) */
 export const TRIAL_DAYS = 14;
 /** dias de tolerância depois do vencimento antes de a conta ficar só para consulta */
 export const GRACE_DAYS = 7;
@@ -88,8 +89,9 @@ export function monthlyValueOf(plan: PlanId, cycle: Cycle) {
   return cycle === "ANUAL" ? PLANS[plan].yearlyMonthlyCents : PLANS[plan].monthlyCents;
 }
 
-export type SubStatus = "TESTE" | "ATIVA" | "ATRASADA" | "SUSPENSA" | "CANCELADA" | "CORTESIA";
+export type SubStatus = "PENDENTE" | "TESTE" | "ATIVA" | "ATRASADA" | "SUSPENSA" | "CANCELADA" | "CORTESIA";
 export const STATUS_LABEL: Record<SubStatus, string> = {
+  PENDENTE: "Aguardando pagamento",
   TESTE: "Teste grátis",
   ATIVA: "Ativa",
   ATRASADA: "Pagamento atrasado",

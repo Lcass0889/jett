@@ -51,41 +51,32 @@ afterEach(() => {
 describe("Assinatura das lojas", () => {
   let fx: OrgFx;
   beforeAll(async () => {
-    fx = await makeOrg("Cobranca");
+    fx = await makeOrg("Cobranca", { paid: false });
   });
 
-  it("conta sem assinatura ganha 14 dias de teste e pode usar tudo", async () => {
-    const s = await getSubscription(fx.org.id);
-    expect(s.status).toBe("TESTE");
-    expect(Math.round((s.trialEndsAt!.getTime() - Date.now()) / DAY)).toBe(14);
-    await expect(assertWritable(fx.org.id)).resolves.toBeUndefined();
-  });
-
-  it("aviso 3 dias antes do fim do teste e, no fim, conta só para consulta", async () => {
-    const mail = new Capture();
-    setMailAdapterForTests(mail);
-    await setSub(fx, { trialEndsAt: ahead(2) });
-    await syncSubscription(fx.org.id);
-    expect(mail.sent.some((m) => m.subject.includes("teste grátis do Jett está acabando"))).toBe(true);
-    await syncSubscription(fx.org.id); // não repete o aviso
-    expect(mail.sent.filter((m) => m.subject.includes("acabando"))).toHaveLength(1);
-
-    await setSub(fx, { trialEndsAt: ago(1) });
-    expect((await syncSubscription(fx.org.id)).status).toBe("SUSPENSA");
+  it("conta nova não tem acesso grátis: aguarda o 1º pagamento com a fatura já emitida; só consulta até pagar", async () => {
+    const s = await syncSubscription(fx.org.id);
+    expect(s.status).toBe("PENDENTE");
+    const [first] = await invoices(fx);
+    expect(first).toMatchObject({ status: "ABERTA", amountCents: PLANS.PROFISSIONAL.monthlyCents });
     await expect(assertWritable(fx.org.id)).rejects.toMatchObject({ status: 402, code: "ASSINATURA_SUSPENSA" });
+    // trocar de plano antes de pagar troca a fatura em aberto
+    await expect(choosePlan(fx.gestor, "ESSENCIAL", "MENSAL")).rejects.toThrow(/administrador/);
+    await choosePlan(fx.admin, "ESSENCIAL", "MENSAL");
+    const open = (await invoices(fx)).filter((i) => i.status === "ABERTA");
+    expect(open).toHaveLength(1);
+    expect(open[0].amountCents).toBe(PLANS.ESSENCIAL.monthlyCents);
+    await expect(subscribe(fx.admin)).rejects.toThrow(/falta só o pagamento/);
   });
 
-  it("assinar volta a liberar; pagar a fatura confirma; só o administrador cuida da cobrança", async () => {
-    await expect(setPaymentInfo(fx.gestor, { method: "PIX" })).rejects.toThrow(/administrador/);
+  it("pagamento confirmado libera a conta e abre o período a partir do dia do pagamento", async () => {
     await setPaymentInfo(fx.admin, { method: "PIX", billingDocument: "12.345.678/0001-90" });
-    await choosePlan(fx.admin, "ESSENCIAL", "MENSAL");
-    const r = await subscribe(fx.admin);
-    expect(r.invoice.status).toBe("ABERTA");
-    expect(r.invoice.amountCents).toBe(PLANS.ESSENCIAL.monthlyCents);
-    expect((await sub(fx)).status).toBe("ATIVA");
+    const [open] = (await invoices(fx)).filter((i) => i.status === "ABERTA");
+    await simulatePayment(fx.admin, open.id);
+    const s = await sub(fx);
+    expect(s.status).toBe("ATIVA");
+    expect(Math.round((s.periodEnd!.getTime() - Date.now()) / DAY)).toBeGreaterThanOrEqual(28);
     await expect(assertWritable(fx.org.id)).resolves.toBeUndefined();
-    await simulatePayment(fx.admin, r.invoice.id);
-    expect((await prisma.invoice.findUniqueOrThrow({ where: { id: r.invoice.id } })).status).toBe("PAGA");
   });
 
   it("fatura vencida: atrasada com 7 dias de tolerância, depois suspensa; pagar reativa", async () => {
@@ -172,7 +163,10 @@ describe("Cadastro pelo site", () => {
     expect(org.slug).toMatch(/^loja-nova-teste/);
     expect(JSON.parse(org.settings).dataMode).toBe("REAL");
     const s = await prisma.subscription.findUniqueOrThrow({ where: { organizationId: org.id } });
-    expect(s).toMatchObject({ status: "TESTE", plan: "COMPLETO", cycle: "ANUAL", billingEmail: email });
+    expect(s).toMatchObject({ status: "PENDENTE", plan: "COMPLETO", cycle: "ANUAL", billingEmail: email });
+    const inv = await prisma.invoice.findFirstOrThrow({ where: { organizationId: org.id } });
+    expect(inv).toMatchObject({ status: "ABERTA", amountCents: priceOf("COMPLETO", "ANUAL") });
+    expect(mail.sent.some((m) => m.to === email && m.subject.includes("fatura"))).toBe(true);
     const user = await prisma.user.findUniqueOrThrow({ where: { email } });
     expect(await verifyPassword("senhaForte2026x", user.passwordHash)).toBe(true);
     expect(user.mustChangePassword).toBe(false);
@@ -223,6 +217,8 @@ describe("Painel da plataforma", () => {
 
     await runPlatformCommand(session, { type: "extendTrial", orgId: fx.org.id, days: 7 });
     expect((await sub(fx)).status).toBe("TESTE");
+    await setSub(fx, { trialEndsAt: ago(1) });
+    expect((await syncSubscription(fx.org.id)).status).toBe("SUSPENSA");
     const view = await platformOverview(session);
     expect(view.rows.some((x) => x.id === fx.org.id)).toBe(true);
   });

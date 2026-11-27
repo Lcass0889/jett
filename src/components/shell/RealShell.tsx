@@ -208,12 +208,15 @@ function Inner({ user, orgName, dataMode, aiMode, billing, platformAdmin, childr
   );
 }
 
-/** Aviso da assinatura no topo: teste grátis, atraso, conta só para consulta ou cancelamento agendado. */
+/** Aviso da assinatura no topo: aguardando pagamento, acesso temporário, atraso, conta só para consulta ou cancelamento agendado. */
 function BillingBanner({ b, admin }: { b: ShellBilling; admin: boolean }) {
   const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "");
   let text: string | null = null;
   let tone: "info" | "danger" | "warning" = "info";
-  if (b.locked) {
+  if (b.status === "PENDENTE") {
+    tone = "warning";
+    text = "Aguardando o pagamento da primeira mensalidade: o sistema é liberado assim que o Pix for confirmado.";
+  } else if (b.locked) {
     tone = "danger";
     text = b.status === "CANCELADA" ? "Assinatura encerrada: a conta está só para consulta." : "Conta só para consulta até a assinatura ser regularizada.";
   } else if (b.status === "ATRASADA") {
@@ -221,7 +224,7 @@ function BillingBanner({ b, admin }: { b: ShellBilling; admin: boolean }) {
     text = `Pagamento atrasado. O sistema funciona até ${date(b.graceEndsAt)}.`;
   } else if (b.status === "TESTE" && b.trialDaysLeft !== null) {
     tone = b.trialDaysLeft <= 3 ? "warning" : "info";
-    text = b.trialDaysLeft > 0 ? `Teste grátis: faltam ${b.trialDaysLeft} ${b.trialDaysLeft === 1 ? "dia" : "dias"}.` : "O teste grátis termina hoje.";
+    text = b.trialDaysLeft > 0 ? `Acesso temporário: faltam ${b.trialDaysLeft} ${b.trialDaysLeft === 1 ? "dia" : "dias"}.` : "O acesso temporário termina hoje.";
   } else if (b.cancelAt) {
     tone = "warning";
     text = `Assinatura cancelada: funciona até ${date(b.cancelAt)}.`;
@@ -231,7 +234,7 @@ function BillingBanner({ b, admin }: { b: ShellBilling; admin: boolean }) {
     <div className={cx("flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 border-t px-4 py-1.5 text-center text-[12.5px]", tone === "danger" ? "border-red-200 bg-bad-50 text-bad" : tone === "warning" ? "border-amber-200 bg-warn-50 text-warn" : "border-blue-200 bg-info-50 text-info")}>
       <span>{text}</span>
       <Link href="/configuracoes?tab=plano" className="font-semibold underline">
-        {admin ? (b.status === "TESTE" ? "Escolher plano" : "Ver plano e cobrança") : "Ver detalhes"}
+        {admin ? (b.status === "PENDENTE" ? "Como pagar" : b.status === "TESTE" ? "Escolher plano" : "Ver plano e cobrança") : "Ver detalhes"}
       </Link>
     </div>
   );

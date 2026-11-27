@@ -12,7 +12,7 @@ import { hashPassword, verifyPassword } from "../auth/session-core";
 import { generateTempPassword, passwordProblem } from "../auth/password";
 import { ROLES } from "@/lib/constants";
 import { orgSettingsSchema } from "./settings";
-import { assertCanAddMember } from "../billing/service";
+import { assertCanAddMember, issueFirstInvoice } from "../billing/service";
 
 export const memberInput = z.object({
   name: z.string().trim().min(2, "Informe o nome").max(120),
@@ -113,6 +113,9 @@ export const orgInput = z.object({
   adminEmail: z.string().trim().toLowerCase().email().max(160),
   warehouse: z.string().trim().min(2).max(80).default("Loja"),
   timezone: z.string().default("America/Sao_Paulo"),
+  /** PENDENTE: aguarda o primeiro pagamento (padrão). CORTESIA: liberada sem cobrança (ex.: a conta da própria equipe do Jett). */
+  access: z.enum(["PENDENTE", "CORTESIA"]).default("PENDENTE"),
+  plan: z.enum(["ESSENCIAL", "PROFISSIONAL", "COMPLETO"]).default("PROFISSIONAL"),
 });
 
 /** Cria uma organização real vazia (modo REAL, um depósito padrão) e o primeiro administrador. */
@@ -127,6 +130,8 @@ export async function createOrganization(raw: z.input<typeof orgInput>) {
     const u = existing ?? (await tx.user.create({ data: { name: i.adminName, email: i.adminEmail, passwordHash: await hashPassword(tempPassword!), mustChangePassword: true } }));
     await tx.membership.create({ data: { organizationId: o.id, userId: u.id, role: "ADMIN" } });
     await tx.warehouse.create({ data: { organizationId: o.id, name: i.warehouse, isDefault: true } });
+    const sub = await tx.subscription.create({ data: { organizationId: o.id, plan: i.plan, cycle: "MENSAL", status: i.access, method: "PIX", billingEmail: i.adminEmail } });
+    if (i.access === "PENDENTE") await issueFirstInvoice(tx, sub);
     await audit(tx, { orgId: o.id, userId: null, actorType: "SYSTEM" }, "organizacao.criar", "Organization", o.id, { admin: u.id });
     return o;
   });

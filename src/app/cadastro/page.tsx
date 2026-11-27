@@ -4,7 +4,7 @@ import { SiteFrame } from "@/components/marketing/SiteFrame";
 import { isPlanId, type Cycle, type PlanId } from "@/lib/plans";
 import { SignupForm } from "./SignupForm";
 
-export const metadata = { title: "Criar conta grátis" };
+export const metadata = { title: "Assinar o Jett" };
 
 export default async function CadastroPage({ searchParams }: { searchParams: Promise<{ plano?: string; ciclo?: string }> }) {
   if (await getSession()) redirect("/");
