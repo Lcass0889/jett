@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { Button, Card, CardBody, CardHeader, Notice, PageHeader, StatStrip, Table, Td, Th, Tr } from "@/components/ui";
 import { formatBRL } from "@/lib/money";
-import { PLANS, type PlanId } from "@/lib/plans";
+import { type PlanId, planOf } from "@/lib/plans";
 import { ACTION_LABEL, InvoiceBadge, StatusBadge, fmtDate, fmtDateTime, useAdminCmd } from "../_components/shared";
 
 type D = {
@@ -108,7 +108,7 @@ export function OverviewView({ d }: { d: D }) {
               <div key={p.plan}>
                 <div className="mb-1 flex justify-between text-sm">
                   <span className="text-ink-2">
-                    {PLANS[p.plan].name} <span className="text-ink-3">· {p.stores} loja(s)</span>
+                    {planOf(p.plan).name} <span className="text-ink-3">· {p.stores} loja(s)</span>
                   </span>
                   <span className="font-figures text-ink">{formatBRL(p.mrrCents)}</span>
                 </div>
@@ -138,7 +138,7 @@ export function OverviewView({ d }: { d: D }) {
                     <Link href={`/admin/lojas/${s.id}`} className="min-w-0">
                       <span className="block truncate font-medium text-ink hover:underline">{s.name}</span>
                       <span className="text-xs text-ink-3">
-                        {PLANS[s.plan]?.name} · desde {fmtDate(s.createdAt)}
+                        {planOf(s.plan)?.name} · desde {fmtDate(s.createdAt)}
                       </span>
                     </Link>
                     <StatusBadge status={s.status} />

@@ -7,7 +7,7 @@ import { Copy, Plus, Search } from "lucide-react";
 import { Button, Card, Checkbox, EmptyState, Field, Input, Modal, Notice, PageHeader, Select, Table, Td, Th, Tr, useToast } from "@/components/ui";
 import { api } from "@/lib/api";
 import { formatBRL } from "@/lib/money";
-import { PLANS, PLAN_IDS, priceOf, type Cycle, type PlanId } from "@/lib/plans";
+import { DEFAULT_PLAN, priceOf, type Cycle, type PlanId, planOf } from "@/lib/plans";
 import { StatusBadge, fmtDate } from "../../_components/shared";
 
 type Row = {
@@ -108,7 +108,7 @@ export function StoresView({ rows, q, status, demo }: { rows: Row[]; q: string; 
                     <span className="block text-xs text-ink-3">{r.owner ? `${r.owner.name} · ${r.owner.email}` : "sem administrador"}</span>
                   </Td>
                   <Td>
-                    {PLANS[r.sub.plan]?.name}
+                    {planOf(r.sub.plan)?.name}
                     <span className="block text-xs text-ink-3">{r.sub.cycle === "ANUAL" ? "anual" : "mensal"}</span>
                   </Td>
                   <Td>
@@ -117,7 +117,7 @@ export function StoresView({ rows, q, status, demo }: { rows: Row[]; q: string; 
                   <Td className="text-sm text-ink-2">{nextStep(r.sub)}</Td>
                   <Td className="text-right font-figures">
                     {r.users}
-                    {PLANS[r.sub.plan]?.users ? `/${PLANS[r.sub.plan].users}` : ""}
+                    {planOf(r.sub.plan)?.users ? `/${planOf(r.sub.plan).users}` : ""}
                   </Td>
                   <Td className="whitespace-nowrap text-sm text-ink-2">{fmtDate(r.lastAccess)}</Td>
                 </Tr>
@@ -134,7 +134,7 @@ export function StoresView({ rows, q, status, demo }: { rows: Row[]; q: string; 
 function NewStoreModal({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const toast = useToast();
-  const [f, setF] = useState({ name: "", adminName: "", adminEmail: "", plan: "PROFISSIONAL" as PlanId, cycle: "MENSAL" as Cycle, access: "PENDENTE" as "PENDENTE" | "PAGA" | "CORTESIA", amount: "", note: "" });
+  const [f, setF] = useState({ name: "", adminName: "", adminEmail: "", plan: DEFAULT_PLAN as PlanId, cycle: "MENSAL" as Cycle, access: "PENDENTE" as "PENDENTE" | "PAGA" | "CORTESIA", amount: "", note: "" });
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState<{ orgId: string; adminEmail: string; tempPassword: string | null } | null>(null);
@@ -210,23 +210,9 @@ function NewStoreModal({ onClose }: { onClose: () => void }) {
             <Input id="n-email" type="email" value={f.adminEmail} onChange={(e) => setF({ ...f, adminEmail: e.target.value })} />
           </Field>
         </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Plano" htmlFor="n-plan">
-            <Select id="n-plan" value={f.plan} onChange={(e) => setF({ ...f, plan: e.target.value as PlanId })}>
-              {PLAN_IDS.map((id) => (
-                <option key={id} value={id}>
-                  {PLANS[id].name} — {formatBRL(priceOf(id, f.cycle))}/{f.cycle === "ANUAL" ? "ano" : "mês"}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Cobrança" htmlFor="n-cycle">
-            <Select id="n-cycle" value={f.cycle} onChange={(e) => setF({ ...f, cycle: e.target.value as Cycle })}>
-              <option value="MENSAL">Mensal</option>
-              <option value="ANUAL">Anual</option>
-            </Select>
-          </Field>
-        </div>
+        <p className="rounded-lg bg-canvas px-3.5 py-2.5 text-sm text-ink-2">
+          Plano <strong className="text-ink">{planOf(f.plan).name}</strong> — {formatBRL(priceOf(f.plan, "MENSAL"))}/mês
+        </p>
         <Field label="Situação inicial" htmlFor="n-access">
           <Select id="n-access" value={f.access} onChange={(e) => setF({ ...f, access: e.target.value as typeof f.access })}>
             <option value="PENDENTE">Aguardando o 1º pagamento (emite a fatura com o Pix)</option>

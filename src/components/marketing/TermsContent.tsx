@@ -10,11 +10,11 @@ const SECTIONS: [string, string[]][] = [
     ],
   ],
   [
-    "3. Planos e pagamento",
+    "3. Plano e pagamento",
     [
-      "Não há período grátis: a conta é liberada depois que o pagamento da primeira mensalidade (ou anuidade) é confirmado.",
-      "Os planos são cobrados por mês ou por ano, adiantado, por Pix (e boleto ou cartão quando essas formas estiverem disponíveis). Os limites de cada plano (pessoas, conversas com IA, e-mails) aparecem na página de planos e no próprio sistema.",
-      "Subir de plano vale na hora, com cobrança só da diferença proporcional. Descer de plano vale na próxima renovação.",
+      "Não há período grátis: a conta é liberada depois que o pagamento da primeira mensalidade é confirmado.",
+      "O Jett tem um plano único, cobrado por mês, adiantado, por Pix (e boleto ou cartão quando essas formas estiverem disponíveis). O preço e os limites de uso (conversas com IA e e-mails por mês) aparecem na página de planos e no próprio sistema.",
+      "Assinaturas contratadas antes do plano único mantêm o período já pago e, na renovação, passam para o plano único mensal.",
       `Se um pagamento atrasar, o sistema continua funcionando por ${GRACE_DAYS} dias. Depois disso, a conta fica só para consulta até o pagamento.`,
       "Os preços podem ser reajustados uma vez por ano, com aviso de pelo menos 30 dias.",
     ],
@@ -46,7 +46,7 @@ const SECTIONS: [string, string[]][] = [
     "7. Uso permitido",
     ["Não é permitido usar o sistema para enviar mensagens sem consentimento, praticar fraude ou violar direitos de terceiros. Nesses casos a conta pode ser suspensa."],
   ],
-  ["8. Disponibilidade e suporte", ["Trabalhamos para manter o sistema no ar o tempo todo e avisamos com antecedência sobre manutenções programadas. O canal e o prazo de suporte dependem do plano."]],
+  ["8. Disponibilidade e suporte", ["Trabalhamos para manter o sistema no ar o tempo todo e avisamos com antecedência sobre manutenções programadas. O canal e o prazo de suporte aparecem na página de planos."]],
   ["9. Mudanças nestes termos", ["Mudanças relevantes são avisadas por e-mail e no sistema com pelo menos 30 dias de antecedência."]],
 ];
 
@@ -55,7 +55,7 @@ export function TermsContent({ draftNote }: { draftNote?: React.ReactNode }) {
   return (
     <>
       <h1 className="text-2xl font-semibold text-ink">Termos de uso do Jett</h1>
-      <p className="mt-1 text-sm text-ink-3">Versão 1.0 · em linguagem simples</p>
+      <p className="mt-1 text-sm text-ink-3">Versão 1.1 · em linguagem simples</p>
       {draftNote}
       <div className="mt-6 space-y-6">
         {SECTIONS.map(([title, ps]) => (

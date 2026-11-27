@@ -1,11 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { ArrowRight, Bot, Boxes, Check, MessagesSquare, Minus, ShoppingCart } from "lucide-react";
-import { Card, CardBody, Segmented, cx } from "@/components/ui";
+import { ArrowRight, Bot, Boxes, Check, MessagesSquare, ShoppingCart } from "lucide-react";
+import { Card, CardBody } from "@/components/ui";
 import { formatBRL } from "@/lib/money";
-import { PLANS, PLAN_IDS, type Cycle, type PlanId } from "@/lib/plans";
+import { PLAN, type Cycle, type PlanId } from "@/lib/plans";
 
 export type PlansLinks = { signup: (plan: PlanId, cycle: Cycle) => string; demo?: string; terms: string };
 
@@ -19,17 +18,18 @@ const FEATURES = [
 const money = (c: number) => formatBRL(c).replace(",00", "");
 
 const FAQ: [string, string][] = [
-  ["Como começo a usar?", "Escolha o plano, crie a conta da loja e pague a primeira mensalidade por Pix. Assim que o pagamento é confirmado (em até 1 dia útil), o sistema é liberado para você e sua equipe."],
-  ["Posso trocar de plano ou cancelar?", "Sim, a qualquer momento, pelo próprio sistema. Subir de plano vale na hora; descer ou cancelar vale no fim do período já pago. Não há multa."],
+  ["Como começo a usar?", "Crie a conta da loja e pague a primeira mensalidade por Pix. Assim que o pagamento é confirmado (em até 1 dia útil), o sistema é liberado para você e sua equipe."],
+  ["Tem algum recurso que fica de fora?", "Não. É um plano só, com tudo o que o Jett faz: vendas, estoque, clientes, chat com IA, agentes e laboratório. Sem taxa de adesão."],
+  ["Posso cancelar quando quiser?", "Sim, pelo próprio sistema e sem multa. O cancelamento vale no fim do mês já pago."],
   ["A IA responde sozinha para os meus clientes?", "Só se você quiser. Cada agente pode responder sozinho, escrever um rascunho para a equipe aprovar, ou deixar tudo com uma pessoa."],
   ["O que acontece com meus dados se eu cancelar?", "Você pode baixar seus dados antes. Depois do cancelamento eles ficam guardados por 30 dias para você voltar, e então são apagados."],
   ["Como fica a LGPD?", "O sistema registra os consentimentos dos clientes, atende pedidos de acesso e exclusão e mostra a política de privacidade da sua loja no chat."],
-  ["Quais formas de pagamento?", "Pix. Boleto e cartão de crédito chegam em breve. No plano anual o valor por mês é 17% menor."],
+  ["Quais formas de pagamento?", "Pix, todo mês. Boleto e cartão de crédito chegam em breve."],
 ];
 
 /** Página de venda com os planos (a mesma no sistema real e na demonstração). */
 export function PlansContent({ links }: { links: PlansLinks }) {
-  const [cycle, setCycle] = useState<Cycle>("MENSAL");
+  const signup = links.signup(PLAN.id, "MENSAL");
   return (
     <>
       {/* abertura */}
@@ -37,7 +37,7 @@ export function PlansContent({ links }: { links: PlansLinks }) {
         <h1 className="text-3xl font-semibold leading-tight tracking-tight text-ink sm:text-[40px]">Vendas, atendimento com IA e estoque da sua loja em um só lugar</h1>
         <p className="mx-auto mt-4 max-w-2xl text-[15px] leading-relaxed text-ink-2">O Jett responde seus clientes, organiza pedidos e avisa o que fazer com o estoque. Você decide o que a IA pode fazer sozinha.</p>
         <div className="mt-7 flex flex-wrap justify-center gap-3">
-          <Link href={links.signup("PROFISSIONAL", cycle)} className="inline-flex h-11 items-center gap-2 rounded-lg bg-brand px-5 text-sm font-semibold text-white hover:bg-brand-600">
+          <Link href={signup} className="inline-flex h-11 items-center gap-2 rounded-lg bg-brand px-5 text-sm font-semibold text-white hover:bg-brand-600">
             Assinar o Jett <ArrowRight className="size-4" />
           </Link>
           {links.demo && (
@@ -46,7 +46,7 @@ export function PlansContent({ links }: { links: PlansLinks }) {
             </Link>
           )}
         </div>
-        <p className="mt-3 text-xs text-ink-3">Pagamento por Pix. Cancele quando quiser, sem multa.</p>
+        <p className="mt-3 text-xs text-ink-3">{money(PLAN.monthlyCents)} por mês, por Pix. Cancele quando quiser, sem multa.</p>
       </section>
 
       {/* o que faz */}
@@ -71,31 +71,13 @@ export function PlansContent({ links }: { links: PlansLinks }) {
         </div>
       </section>
 
-      {/* planos */}
+      {/* preço */}
       <section aria-labelledby="planos" className="scroll-mt-24 pb-12 sm:pb-16" id="precos">
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 id="planos" className="text-2xl font-semibold text-ink">
-              Planos
-            </h2>
-            <p className="mt-1 text-sm text-ink-3">Os preços não mudam com o número de produtos ou clientes. Sem taxa de adesão.</p>
-          </div>
-          <Segmented
-            label="Forma de cobrança"
-            value={cycle}
-            onChange={(k) => setCycle(k as Cycle)}
-            options={[
-              { key: "MENSAL", label: "Mensal" },
-              { key: "ANUAL", label: "Anual · 17% menor" },
-            ]}
-          />
-        </div>
-        <div className="grid gap-4 lg:grid-cols-3">
-          {PLAN_IDS.map((id) => (
-            <PlanCard key={id} id={id} cycle={cycle} links={links} />
-          ))}
-        </div>
-        <Comparison />
+        <h2 id="planos" className="text-2xl font-semibold text-ink">
+          Preço
+        </h2>
+        <p className="mt-1 text-sm text-ink-3">Um plano só, com tudo incluído. O preço não muda com o número de produtos ou clientes. Sem taxa de adesão.</p>
+        <PlanCard href={signup} />
       </section>
 
       {/* perguntas */}
@@ -121,7 +103,7 @@ export function PlansContent({ links }: { links: PlansLinks }) {
       <section className="rounded-2xl bg-sidebar px-6 py-10 text-center text-white sm:px-10">
         <h2 className="text-2xl font-semibold">Comece hoje</h2>
         <p className="mx-auto mt-2 max-w-xl text-sm text-white/70">Crie a conta da loja em poucos minutos, pague por Pix e, liberado o acesso, convide a equipe e importe seus produtos por planilha.</p>
-        <Link href={links.signup("PROFISSIONAL", cycle)} className="mt-6 inline-flex h-11 items-center gap-2 rounded-lg bg-[var(--jett-sky)] px-5 text-sm font-semibold text-white hover:opacity-90">
+        <Link href={signup} className="mt-6 inline-flex h-11 items-center gap-2 rounded-lg bg-[var(--jett-sky)] px-5 text-sm font-semibold text-white hover:opacity-90">
           Assinar agora <ArrowRight className="size-4" />
         </Link>
         <p className="mt-4 text-xs text-white/60">
@@ -136,97 +118,41 @@ export function PlansContent({ links }: { links: PlansLinks }) {
   );
 }
 
-function PlanCard({ id, cycle, links }: { id: PlanId; cycle: Cycle; links: PlansLinks }) {
-  const p = PLANS[id];
-  const hot = id === "PROFISSIONAL";
-  const perMonth = cycle === "ANUAL" ? p.yearlyMonthlyCents : p.monthlyCents;
-  const items = [
+function PlanCard({ href }: { href: string }) {
+  const p = PLAN;
+  const included = [
     p.users === null ? "Equipe sem limite de pessoas" : `Até ${p.users} pessoas na equipe`,
+    "Vendas, pedidos e orçamentos",
+    "Clientes e histórico de compras",
+    "Estoque parado e reposição",
+    "Chat no site com IA",
     `${p.aiConversations.toLocaleString("pt-BR")} conversas com IA por mês`,
+    "Agentes e laboratório de testes da IA",
     `${p.emails.toLocaleString("pt-BR")} e-mails por mês`,
-    p.agents ? "Agentes e laboratório de testes" : "Assistente de atendimento",
     `Suporte ${p.support.charAt(0).toLowerCase()}${p.support.slice(1)}`,
-    ...(p.onboarding ? ["Implantação feita com você"] : []),
   ];
   return (
-    <div className={cx("flex flex-col rounded-2xl border bg-surface p-6", hot ? "border-brand ring-1 ring-brand" : "border-line")}>
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-lg font-semibold text-ink">{p.name}</h3>
-        {hot && <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-700">Mais escolhido</span>}
+    <div className="mt-6 grid gap-6 rounded-2xl border border-brand bg-surface p-6 ring-1 ring-brand sm:p-8 md:grid-cols-[minmax(0,15rem)_1fr] md:gap-10">
+      <div className="flex flex-col">
+        <h3 className="text-lg font-semibold text-ink">Plano {p.name}</h3>
+        <p className="mt-1 text-sm text-ink-3">{p.tagline}</p>
+        <p className="mt-5 flex items-baseline gap-1">
+          <span className="font-figures text-4xl font-semibold text-ink">{money(p.monthlyCents)}</span>
+          <span className="text-sm text-ink-3">/mês</span>
+        </p>
+        <p className="text-xs text-ink-3">Cobrado todo mês, por Pix</p>
+        <Link href={href} className="mt-6 inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-brand px-5 text-sm font-semibold text-white hover:bg-brand-600">
+          Assinar o Jett <ArrowRight className="size-4" />
+        </Link>
       </div>
-      <p className="mt-1 min-h-10 text-sm text-ink-3">{p.tagline}</p>
-      <p className="mt-4 flex items-baseline gap-1">
-        <span className="font-figures text-3xl font-semibold text-ink">{money(perMonth)}</span>
-        <span className="text-sm text-ink-3">/mês</span>
-      </p>
-      <p className="min-h-5 text-xs text-ink-3">{cycle === "ANUAL" ? `${money(perMonth * 12)} cobrados uma vez por ano` : "Cobrado todo mês"}</p>
-      <ul className="mt-5 flex-1 space-y-2 text-sm text-ink-2">
-        {items.map((t) => (
+      <ul className="grid content-start gap-x-6 gap-y-2.5 text-sm text-ink-2 sm:grid-cols-2">
+        {included.map((t) => (
           <li key={t} className="flex gap-2">
             <Check className="mt-0.5 size-4 shrink-0 text-ok" aria-hidden />
             {t}
           </li>
         ))}
       </ul>
-      <Link
-        href={links.signup(id, cycle)}
-        className={cx("mt-6 inline-flex h-10 items-center justify-center rounded-lg px-4 text-sm font-semibold", hot ? "bg-brand text-white hover:bg-brand-600" : "border border-line text-ink hover:bg-canvas")}
-      >
-        Assinar o {p.name}
-      </Link>
     </div>
   );
 }
-
-function Comparison() {
-  const rows: [string, (id: PlanId) => React.ReactNode][] = [
-    ["Pessoas na equipe", (id) => (PLANS[id].users === null ? "Sem limite" : `Até ${PLANS[id].users}`)],
-    ["Conversas com IA por mês", (id) => PLANS[id].aiConversations.toLocaleString("pt-BR")],
-    ["E-mails por mês", (id) => PLANS[id].emails.toLocaleString("pt-BR")],
-    ["Vendas, pedidos e orçamentos", () => true],
-    ["Clientes e histórico", () => true],
-    ["Estoque parado e reposição", () => true],
-    ["Chat no site com IA", () => true],
-    ["Agentes (Atendimento, Vendas, Pós-venda)", (id) => PLANS[id].agents],
-    ["Laboratório de testes da IA", (id) => PLANS[id].agents],
-    ["Implantação feita com você", (id) => PLANS[id].onboarding],
-    ["Suporte", (id) => PLANS[id].support],
-  ];
-  return (
-    <div className="mt-8 overflow-x-auto rounded-2xl border border-line bg-surface">
-      <table className="w-full min-w-[620px] text-sm">
-        <caption className="sr-only">Comparação dos planos</caption>
-        <thead>
-          <tr className="border-b border-line-2 text-left">
-            <th scope="col" className="px-5 py-3 font-medium text-ink-3">
-              Compare
-            </th>
-            {PLAN_IDS.map((id) => (
-              <th key={id} scope="col" className="px-4 py-3 font-semibold text-ink">
-                {PLANS[id].name}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(([label, get]) => (
-            <tr key={label} className="border-b border-line-2 last:border-0">
-              <th scope="row" className="px-5 py-2.5 text-left font-normal text-ink-2">
-                {label}
-              </th>
-              {PLAN_IDS.map((id) => {
-                const v = get(id);
-                return (
-                  <td key={id} className="px-4 py-2.5 text-ink">
-                    {v === true ? <Check className="size-4 text-ok" aria-label="Incluído" /> : v === false ? <Minus className="size-4 text-ink-3" aria-label="Não incluído" /> : v}
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-

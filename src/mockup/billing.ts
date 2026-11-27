@@ -7,8 +7,8 @@ import type { DateKey } from "@/lib/dates";
 import type { MockState } from "./types";
 import { MockError, audit, nowIso, role, today, uid } from "./logic";
 
-import { GRACE_DAYS, METHOD_LABEL, PLANS, PLAN_IDS, TRIAL_DAYS, monthlyValueOf, priceOf, type Cycle, type PayMethod, type PlanId } from "@/lib/plans";
-export { GRACE_DAYS, METHOD_LABEL, PLANS, PLAN_IDS, TRIAL_DAYS, priceOf };
+import { GRACE_DAYS, METHOD_LABEL, PLANS, PLAN_IDS, TRIAL_DAYS, monthlyValueOf, priceOf, type Cycle, type PayMethod, type PlanId, planOf } from "@/lib/plans";
+export { GRACE_DAYS, METHOD_LABEL, PLANS, PLAN_IDS, TRIAL_DAYS, priceOf, planOf };
 export type { Cycle, PayMethod, PlanId };
 
 export type InvoiceState = "PAGA" | "ABERTA" | "VENCIDA" | "CANCELADA";
@@ -50,7 +50,7 @@ export const fmtDate = (d: DateKey) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.s
 
 // ---------------------------------------------------------------- leitura
 function defaultBilling(s: MockState): MBilling {
-  return { plan: "PROFISSIONAL", cycle: "MENSAL", status: "TESTE", trialEndsAt: addDays(today(s), 12), periodEnd: null, method: null, nextPlan: null, cancelAtPeriodEnd: false, cancelReason: null, invoices: [], platform: {} };
+  return { plan: "UNICO", cycle: "MENSAL", status: "TESTE", trialEndsAt: addDays(today(s), 12), periodEnd: null, method: null, nextPlan: null, cancelAtPeriodEnd: false, cancelReason: null, invoices: [], platform: {} };
 }
 export function readBilling(s: MockState): MBilling {
   return s.billing ?? defaultBilling(s);
@@ -75,7 +75,7 @@ export function usageOf(s: MockState) {
 
 /** O que impede ir para um plano menor (ex.: mais pessoas na equipe do que o plano permite). */
 export function downgradeBlockers(s: MockState, plan: PlanId): string[] {
-  const p = PLANS[plan];
+  const p = planOf(plan);
   const u = usageOf(s);
   const out: string[] = [];
   if (p.users !== null && u.users > p.users) out.push(`a equipe tem ${u.users} pessoas e o plano ${p.name} permite ${p.users}; desative ou cancele convites antes`);
@@ -99,7 +99,7 @@ export function choosePlan(s: MockState, plan: PlanId, cycle: Cycle) {
   const b = billing(s);
   const block = downgradeBlockers(s, plan);
   if (block.length) throw new MockError(`Não dá para mudar agora: ${block.join("; ")}.`);
-  const from = PLANS[b.plan].name;
+  const from = planOf(b.plan).name;
   if (b.status === "TESTE" || b.status === "CANCELADA") {
     b.plan = plan;
     b.cycle = cycle;
@@ -112,12 +112,12 @@ export function choosePlan(s: MockState, plan: PlanId, cycle: Cycle) {
     b.plan = plan;
     b.cycle = cycle;
     b.nextPlan = null;
-    if (diff > 0) issue(b, s, `Diferença proporcional: ${from} → ${PLANS[plan].name} (${left} dias)`, diff, addDays(today(s), 3), b.method === "CARTAO");
+    if (diff > 0) issue(b, s, `Diferença proporcional: ${from} → ${planOf(plan).name} (${left} dias)`, diff, addDays(today(s), 3), b.method === "CARTAO");
   } else {
     // descer de plano vale na próxima renovação: nada se perde no período já pago
     b.nextPlan = plan;
   }
-  audit(s, "PLANO_ALTERADO", "Assinatura", `${from} → ${PLANS[plan].name} (${cycle === "ANUAL" ? "anual" : "mensal"})`);
+  audit(s, "PLANO_ALTERADO", "Assinatura", `${from} → ${planOf(plan).name} (${cycle === "ANUAL" ? "anual" : "mensal"})`);
 }
 
 export function setMethod(s: MockState, method: PayMethod) {
@@ -136,7 +136,7 @@ export function subscribe(s: MockState) {
   b.cancelAtPeriodEnd = false;
   b.cancelReason = null;
   b.periodEnd = b.cycle === "ANUAL" ? addMonths(start, 12) : addMonths(start, 1);
-  const p = PLANS[b.plan];
+  const p = planOf(b.plan);
   issue(b, s, `Plano ${p.name} ${b.cycle === "ANUAL" ? "anual" : "mensal"}`, priceOf(b.plan, b.cycle), addDays(start, 3), b.method === "CARTAO");
   audit(s, "ASSINATURA_CRIADA", "Assinatura", `${p.name}, ${METHOD_LABEL[b.method]}`);
 }
@@ -157,7 +157,7 @@ export function simulateOverdue(s: MockState) {
   const b = billing(s);
   if (b.status === "TESTE") throw new MockError("Assine um plano primeiro.");
   let inv = b.invoices.find((i) => i.state === "ABERTA");
-  if (!inv) inv = issue(b, s, `Plano ${PLANS[b.plan].name} — renovação`, priceOf(b.plan, b.cycle), addDays(today(s), -2), false);
+  if (!inv) inv = issue(b, s, `Plano ${planOf(b.plan).name} — renovação`, priceOf(b.plan, b.cycle), addDays(today(s), -2), false);
   inv.state = "VENCIDA";
   inv.dueDate = addDays(today(s), -2);
   b.status = "ATRASADA";
@@ -183,7 +183,7 @@ export function reactivate(s: MockState) {
     b.status = "TESTE";
     if (daysBetween(today(s), b.trialEndsAt) <= 0) b.trialEndsAt = addDays(today(s), 3);
   }
-  audit(s, "ASSINATURA_REATIVADA", "Assinatura", PLANS[b.plan].name);
+  audit(s, "ASSINATURA_REATIVADA", "Assinatura", planOf(b.plan).name);
 }
 
 /** Usado pelo cadastro: a nova conta começa no teste grátis do plano escolhido. */
@@ -202,14 +202,14 @@ export function tenants(s: MockState): Tenant[] {
   const u = usageOf(s);
   const extra = (id: string) => b.platform[id]?.trialExtraDays ?? 0;
   const base: Tenant[] = [
-    { id: "t1", name: "Casa Aurora Presentes", city: "Curitiba/PR", owner: "Marina Couto", plan: "PROFISSIONAL", cycle: "MENSAL", status: "ATIVA", since: addDays(t, -210), nextCharge: addDays(t, 9), aiUse: 812, users: 6, lastSeen: t },
-    { id: "t2", name: "Ponto Fit Suplementos", city: "Campinas/SP", owner: "Diego Prado", plan: "ESSENCIAL", cycle: "MENSAL", status: "ATIVA", since: addDays(t, -95), nextCharge: addDays(t, 3), aiUse: 141, users: 2, lastSeen: addDays(t, -1) },
-    { id: "t3", name: "Bella Calçados", city: "Franca/SP", owner: "Renata Lopes", plan: "COMPLETO", cycle: "ANUAL", status: "ATIVA", since: addDays(t, -300), nextCharge: addDays(t, 65), aiUse: 3120, users: 18, lastSeen: t },
-    { id: "t4", name: "Empório Serra Verde", city: "Belo Horizonte/MG", owner: "Tiago Andrade", plan: "PROFISSIONAL", cycle: "MENSAL", status: "ATRASADA", since: addDays(t, -150), nextCharge: addDays(t, -4), aiUse: 640, users: 5, lastSeen: addDays(t, -2) },
-    { id: "t5", name: "Bike Norte", city: "Belém/PA", owner: "Paulo Siqueira", plan: "PROFISSIONAL", cycle: "MENSAL", status: "TESTE", since: addDays(t, -9), trialEndsAt: addDays(t, 5 + extra("t5")), aiUse: 77, users: 3, lastSeen: t },
-    { id: "t6", name: "Ateliê Dona Flor", city: "Salvador/BA", owner: "Flora Matos", plan: "ESSENCIAL", cycle: "MENSAL", status: "TESTE", since: addDays(t, -12), trialEndsAt: addDays(t, 2 + extra("t6")), aiUse: 12, users: 1, lastSeen: addDays(t, -6) },
-    { id: "t7", name: "Mercadinho Bom Preço", city: "Recife/PE", owner: "Júlio Barros", plan: "ESSENCIAL", cycle: "MENSAL", status: "ATIVA", since: addDays(t, -40), nextCharge: addDays(t, 20), aiUse: 233, users: 3, lastSeen: t },
-    { id: "t8", name: "Ótica Visão Clara", city: "Florianópolis/SC", owner: "Clara Nunes", plan: "PROFISSIONAL", cycle: "ANUAL", status: "CANCELADA", since: addDays(t, -400), aiUse: 0, users: 4, lastSeen: addDays(t, -35) },
+    { id: "t1", name: "Casa Aurora Presentes", city: "Curitiba/PR", owner: "Marina Couto", plan: "UNICO", cycle: "MENSAL", status: "ATIVA", since: addDays(t, -210), nextCharge: addDays(t, 9), aiUse: 812, users: 6, lastSeen: t },
+    { id: "t2", name: "Ponto Fit Suplementos", city: "Campinas/SP", owner: "Diego Prado", plan: "UNICO", cycle: "MENSAL", status: "ATIVA", since: addDays(t, -95), nextCharge: addDays(t, 3), aiUse: 141, users: 2, lastSeen: addDays(t, -1) },
+    { id: "t3", name: "Bella Calçados", city: "Franca/SP", owner: "Renata Lopes", plan: "UNICO", cycle: "MENSAL", status: "ATIVA", since: addDays(t, -300), nextCharge: addDays(t, 65), aiUse: 3120, users: 18, lastSeen: t },
+    { id: "t4", name: "Empório Serra Verde", city: "Belo Horizonte/MG", owner: "Tiago Andrade", plan: "UNICO", cycle: "MENSAL", status: "ATRASADA", since: addDays(t, -150), nextCharge: addDays(t, -4), aiUse: 640, users: 5, lastSeen: addDays(t, -2) },
+    { id: "t5", name: "Bike Norte", city: "Belém/PA", owner: "Paulo Siqueira", plan: "UNICO", cycle: "MENSAL", status: "TESTE", since: addDays(t, -9), trialEndsAt: addDays(t, 5 + extra("t5")), aiUse: 77, users: 3, lastSeen: t },
+    { id: "t6", name: "Ateliê Dona Flor", city: "Salvador/BA", owner: "Flora Matos", plan: "UNICO", cycle: "MENSAL", status: "TESTE", since: addDays(t, -12), trialEndsAt: addDays(t, 2 + extra("t6")), aiUse: 12, users: 1, lastSeen: addDays(t, -6) },
+    { id: "t7", name: "Mercadinho Bom Preço", city: "Recife/PE", owner: "Júlio Barros", plan: "UNICO", cycle: "MENSAL", status: "ATIVA", since: addDays(t, -40), nextCharge: addDays(t, 20), aiUse: 233, users: 3, lastSeen: t },
+    { id: "t8", name: "Ótica Visão Clara", city: "Florianópolis/SC", owner: "Clara Nunes", plan: "UNICO", cycle: "MENSAL", status: "CANCELADA", since: addDays(t, -400), aiUse: 0, users: 4, lastSeen: addDays(t, -35) },
   ];
   const you: Tenant = {
     id: "demo",

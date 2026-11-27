@@ -1,8 +1,10 @@
 /**
- * Planos do Jett — fonte única para o sistema real e para a demonstração.
- * Preços e limites aprovados em 27/11/2026. Para mudar, altere só aqui.
+ * Plano do Jett — fonte única para o sistema real e para a demonstração.
+ * Desde 27/11/2026 existe um plano só, mensal, de R$ 44,99 (antes: Essencial, Profissional e Completo, com opção anual).
+ * Para mudar preço ou limites, altere só aqui.
  */
-export type PlanId = "ESSENCIAL" | "PROFISSIONAL" | "COMPLETO";
+export type PlanId = "UNICO";
+/** "ANUAL" só existe em assinaturas antigas; na renovação elas passam para mensal. */
 export type Cycle = "MENSAL" | "ANUAL";
 
 export type Plan = {
@@ -10,8 +12,6 @@ export type Plan = {
   name: string;
   tagline: string;
   monthlyCents: number;
-  /** preço por mês no plano anual (cobrado de uma vez: 10 meses pagos, 12 de uso) */
-  yearlyMonthlyCents: number;
   /** null = sem limite */
   users: number | null;
   aiConversations: number;
@@ -21,8 +21,8 @@ export type Plan = {
   onboarding: boolean;
 };
 
-export const PLAN_IDS: PlanId[] = ["ESSENCIAL", "PROFISSIONAL", "COMPLETO"];
-export const CYCLES: Cycle[] = ["MENSAL", "ANUAL"];
+export const PLAN_IDS: PlanId[] = ["UNICO"];
+export const CYCLES: Cycle[] = ["MENSAL"];
 /** Sem teste grátis: a conta só é liberada depois do primeiro pagamento. (Mantido só para assinaturas antigas em TESTE.) */
 export const TRIAL_DAYS = 14;
 /** dias de tolerância depois do vencimento antes de a conta ficar só para consulta */
@@ -35,58 +35,38 @@ export const INVOICE_DUE_DAYS = 3;
 export const RETENTION_AFTER_CANCEL_DAYS = 30;
 
 export const PLANS: Record<PlanId, Plan> = {
-  ESSENCIAL: {
-    id: "ESSENCIAL",
-    name: "Essencial",
-    tagline: "Para a loja que está começando a organizar vendas e estoque.",
-    monthlyCents: 14900,
-    yearlyMonthlyCents: 12400,
-    users: 3,
-    aiConversations: 300,
-    emails: 2000,
-    agents: false,
-    support: "Por e-mail, em até 1 dia útil",
-    onboarding: false,
-  },
-  PROFISSIONAL: {
-    id: "PROFISSIONAL",
-    name: "Profissional",
-    tagline: "Atendimento com IA e agentes para a loja que vende todo dia.",
-    monthlyCents: 29900,
-    yearlyMonthlyCents: 24900,
-    users: 10,
-    aiConversations: 1500,
-    emails: 10000,
-    agents: true,
-    support: "Por e-mail e WhatsApp, no mesmo dia",
-    onboarding: false,
-  },
-  COMPLETO: {
-    id: "COMPLETO",
-    name: "Completo",
-    tagline: "Equipe grande, muito atendimento e ajuda para implantar.",
-    monthlyCents: 59900,
-    yearlyMonthlyCents: 49900,
+  UNICO: {
+    id: "UNICO",
+    name: "Jett",
+    tagline: "Vendas, estoque, atendimento com IA e pós-venda num plano só.",
+    monthlyCents: 4499,
     users: null,
-    aiConversations: 5000,
-    emails: 30000,
+    aiConversations: 1000,
+    emails: 5000,
     agents: true,
-    support: "Prioritário, com pessoa dedicada",
-    onboarding: true,
+    support: "Por e-mail e WhatsApp, em até 1 dia útil",
+    onboarding: false,
   },
 };
 
-export const isPlanId = (v: unknown): v is PlanId => typeof v === "string" && (PLAN_IDS as string[]).includes(v);
+/** O plano que vale hoje: o único (assinaturas antigas gravadas como ESSENCIAL/PROFISSIONAL/COMPLETO também caem aqui). */
+export const DEFAULT_PLAN: PlanId = "UNICO";
+export const PLAN = PLANS.UNICO;
 
-/** Valor cobrado por período (mês ou ano). */
-export function priceOf(plan: PlanId, cycle: Cycle) {
-  const p = PLANS[plan];
-  return cycle === "ANUAL" ? p.yearlyMonthlyCents * 12 : p.monthlyCents;
+export const isPlanId = (v: unknown): v is PlanId => typeof v === "string" && (PLAN_IDS as string[]).includes(v);
+/** Plano de uma assinatura, aceitando os códigos antigos. */
+export const planOf = (id: string | null | undefined): Plan => (isPlanId(id) ? PLANS[id] : PLANS[DEFAULT_PLAN]);
+
+/** Valor cobrado por período (mês; ano só para assinaturas anuais antigas ainda no período pago). */
+export function priceOf(plan: string, cycle: Cycle) {
+  const p = planOf(plan);
+  return cycle === "ANUAL" ? p.monthlyCents * 12 : p.monthlyCents;
 }
 
 /** Valor equivalente por mês (para receita mensal recorrente). */
-export function monthlyValueOf(plan: PlanId, cycle: Cycle) {
-  return cycle === "ANUAL" ? PLANS[plan].yearlyMonthlyCents : PLANS[plan].monthlyCents;
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- o ciclo fica na assinatura; o valor por mês é sempre o do plano
+export function monthlyValueOf(plan: string, _cycle?: Cycle) {
+  return planOf(plan).monthlyCents;
 }
 
 export type SubStatus = "PENDENTE" | "TESTE" | "ATIVA" | "ATRASADA" | "SUSPENSA" | "CANCELADA" | "CORTESIA";

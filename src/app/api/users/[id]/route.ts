@@ -9,4 +9,4 @@ export const PUT = route<{ id: string }>(async ({ req, session, params }) => {
   if (b.role) await setMemberRole(session, params.id, b.role);
   if (b.active !== undefined) await setMemberActive(session, params.id, b.active);
   return { ok: true };
-});
+}, { blockDemo: true });

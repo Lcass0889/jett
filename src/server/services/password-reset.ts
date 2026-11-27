@@ -11,6 +11,7 @@ import { hit } from "../rate-limit";
 import { hashPassword } from "../auth/session-core";
 import { passwordProblem } from "../auth/password";
 import { getMailAdapter, mailMode } from "../mail/adapter";
+import { parseSettings } from "./settings";
 
 const TTL_MS = 60 * 60_000;
 const tokenHash = (t: string) => createHash("sha256").update(`reset:${t}:${process.env.SESSION_SECRET ?? "dev"}`).digest("hex");
@@ -18,8 +19,10 @@ const tokenHash = (t: string) => createHash("sha256").update(`reset:${t}:${proce
 export async function requestPasswordReset(rawEmail: unknown, ip: string) {
   const email = z.string().trim().toLowerCase().email("E-mail inválido").max(160).parse(rawEmail);
   if (!hit(`reset:ip:${ip}`, 10, 60 * 60_000) || !hit(`reset:email:${email}`, 3, 60 * 60_000)) throw new AppError(429, "Muitas tentativas. Aguarde alguns minutos.", "LIMITE");
-  const user = await prisma.user.findUnique({ where: { email } });
+  const user = await prisma.user.findUnique({ where: { email }, include: { memberships: { include: { organization: { select: { settings: true } } } } } });
   if (!user || !user.active) return { ok: true };
+  // conta de demonstração pública: a senha não muda por aqui (o e-mail é fictício)
+  if (user.memberships.some((m) => parseSettings(m.organization.settings).demoAccount)) return { ok: true };
   const token = randomBytes(32).toString("base64url");
   await prisma.passwordReset.create({ data: { userId: user.id, tokenHash: tokenHash(token), expiresAt: new Date(Date.now() + TTL_MS) } });
   const link = `${process.env.APP_URL ?? "http://localhost:3000"}/redefinir-senha?token=${token}`;

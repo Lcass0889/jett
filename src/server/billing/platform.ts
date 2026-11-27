@@ -7,7 +7,7 @@ import { z } from "zod";
 import { prisma } from "../db";
 import { audit } from "../audit/audit";
 import { notFound, badRequest } from "../errors";
-import { PLANS, isPlanId, priceOf, type PlanId } from "@/lib/plans";
+import { isPlanId, priceOf, type PlanId, planOf } from "@/lib/plans";
 import { addDaysTo, addMonthsTo, getSubscription, issueFirstInvoice, markInvoicePaid, syncSubscription, fmtBillingDate } from "./service";
 
 export type PlatformActor = { email: string };
@@ -15,9 +15,9 @@ export type PlatformActor = { email: string };
 export const platformCommand = z.discriminatedUnion("type", [
   /** acesso temporário sem pagamento (exceção) */
   z.object({ type: z.literal("extendTrial"), orgId: z.string(), days: z.number().int().min(1).max(90) }),
-  z.object({ type: z.literal("setPlan"), orgId: z.string(), plan: z.string(), cycle: z.enum(["MENSAL", "ANUAL"]) }),
+  z.object({ type: z.literal("setPlan"), orgId: z.string(), plan: z.string(), cycle: z.enum(["MENSAL"]).default("MENSAL") }),
   /** loja que já pagou por fora (ex.: beta): ativa o período e registra a fatura como paga */
-  z.object({ type: z.literal("activatePaid"), orgId: z.string(), plan: z.string(), cycle: z.enum(["MENSAL", "ANUAL"]), amountCents: z.number().int().min(0).max(10_000_000).optional(), note: z.string().max(200).optional() }),
+  z.object({ type: z.literal("activatePaid"), orgId: z.string(), plan: z.string(), cycle: z.enum(["MENSAL"]).default("MENSAL"), amountCents: z.number().int().min(0).max(10_000_000).optional(), note: z.string().max(200).optional() }),
   /** cortesia: sem cobrança até a data (ou sem data de fim) */
   z.object({ type: z.literal("courtesy"), orgId: z.string(), until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), note: z.string().max(200).optional() }),
   z.object({ type: z.literal("suspend"), orgId: z.string(), reason: z.string().max(200).optional() }),
@@ -71,12 +71,12 @@ export async function runPlatformCommand(actor: PlatformActor, raw: unknown) {
         await issueFirstInvoice(prisma, updated);
       }
       await audit(prisma, actorFor(org.id), "plataforma.plano", "Subscription", s.id, { plano: cmd.plan, ciclo: cmd.cycle, plataforma: who });
-      return { ok: true, message: `${org.name}: plano ${PLANS[cmd.plan].name}.` };
+      return { ok: true, message: `${org.name}: plano ${planOf(cmd.plan).name}.` };
     }
     case "activatePaid": {
       if (!isPlanId(cmd.plan)) throw badRequest("Plano inválido.");
       const plan = cmd.plan as PlanId;
-      const end = addMonthsTo(now, cmd.cycle === "ANUAL" ? 12 : 1);
+      const end = addMonthsTo(now, 1);
       await prisma.$transaction(async (tx) => {
         await tx.subscription.update({
           where: { id: s.id },
@@ -90,7 +90,7 @@ export async function runPlatformCommand(actor: PlatformActor, raw: unknown) {
             organizationId: org.id,
             number: `JT-${year}-${String(c.value).padStart(6, "0")}`,
             kind: "ASSINATURA",
-            description: `Plano ${PLANS[plan].name} ${cmd.cycle === "ANUAL" ? "anual" : "mensal"} — ${fmtBillingDate(now)} a ${fmtBillingDate(end)}${cmd.note ? ` (${cmd.note})` : ""}`,
+            description: `Plano ${planOf(plan).name} mensal — ${fmtBillingDate(now)} a ${fmtBillingDate(end)}${cmd.note ? ` (${cmd.note})` : ""}`,
             amountCents: cmd.amountCents ?? priceOf(plan, cmd.cycle),
             method: s.method ?? "PIX",
             status: "PAGA",
@@ -104,7 +104,7 @@ export async function runPlatformCommand(actor: PlatformActor, raw: unknown) {
         });
         await audit(tx, actorFor(org.id), "plataforma.ativar_pago", "Subscription", s.id, { plano: plan, ciclo: cmd.cycle, plataforma: who });
       });
-      return { ok: true, message: `${org.name} ativa no ${PLANS[plan].name} até ${fmtBillingDate(end)}.` };
+      return { ok: true, message: `${org.name} ativa no ${planOf(plan).name} até ${fmtBillingDate(end)}.` };
     }
     case "courtesy": {
       const until = cmd.until ? new Date(`${cmd.until}T23:59:59-03:00`) : null;

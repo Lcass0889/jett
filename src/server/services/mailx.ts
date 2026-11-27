@@ -7,7 +7,7 @@ import { badRequest, conflict, notFound } from "../errors";
 import { EMAIL_TYPES, MARKETING_EMAIL_TYPES, FULFILLMENT_LABEL } from "@/lib/constants";
 import { EMAIL_TEMPLATES, fillTemplate } from "@/lib/email-templates";
 import { formatBRL } from "@/lib/money";
-import { getMailAdapter, type MailResult } from "../mail/adapter";
+import { getMailAdapterForOrg, type MailResult } from "../mail/adapter";
 import { unsubscribeUrl } from "../mail/unsubscribe";
 import { requestApproval } from "./approvals";
 import { getSettings } from "./settings";
@@ -164,6 +164,11 @@ export async function scheduleEmail(ctx: Ctx, id: string, at: Date) {
 }
 
 /** Remetente exibido e endereço de resposta: nome e e-mail de contato da empresa. */
+/** Na conta de demonstração o envio é sempre simulado, mesmo com SMTP configurado. */
+async function adapterFor(orgId: string) {
+  return getMailAdapterForOrg((await getSettings(orgId)).demoAccount);
+}
+
 async function senderFor(orgId: string) {
   const [settings, org] = await Promise.all([getSettings(orgId), prisma.organization.findUniqueOrThrow({ where: { id: orgId } })]);
   return { fromName: settings.company.displayName || org.name, replyTo: settings.company.email || null };
@@ -204,7 +209,7 @@ export async function sendEmail(ctx: Ctx, id: string) {
 
   let result: MailResult;
   try {
-    result = await getMailAdapter().send({ to: d.toEmail!, subject: d.subject, body: d.body, unsubscribeUrl: unsubscribe, ...(await senderFor(ctx.orgId)) });
+    result = await (await adapterFor(ctx.orgId)).send({ to: d.toEmail!, subject: d.subject, body: d.body, unsubscribeUrl: unsubscribe, ...(await senderFor(ctx.orgId)) });
   } catch (e) {
     result = { mode: "REAL", state: "FALHOU", detail: e instanceof Error ? e.message : "Falha no envio." };
   }
@@ -386,7 +391,7 @@ export async function sendCampaign(ctx: Ctx, id: string) {
   const lock = await prisma.campaign.updateMany({ where: { id, state: c.state, version: c.version, updatedAt: c.updatedAt }, data: { state: "ENVIANDO" } });
   if (lock.count !== 1) return { sent: 0, blocked: 0, failed: 0, already: true };
   const targets = await segmentCustomers(ctx.orgId, segmentSchema.parse(JSON.parse(c.segmentDefinition)));
-  const adapter = getMailAdapter();
+  const adapter = await adapterFor(ctx.orgId);
   const sender = await senderFor(ctx.orgId);
   let sent = 0;
   let blocked = 0;

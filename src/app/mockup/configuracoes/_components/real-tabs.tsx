@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Bot, Check, Copy, ExternalLink, FlaskConical, Globe, KeyRound, Link2, Lock, Mail, MessageCircle, RefreshCw, Send, ShieldCheck, UserPlus, Users, X } from "lucide-react";
+import { Bot, Check, Copy, ExternalLink, FlaskConical, Globe, KeyRound, Link2, Lock, Mail, MessageCircle, RefreshCw, Send, ShieldCheck, Store, UserPlus, Users, X } from "lucide-react";
 import { Badge, Button, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Input, Modal, Notice, Select, Table, Td, Textarea, Th, Tr, cx, useToast, type Tone } from "@/components/ui";
 import { ROLES, ROLE_LABEL, type Role } from "@/lib/constants";
 import { formatBRL, parseBRL } from "@/lib/money";
@@ -42,6 +42,9 @@ import {
   type MReal,
   type MTest,
 } from "@/mockup/extra-real";
+
+import { StoreCard, StoreStatusPill } from "./store-tab";
+import { readStore } from "@/mockup/extra-loja";
 
 const PUB = "/mockup-publico";
 
@@ -390,7 +393,13 @@ export function IntegrationsTab() {
   const admin = can(state, "rules:write");
   return (
     <div className="space-y-5">
-      <div className="grid gap-3 lg:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface px-4 py-3">
+          <span className="flex items-center gap-2 whitespace-nowrap text-sm font-medium text-ink">
+            <Store className="size-4" /> Loja virtual
+          </span>
+          <StoreStatusPill link={readStore(state)} />
+        </div>
         {[
           { label: "IA no atendimento", icon: <Bot className="size-4" />, live: aiIsLive(r), on: "Conectada", off: "Modo demonstração" },
           { label: "Envio de e-mail", icon: <Mail className="size-4" />, live: mailIsLive(r), on: "Enviando de verdade", off: "Simulação" },
@@ -405,10 +414,11 @@ export function IntegrationsTab() {
         ))}
       </div>
       {!admin && (
-        <Notice tone="info" title="Somente administradores alteram integrações">
-          Seu perfil pode consultar a situação. Troque para a administradora no menu do usuário para configurar.
+        <Notice tone="info" title="IA e e-mail só são alterados por administradores">
+          Seu perfil pode consultar a situação deles. A loja virtual pode ser conectada e ajustada por gestores. Troque para a administradora no menu do usuário para configurar o resto.
         </Notice>
       )}
+      <StoreCard />
       <AiCard r={r} admin={admin} />
       <MailCard r={r} admin={admin} />
       <ChatCard r={r} />

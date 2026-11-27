@@ -39,6 +39,9 @@ export const publicChatSettingsSchema = z.object({
 
 export const orgSettingsSchema = z.object({
   dataMode: z.enum(["DEMO", "PILOTO", "REAL"]).default("DEMO"),
+  // conta de demonstração pública (npm run demo:account): dados fictícios, sem e-mail real, sem trocar senha/equipe/plano.
+  // Só o script liga; a tela de configurações não altera.
+  demoAccount: z.boolean().default(false),
   referenceDate: z.string().nullable().default(null),
   company: companySettingsSchema.prefault({}),
   publicChat: publicChatSettingsSchema.prefault({}),
@@ -92,6 +95,8 @@ export async function updateSettings(ctx: Ctx, patch: SettingsPatch) {
   const next = orgSettingsSchema.parse({
     ...current,
     ...patch,
+    demoAccount: current.demoAccount,
+    dataMode: current.demoAccount ? "DEMO" : (patch.dataMode ?? current.dataMode),
     company: { ...current.company, ...(patch.company ?? {}) },
     publicChat: { ...current.publicChat, ...(patch.publicChat ?? {}) },
     inventory: { ...current.inventory, ...(patch.inventory ?? {}) },

@@ -19,7 +19,6 @@ import {
   GRACE_DAYS,
   INVOICE_DUE_DAYS,
   METHOD_LABEL,
-  PLANS,
   TRIAL_REMINDER_DAYS,
   isPlanId,
   priceOf,
@@ -28,6 +27,8 @@ import {
   type PayMethod,
   type PlanId,
   type SubStatus,
+  planOf,
+  DEFAULT_PLAN,
 } from "@/lib/plans";
 import { availableMethods, billingMode } from "./mode";
 import { billingPix } from "../admin/settings";
@@ -55,16 +56,37 @@ export async function getSubscription(orgId: string, db: Db = prisma): Promise<S
   if (s) return s;
   return db.subscription.upsert({
     where: { organizationId: orgId },
-    create: { organizationId: orgId, plan: "PROFISSIONAL", cycle: "MENSAL", status: "PENDENTE", method: "PIX", provider: billingMode() === "simulation" ? "SIMULACAO" : "MANUAL" },
+    create: { organizationId: orgId, plan: DEFAULT_PLAN, cycle: "MENSAL", status: "PENDENTE", method: "PIX", provider: billingMode() === "simulation" ? "SIMULACAO" : "MANUAL" },
     update: {},
   });
+}
+
+/**
+ * Passagem para o plano único (27/11/2026). Conta que ainda não está num período pago passa na hora para
+ * "Jett mensal"; se estava aguardando o 1º pagamento, a fatura em aberto é trocada pela de R$ 44,99.
+ * Conta com período pago em andamento mantém o que já pagou e muda na renovação.
+ */
+async function migrateToSinglePlan(s: Sub): Promise<Sub> {
+  if (s.plan === DEFAULT_PLAN && s.cycle === "MENSAL" && !s.nextPlan && !s.nextCycle) return s;
+  const paying = (s.status === "ATIVA" || s.status === "ATRASADA") && s.periodEnd && s.periodEnd > new Date();
+  if (paying) {
+    if (s.nextPlan === DEFAULT_PLAN && s.nextCycle === "MENSAL") return s;
+    return prisma.subscription.update({ where: { id: s.id }, data: { nextPlan: DEFAULT_PLAN, nextCycle: "MENSAL" } });
+  }
+  const updated = await prisma.subscription.update({ where: { id: s.id }, data: { plan: DEFAULT_PLAN, cycle: "MENSAL", nextPlan: null, nextCycle: null } });
+  if (s.status === "PENDENTE") {
+    const open = await prisma.invoice.updateMany({ where: { organizationId: s.organizationId, status: { in: ["ABERTA", "VENCIDA"] }, kind: "ASSINATURA", amountCents: { not: priceOf(DEFAULT_PLAN, "MENSAL") } }, data: { status: "CANCELADA" } });
+    if (open.count) await issueFirstInvoice(prisma, updated);
+  }
+  await audit(prisma, { orgId: s.organizationId, userId: null, actorType: "SYSTEM" }, "assinatura.plano", "Subscription", s.id, { de: `${s.plan} ${s.cycle}`, para: `${DEFAULT_PLAN} MENSAL`, quando: "AGORA", motivo: "plano único" });
+  return updated;
 }
 
 export const isLocked = (status: string) => status === "SUSPENSA" || status === "CANCELADA" || status === "PENDENTE";
 
 /** Situação já com os prazos aplicados (chamar antes de decidir qualquer coisa). */
 export async function syncSubscription(orgId: string, now = new Date()): Promise<Sub> {
-  let s = await getSubscription(orgId);
+  let s = await migrateToSinglePlan(await getSubscription(orgId));
   const changes: Partial<Sub> = {};
   const events: (() => Promise<void>)[] = [];
 
@@ -97,16 +119,15 @@ export async function syncSubscription(orgId: string, now = new Date()): Promise
     } else {
       // pode haver vários períodos vencidos se o agendador ficou parado: gera um por vez até alcançar hoje
       let start = s.periodEnd;
-      let plan = (s.nextPlan as PlanId | null) ?? (s.plan as PlanId);
-      let cycle = (s.nextCycle as Cycle | null) ?? (s.cycle as Cycle);
+      // plano único e mensal: assinaturas antigas (outro plano ou anual) renovam já no plano novo
+      const plan: PlanId = DEFAULT_PLAN;
+      const cycle: Cycle = "MENSAL";
       while (start <= now) {
         const end = periodAfter(start, cycle);
-        await issueInvoice(prisma, s, { kind: "ASSINATURA", description: `Plano ${PLANS[plan].name} ${cycle === "ANUAL" ? "anual" : "mensal"} — ${fmt(start)} a ${fmt(end)}`, amountCents: priceOf(plan, cycle), dueDate: addDaysTo(start, INVOICE_DUE_DAYS), periodStart: start, periodEnd: end });
+        await issueInvoice(prisma, s, { kind: "ASSINATURA", description: `Plano ${planOf(plan).name} mensal — ${fmt(start)} a ${fmt(end)}`, amountCents: priceOf(plan, cycle), dueDate: addDaysTo(start, INVOICE_DUE_DAYS), periodStart: start, periodEnd: end });
         start = end;
-        plan = (s.nextPlan as PlanId | null) ?? plan;
-        cycle = (s.nextCycle as Cycle | null) ?? cycle;
       }
-      Object.assign(changes, { plan, cycle, nextPlan: null, nextCycle: null, periodStart: addMonthsTo(start, cycle === "ANUAL" ? -12 : -1), periodEnd: start });
+      Object.assign(changes, { plan, cycle, nextPlan: null, nextCycle: null, periodStart: addMonthsTo(start, -1), periodEnd: start });
       events.push(() => tell(orgId, "FATURA_NOVA"));
     }
   }
@@ -186,15 +207,15 @@ export async function usageOf(orgId: string, now = new Date()) {
 /** Chamado antes de adicionar alguém à equipe. */
 export async function assertCanAddMember(orgId: string) {
   const s = await getSubscription(orgId);
-  const limit = PLANS[s.plan as PlanId]?.users ?? null;
+  const limit = planOf(s.plan as PlanId)?.users ?? null;
   if (limit === null) return;
   const { users } = await usageOf(orgId);
-  if (users >= limit) throw new AppError(402, `O plano ${PLANS[s.plan as PlanId].name} permite até ${limit} pessoas na equipe. Para adicionar mais, mude de plano em Configurações → Plano e cobrança (ou desative quem não usa mais).`, "LIMITE_PLANO");
+  if (users >= limit) throw new AppError(402, `O plano ${planOf(s.plan as PlanId).name} permite até ${limit} pessoas na equipe. Para adicionar mais, mude de plano em Configurações → Plano e cobrança (ou desative quem não usa mais).`, "LIMITE_PLANO");
 }
 
 export async function planAllowsAgents(orgId: string) {
   const s = await getSubscription(orgId);
-  return PLANS[s.plan as PlanId]?.agents ?? true;
+  return planOf(s.plan as PlanId)?.agents ?? true;
 }
 
 /** Agentes separados e laboratório fazem parte dos planos Profissional e Completo. */
@@ -203,8 +224,8 @@ export async function assertAgentsPlan(orgId: string) {
 }
 
 function downgradeBlockers(plan: PlanId, usage: { users: number }) {
-  const limit = PLANS[plan].users;
-  return limit !== null && usage.users > limit ? [`a equipe tem ${usage.users} pessoas ativas e o plano ${PLANS[plan].name} permite ${limit}; desative acessos antes`] : [];
+  const limit = planOf(plan).users;
+  return limit !== null && usage.users > limit ? [`a equipe tem ${usage.users} pessoas ativas e o plano ${planOf(plan).name} permite ${limit}; desative acessos antes`] : [];
 }
 
 // ---------------------------------------------------------------- faturas
@@ -242,7 +263,7 @@ export async function issueInvoice(db: Db, s: Sub, i: { kind: string; descriptio
 export async function issueFirstInvoice(db: Db, s: Sub) {
   const plan = s.plan as PlanId;
   const cycle = s.cycle as Cycle;
-  return issueInvoice(db, s, { kind: "ASSINATURA", description: `Plano ${PLANS[plan].name} ${cycle === "ANUAL" ? "anual" : "mensal"} — primeira ${cycle === "ANUAL" ? "anuidade" : "mensalidade"}`, amountCents: priceOf(plan, cycle), dueDate: addDaysTo(new Date(), INVOICE_DUE_DAYS) });
+  return issueInvoice(db, s, { kind: "ASSINATURA", description: `Plano ${planOf(plan).name} ${cycle === "ANUAL" ? "anual" : "mensal"} — primeira ${cycle === "ANUAL" ? "anuidade" : "mensalidade"}`, amountCents: priceOf(plan, cycle), dueDate: addDaysTo(new Date(), INVOICE_DUE_DAYS) });
 }
 
 /** Pagamento confirmado (pela equipe do Jett no modo manual, ou pela simulação). Regulariza a conta. */
@@ -296,11 +317,11 @@ function assertAdmin(ctx: Ctx) {
 
 export async function choosePlan(ctx: Ctx, plan: string, cycle: string) {
   assertAdmin(ctx);
-  if (!isPlanId(plan) || (cycle !== "MENSAL" && cycle !== "ANUAL")) throw badRequest("Plano inválido.");
+  if (!isPlanId(plan) || cycle !== "MENSAL") throw badRequest("Plano inválido.");
   const s = await syncSubscription(ctx.orgId);
   const block = downgradeBlockers(plan, await usageOf(ctx.orgId));
   if (block.length) throw badRequest(`Não dá para mudar agora: ${block.join("; ")}.`);
-  const from = `${PLANS[s.plan as PlanId].name} ${s.cycle === "ANUAL" ? "anual" : "mensal"}`;
+  const from = `${planOf(s.plan as PlanId).name} ${s.cycle === "ANUAL" ? "anual" : "mensal"}`;
   const now = new Date();
   const paying = (s.status === "ATIVA" || s.status === "ATRASADA") && s.periodEnd && s.periodEnd > now;
   let effect: "AGORA" | "RENOVACAO";
@@ -321,7 +342,7 @@ export async function choosePlan(ctx: Ctx, plan: string, cycle: string) {
     const left = Math.max(0, s.periodEnd!.getTime() - now.getTime());
     const diff = Math.round((priceOf(plan, curCycle) - priceOf(curPlan, curCycle)) * (left / total));
     const updated = await prisma.subscription.update({ where: { id: s.id }, data: { plan, nextPlan: null, nextCycle: cycle !== curCycle ? cycle : null } });
-    if (diff > 0) await issueInvoice(prisma, updated, { kind: "DIFERENCA", description: `Diferença proporcional: ${from} → ${PLANS[plan].name} (${Math.ceil(left / DAY)} dias)`, amountCents: diff, dueDate: addDaysTo(now, INVOICE_DUE_DAYS) });
+    if (diff > 0) await issueInvoice(prisma, updated, { kind: "DIFERENCA", description: `Diferença proporcional: ${from} → ${planOf(plan).name} (${Math.ceil(left / DAY)} dias)`, amountCents: diff, dueDate: addDaysTo(now, INVOICE_DUE_DAYS) });
     effect = "AGORA";
   } else {
     // descer de plano e/ou trocar mensal/anual: vale na renovação, sem perder o período já pago
@@ -360,14 +381,14 @@ export async function subscribe(ctx: Ctx) {
   const now = new Date();
   // quem assina durante um acesso temporário não perde os dias: o primeiro período começa quando ele acabaria
   const start = s.status === "TESTE" && s.trialEndsAt && s.trialEndsAt > now ? s.trialEndsAt : now;
-  const plan = s.plan as PlanId;
-  const cycle = s.cycle as Cycle;
+  const plan: PlanId = DEFAULT_PLAN;
+  const cycle: Cycle = "MENSAL";
   const end = periodAfter(start, cycle);
   const updated = await prisma.subscription.update({
     where: { id: s.id },
-    data: { status: "ATIVA", periodStart: start, periodEnd: end, cancelAtPeriodEnd: false, cancelReason: null, canceledAt: null, suspendedAt: null },
+    data: { plan, cycle, nextPlan: null, nextCycle: null, status: "ATIVA", periodStart: start, periodEnd: end, cancelAtPeriodEnd: false, cancelReason: null, canceledAt: null, suspendedAt: null },
   });
-  const inv = await issueInvoice(prisma, updated, { kind: "ASSINATURA", description: `Plano ${PLANS[plan].name} ${cycle === "ANUAL" ? "anual" : "mensal"} — ${fmt(start)} a ${fmt(end)}`, amountCents: priceOf(plan, cycle), dueDate: addDaysTo(start > now ? start : now, INVOICE_DUE_DAYS), periodStart: start, periodEnd: end });
+  const inv = await issueInvoice(prisma, updated, { kind: "ASSINATURA", description: `Plano ${planOf(plan).name} mensal — ${fmt(start)} a ${fmt(end)}`, amountCents: priceOf(plan, cycle), dueDate: addDaysTo(start > now ? start : now, INVOICE_DUE_DAYS), periodStart: start, periodEnd: end });
   await audit(prisma, ctx, "assinatura.assinar", "Subscription", s.id, { plano: plan, ciclo: cycle, forma: s.method });
   try {
     await tell(ctx.orgId, "FATURA_NOVA");

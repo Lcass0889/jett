@@ -63,6 +63,8 @@ export type SessionInfo = Ctx & {
   orgName: string;
   orgSlug: string;
   dataMode: string;
+  /** conta de demonstração pública: ações de conta (senha, equipe, plano) ficam bloqueadas */
+  isDemo: boolean;
   mustChangePassword: boolean;
   sessionId: string;
 };
@@ -82,8 +84,11 @@ export async function getSession(): Promise<SessionInfo | null> {
   });
   if (!membership || !membership.active) return null;
   let dataMode = "DEMO";
+  let isDemo = false;
   try {
-    dataMode = JSON.parse(session.organization.settings)?.dataMode ?? "DEMO";
+    const parsed = JSON.parse(session.organization.settings);
+    dataMode = parsed?.dataMode ?? "DEMO";
+    isDemo = parsed?.demoAccount === true;
   } catch {}
   return {
     orgId: session.organizationId,
@@ -96,6 +101,7 @@ export async function getSession(): Promise<SessionInfo | null> {
     orgName: session.organization.name,
     orgSlug: session.organization.slug,
     dataMode,
+    isDemo,
     mustChangePassword: session.user.mustChangePassword,
     sessionId: session.id,
   };

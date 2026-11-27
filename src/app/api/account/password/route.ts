@@ -8,5 +8,5 @@ export const POST = route(
     await changeOwnPassword(session, b.current, b.next);
     return { ok: true };
   },
-  { allowPendingPasswordChange: true, allowLocked: true },
+  { allowPendingPasswordChange: true, allowLocked: true, blockDemo: true },
 );

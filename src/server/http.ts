@@ -14,12 +14,14 @@ type Handler<P> = (args: { req: Request; session: SessionInfo; params: P }) => P
  * `allowLocked`: rotas que alteram dados mas devem funcionar com a conta suspensa
  * (cobrança, troca de senha, sair, notificações). As demais ficam bloqueadas: a conta vira só consulta.
  */
-export function route<P = Record<string, string>>(handler: Handler<P>, opts: { allowPendingPasswordChange?: boolean; allowLocked?: boolean } = {}) {
+/** `blockDemo`: ações que a conta de demonstração pública não pode fazer (senha, equipe, plano). */
+export function route<P = Record<string, string>>(handler: Handler<P>, opts: { allowPendingPasswordChange?: boolean; allowLocked?: boolean; blockDemo?: boolean } = {}) {
   return async (req: Request, ctx: { params: Promise<P> }) => {
     try {
       const session = await requireSession();
       // senha temporária: nada além da troca de senha (e sair) até o usuário definir a própria
       if (session.mustChangePassword && !opts.allowPendingPasswordChange) throw new AppError(403, "Defina uma nova senha para continuar.", "TROCAR_SENHA");
+      if (opts.blockDemo && session.isDemo && !["GET", "HEAD", "OPTIONS"].includes(req.method)) throw new AppError(403, "Na conta de demonstração esta ação fica desativada.", "DEMO");
       if (!opts.allowLocked && !["GET", "HEAD", "OPTIONS"].includes(req.method)) await assertWritable(session.orgId);
       const params = ctx?.params ? await ctx.params : ({} as P);
       const data = await handler({ req, session, params });

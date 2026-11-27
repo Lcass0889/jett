@@ -58,13 +58,12 @@ export function SettingsView({ d, meId }: { d: D; meId: string }) {
       </Card>
 
       <Card>
-        <CardHeader title="Planos" subtitle="Preços e limites atuais. Para mudar, peça ao Claude: eles ficam no código (src/lib/plans.ts) e valem para o site e para o sistema." />
+        <CardHeader title="Plano" subtitle="Plano único, mensal. Preço e limites atuais. Para mudar, peça ao Claude: eles ficam no código (src/lib/plans.ts) e valem para o site e para o sistema." />
         <Table>
           <thead>
             <tr>
               <Th>Plano</Th>
               <Th className="text-right">Mensal</Th>
-              <Th className="text-right">Anual</Th>
               <Th className="text-right">Pessoas</Th>
               <Th className="text-right">Conversas IA/mês</Th>
               <Th className="text-right">E-mails/mês</Th>
@@ -78,7 +77,6 @@ export function SettingsView({ d, meId }: { d: D; meId: string }) {
                 <Tr key={id}>
                   <Td className="font-medium text-ink">{p.name}</Td>
                   <Td className="text-right font-figures">{formatBRL(priceOf(id, "MENSAL"))}</Td>
-                  <Td className="text-right font-figures">{formatBRL(priceOf(id, "ANUAL"))}</Td>
                   <Td className="text-right">{p.users ?? "sem limite"}</Td>
                   <Td className="text-right">{p.aiConversations.toLocaleString("pt-BR")}</Td>
                   <Td className="text-right">{p.emails.toLocaleString("pt-BR")}</Td>

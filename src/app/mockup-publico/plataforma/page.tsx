@@ -6,7 +6,7 @@ import { Badge, Button, Card, CardBody, CardHeader, KeyValue, Modal, Segmented, 
 import { formatBRL } from "@/lib/money";
 import { useMock } from "@/mockup/store";
 import { today } from "@/mockup/logic";
-import { PLANS, PLAN_IDS, STATUS_LABEL, daysBetween, extendTrial, fmtDate, mrrCents, readBilling, remindPayment, tenants, type SubStatus, type Tenant } from "@/mockup/billing";
+import { PLANS, planOf, PLAN_IDS, STATUS_LABEL, daysBetween, extendTrial, fmtDate, mrrCents, readBilling, remindPayment, tenants, type SubStatus, type Tenant } from "@/mockup/billing";
 import { PublicFrame, SimHint } from "../_components/PublicFrame";
 
 const TONE: Record<SubStatus, Tone> = { TESTE: "info", ATIVA: "success", ATRASADA: "danger", CANCELADA: "neutral", SUSPENSA: "danger" };
@@ -67,7 +67,7 @@ export default function PlataformaPage() {
                     <span className="min-w-0">
                       <span className="block truncate font-medium text-ink">{x.name}</span>
                       <span className="text-xs text-ink-3">
-                        {PLANS[x.plan].name} · {text}
+                        {planOf(x.plan).name} · {text}
                       </span>
                     </span>
                     <Button size="sm" variant="secondary" onClick={() => setOpen(x.id)}>
@@ -90,7 +90,7 @@ export default function PlataformaPage() {
                 <div key={id}>
                   <div className="mb-1 flex justify-between text-sm">
                     <span className="text-ink-2">
-                      {PLANS[id].name} <span className="text-ink-3">· {ofPlan.length} loja(s)</span>
+                      {planOf(id).name} <span className="text-ink-3">· {ofPlan.length} loja(s)</span>
                     </span>
                     <span className="font-figures text-ink">{formatBRL(cents)}</span>
                   </div>
@@ -134,7 +134,7 @@ export default function PlataformaPage() {
                   </p>
                 </Td>
                 <Td>
-                  {PLANS[x.plan].name}
+                  {planOf(x.plan).name}
                   <span className="block text-xs text-ink-3">{x.cycle === "ANUAL" ? "anual" : "mensal"}</span>
                 </Td>
                 <Td>
@@ -169,7 +169,7 @@ function TenantModal({ tenant, onClose }: { tenant: Tenant | null; onClose: () =
   const { state, run } = useMock();
   if (!tenant) return null;
   const reminded = readBilling(state).platform[tenant.id]?.reminded;
-  const price = tenant.cycle === "ANUAL" ? PLANS[tenant.plan].yearlyMonthlyCents : PLANS[tenant.plan].monthlyCents;
+  const price = planOf(tenant.plan).monthlyCents;
   return (
     <Modal
       open
@@ -194,14 +194,14 @@ function TenantModal({ tenant, onClose }: { tenant: Tenant | null; onClose: () =
     >
       <KeyValue
         items={[
-          ["Plano", `${PLANS[tenant.plan].name} (${tenant.cycle === "ANUAL" ? "anual" : "mensal"})`],
+          ["Plano", `${planOf(tenant.plan).name} (${tenant.cycle === "ANUAL" ? "anual" : "mensal"})`],
           ["Situação", <Badge key="s" tone={TONE[tenant.status]}>{STATUS_LABEL[tenant.status]}</Badge>],
           ["Valor por mês", formatBRL(price)],
           ["Cliente desde", fmtDate(tenant.since)],
           ["Próximo passo", next(tenant)],
           ["Último acesso", fmtDate(tenant.lastSeen)],
-          ["Pessoas na equipe", `${tenant.users}${PLANS[tenant.plan].users ? ` de ${PLANS[tenant.plan].users}` : ""}`],
-          ["Conversas com IA no mês", `${tenant.aiUse.toLocaleString("pt-BR")} de ${PLANS[tenant.plan].aiConversations.toLocaleString("pt-BR")}`],
+          ["Pessoas na equipe", `${tenant.users}${planOf(tenant.plan).users ? ` de ${planOf(tenant.plan).users}` : ""}`],
+          ["Conversas com IA no mês", `${tenant.aiUse.toLocaleString("pt-BR")} de ${planOf(tenant.plan).aiConversations.toLocaleString("pt-BR")}`],
         ]}
       />
       <p className="mt-4 text-xs text-ink-3">O painel não mostra dados dos clientes das lojas, só a assinatura e o uso.</p>

@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ArrowLeft, Copy, KeyRound } from "lucide-react";
-import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, Field, Input, KeyValue, Modal, Notice, PageHeader, Select, Table, Td, Th, Tr, useToast } from "@/components/ui";
+import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, Field, Input, KeyValue, Modal, Notice, PageHeader, Table, Td, Th, Tr, useToast } from "@/components/ui";
 import { formatBRL } from "@/lib/money";
-import { METHOD_LABEL, PLANS, PLAN_IDS, monthlyValueOf, priceOf, type Cycle, type PayMethod, type PlanId } from "@/lib/plans";
+import { DEFAULT_PLAN, METHOD_LABEL, monthlyValueOf, priceOf, type Cycle, type PayMethod, type PlanId, planOf } from "@/lib/plans";
 import { ACTION_LABEL, InvoiceBadge, StatusBadge, fmtDate, fmtDateTime, useAdminCmd } from "../../../_components/shared";
 import { nextStep } from "../StoresView";
 
@@ -27,8 +27,9 @@ export function StoreView({ d }: { d: D }) {
   const { cmd, pending } = useAdminCmd();
   const toast = useToast();
   const s = d.sub;
-  const [plan, setPlan] = useState<PlanId>(s.plan);
-  const [cycle, setCycle] = useState<Cycle>(s.cycle);
+  // plano único: as ações sempre usam o plano atual, mensal
+  const plan: PlanId = DEFAULT_PLAN;
+  const cycle: Cycle = "MENSAL";
   const [amount, setAmount] = useState("");
   const [until, setUntil] = useState("");
   const [note, setNote] = useState(s.internalNote ?? "");
@@ -77,7 +78,7 @@ export function StoreView({ d }: { d: D }) {
           <CardBody>
             <KeyValue
               items={[
-                ["Plano", `${PLANS[s.plan].name} (${s.cycle === "ANUAL" ? "anual" : "mensal"})`],
+                ["Plano", `${planOf(s.plan).name} (${s.cycle === "ANUAL" ? "anual" : "mensal"})`],
                 ["Valor por mês", formatBRL(monthlyValueOf(s.plan, s.cycle))],
                 ["Situação", <StatusBadge key="st" status={s.status} />],
                 ["Próximo passo", nextStep(s)],
@@ -85,7 +86,7 @@ export function StoreView({ d }: { d: D }) {
                 ["Total já recebido", formatBRL(d.receivedCents)],
                 ["E-mail de cobrança", s.billingEmail ?? "administradores"],
                 ["CPF/CNPJ", s.billingDocument ?? "—"],
-                ...(s.nextPlan || s.nextCycle ? [["Na renovação", `${PLANS[s.nextPlan ?? s.plan].name} ${(s.nextCycle ?? s.cycle) === "ANUAL" ? "anual" : "mensal"}`] as [string, string]] : []),
+                ...(s.nextPlan || s.nextCycle ? [["Na renovação", `${planOf(s.nextPlan ?? s.plan).name} ${(s.nextCycle ?? s.cycle) === "ANUAL" ? "anual" : "mensal"}`] as [string, string]] : []),
                 ...(s.cancelReason ? [["Motivo do cancelamento", s.cancelReason] as [string, string]] : []),
                 ["Último acesso", fmtDate(d.lastAccess)],
               ]}
@@ -97,9 +98,9 @@ export function StoreView({ d }: { d: D }) {
           <CardHeader title="Uso neste mês" />
           <CardBody className="space-y-3 text-sm">
             {[
-              ["Pessoas na equipe", d.usage.users, PLANS[s.plan].users],
-              ["Conversas com IA", d.usage.aiConversations, PLANS[s.plan].aiConversations],
-              ["E-mails enviados", d.usage.emails, PLANS[s.plan].emails],
+              ["Pessoas na equipe", d.usage.users, planOf(s.plan).users],
+              ["Conversas com IA", d.usage.aiConversations, planOf(s.plan).aiConversations],
+              ["E-mails enviados", d.usage.emails, planOf(s.plan).emails],
             ].map(([label, used, limit]) => (
               <div key={label as string} className="flex justify-between">
                 <span className="text-ink-2">{label}</span>
@@ -118,21 +119,12 @@ export function StoreView({ d }: { d: D }) {
           <section className="space-y-3">
             <h3 className="font-semibold text-ink">Plano e ativação</h3>
             <div className="grid gap-3 sm:grid-cols-3">
-              <Field label="Plano" htmlFor="s-plan">
-                <Select id="s-plan" value={plan} onChange={(e) => setPlan(e.target.value as PlanId)}>
-                  {PLAN_IDS.map((id) => (
-                    <option key={id} value={id}>
-                      {PLANS[id].name} — {formatBRL(priceOf(id, cycle))}/{cycle === "ANUAL" ? "ano" : "mês"}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Cobrança" htmlFor="s-cycle">
-                <Select id="s-cycle" value={cycle} onChange={(e) => setCycle(e.target.value as Cycle)}>
-                  <option value="MENSAL">Mensal</option>
-                  <option value="ANUAL">Anual</option>
-                </Select>
-              </Field>
+              <div className="sm:col-span-2">
+                <p className="mb-1.5 text-[13px] font-semibold text-ink-2">Plano</p>
+                <p className="rounded-lg bg-canvas px-3.5 py-2.5 text-sm text-ink-2">
+                  <strong className="text-ink">{planOf(plan).name}</strong> — {formatBRL(priceOf(plan, cycle))}/mês
+                </p>
+              </div>
               <Field label="Valor recebido (R$)" htmlFor="s-amount" hint="Só para “ativar como paga”. Vazio: preço do plano.">
                 <Input id="s-amount" inputMode="decimal" placeholder="ex.: 199,00" value={amount} onChange={(e) => setAmount(e.target.value)} />
               </Field>
@@ -142,7 +134,7 @@ export function StoreView({ d }: { d: D }) {
                 Ativar como paga
               </Button>
               <Button variant="secondary" disabled={pending || (plan === s.plan && cycle === s.cycle)} onClick={() => cmd({ type: "setPlan", orgId: d.org.id, plan, cycle })}>
-                Só trocar o plano
+                Passar para o plano {planOf(plan).name}
               </Button>
             </div>
             <p className="text-xs text-ink-3">“Ativar como paga” abre um período a partir de hoje e registra a fatura como paga (ex.: cliente do beta que pagou por fora).</p>

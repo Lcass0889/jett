@@ -173,9 +173,9 @@ export class RemoteAIProvider implements AIProvider {
         max_tokens: 16000,
         // respostas de atendimento são curtas: esforço baixo reduz espera e custo; o tamanho é pedido no prompt
         output_config: { effort: "low" },
-        // se o modelo recusar por política, a API tenta automaticamente um modelo reserva na mesma chamada
-        betas: ["server-side-fallback-2026-07-01"],
-        fallbacks: "default",
+        // se o modelo recusar por política, a API tenta automaticamente um modelo reserva na mesma chamada.
+        // O Haiku não tem modelo reserva no servidor: a recusa já é tratada abaixo (vai para a equipe).
+        ...(this.model.startsWith("claude-haiku") ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
         system,
         messages: [{ role: "user", content: user }],
       });
@@ -211,7 +211,7 @@ export function getAIProvider(): AIProvider {
   if (override) return override;
   if (process.env.AI_MODE === "provider") {
     const name = process.env.AI_PROVIDER === "openai-compatible" ? "openai-compatible" : "anthropic";
-    const model = process.env.AI_MODEL || (name === "anthropic" ? "claude-opus-5-5" : "");
+    const model = process.env.AI_MODEL || (name === "anthropic" ? "claude-haiku-5-5" : "");
     const key = process.env.AI_API_KEY;
     if (key && model) {
       const cacheKey = `${name}|${model}|${process.env.AI_BASE_URL ?? ""}|${key.slice(-6)}`;

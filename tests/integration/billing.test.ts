@@ -24,7 +24,7 @@ import { startSignup, verifySignup } from "@/server/services/signup";
 import { requestPasswordReset, resetPassword } from "@/server/services/password-reset";
 import { runAgentCommand } from "@/server/agents/config";
 import { createLabConversation } from "@/server/agents/lab";
-import { PLANS, priceOf } from "@/lib/plans";
+import { PLAN } from "@/lib/plans";
 import { makeOrg, type OrgFx } from "./helpers";
 
 const DAY = 86_400_000;
@@ -60,14 +60,17 @@ describe("Assinatura das lojas", () => {
     const s = await syncSubscription(fx.org.id);
     expect(s.status).toBe("PENDENTE");
     const [first] = await invoices(fx);
-    expect(first).toMatchObject({ status: "ABERTA", amountCents: PLANS.PROFISSIONAL.monthlyCents });
+    expect(PLAN.monthlyCents).toBe(4499);
+    expect(first).toMatchObject({ status: "ABERTA", amountCents: 4499 });
+    expect(first.description).toContain("Plano Jett mensal");
     await expect(assertWritable(fx.org.id)).rejects.toMatchObject({ status: 402, code: "ASSINATURA_SUSPENSA" });
-    // trocar de plano antes de pagar troca a fatura em aberto
-    await expect(choosePlan(fx.gestor, "ESSENCIAL", "MENSAL")).rejects.toThrow(/administrador/);
-    await choosePlan(fx.admin, "ESSENCIAL", "MENSAL");
+    // plano único e mensal: os planos antigos e o anual não existem mais
+    await expect(choosePlan(fx.gestor, "UNICO", "MENSAL")).rejects.toThrow(/administrador/);
+    await expect(choosePlan(fx.admin, "PROFISSIONAL", "MENSAL")).rejects.toThrow(/Plano inválido/);
+    await expect(choosePlan(fx.admin, "UNICO", "ANUAL")).rejects.toThrow(/Plano inválido/);
     const open = (await invoices(fx)).filter((i) => i.status === "ABERTA");
     expect(open).toHaveLength(1);
-    expect(open[0].amountCents).toBe(PLANS.ESSENCIAL.monthlyCents);
+    expect(open[0].amountCents).toBe(4499);
     await expect(subscribe(fx.admin)).rejects.toThrow(/falta só o pagamento/);
   });
 
@@ -97,28 +100,18 @@ describe("Assinatura das lojas", () => {
     expect(after.periodEnd!.getTime()).toBe(s.periodEnd!.getTime());
   });
 
-  it("subir de plano cobra a diferença na hora; descer vale na renovação; a renovação gera a fatura nova", async () => {
-    await setSub(fx, { periodStart: ago(15), periodEnd: ahead(15), status: "ATIVA" });
-    const before = (await invoices(fx)).length;
-    expect((await choosePlan(fx.admin, "PROFISSIONAL", "MENSAL")).effect).toBe("AGORA");
-    const diff = (await invoices(fx)).at(-1)!;
-    expect(diff.kind).toBe("DIFERENCA");
-    expect(diff.amountCents).toBeGreaterThan(7000);
-    expect(diff.amountCents).toBeLessThan(8000); // ~metade de (299 − 149)
-    expect((await invoices(fx)).length).toBe(before + 1);
-
-    expect((await choosePlan(fx.admin, "ESSENCIAL", "ANUAL")).effect).toBe("RENOVACAO");
-    let s = await sub(fx);
-    expect(s).toMatchObject({ plan: "PROFISSIONAL", nextPlan: "ESSENCIAL", nextCycle: "ANUAL" });
+  it("assinatura antiga (Profissional anual) mantém o período pago e renova no plano único, mensal, de R$ 44,99", async () => {
+    await setSub(fx, { plan: "PROFISSIONAL", cycle: "ANUAL", periodStart: ago(200), periodEnd: ahead(165), status: "ATIVA" });
+    let s = await syncSubscription(fx.org.id);
+    expect(s).toMatchObject({ status: "ATIVA", plan: "PROFISSIONAL", cycle: "ANUAL", nextPlan: "UNICO", nextCycle: "MENSAL" });
 
     await prisma.invoice.updateMany({ where: { organizationId: fx.org.id }, data: { status: "PAGA" } });
-    await setSub(fx, { periodStart: ago(31), periodEnd: ago(1) });
+    await setSub(fx, { periodStart: ago(366), periodEnd: ago(1) });
     s = await syncSubscription(fx.org.id);
-    expect(s).toMatchObject({ status: "ATIVA", plan: "ESSENCIAL", cycle: "ANUAL", nextPlan: null });
-    expect(s.periodEnd!.getTime()).toBeGreaterThan(Date.now() + 300 * DAY);
+    expect(s).toMatchObject({ status: "ATIVA", plan: "UNICO", cycle: "MENSAL", nextPlan: null, nextCycle: null });
+    expect(s.periodEnd!.getTime()).toBeLessThan(Date.now() + 32 * DAY);
     const renewal = (await invoices(fx)).at(-1)!;
-    expect(renewal.amountCents).toBe(priceOf("ESSENCIAL", "ANUAL"));
-    expect(renewal.status).toBe("ABERTA");
+    expect(renewal).toMatchObject({ amountCents: 4499, status: "ABERTA" });
   });
 
   it("cancelar vale no fim do período; manter desfaz; depois do fim a conta fica só consulta", async () => {
@@ -133,24 +126,30 @@ describe("Assinatura das lojas", () => {
   });
 });
 
-describe("Limites do plano", () => {
-  it("Essencial: até 3 pessoas; sem agentes separados nem laboratório", async () => {
+describe("Plano único", () => {
+  it("tudo incluído: equipe sem limite, agentes e laboratório (inclusive em lojas gravadas no antigo Essencial)", async () => {
     const fx = await makeOrg("Limite");
     await getSubscription(fx.org.id);
     await setSub(fx, { plan: "ESSENCIAL" });
-    await expect(addMember(fx.admin, { name: "Quarta Pessoa", email: `quarta-${fx.org.slug}@test.local`, role: "OPERADOR" })).rejects.toMatchObject({ code: "LIMITE_PLANO" });
-    await expect(runAgentCommand(fx.gestor, { type: "mode", agent: "VENDAS", mode: "RASCUNHO" })).rejects.toMatchObject({ code: "LIMITE_PLANO" });
-    await expect(runAgentCommand(fx.gestor, { type: "pause", paused: true })).resolves.toBeTruthy();
-    await expect(createLabConversation(fx.oper)).rejects.toMatchObject({ code: "LIMITE_PLANO" });
-    await setSub(fx, { plan: "PROFISSIONAL" });
     await expect(addMember(fx.admin, { name: "Quarta Pessoa", email: `quarta-${fx.org.slug}@test.local`, role: "OPERADOR" })).resolves.toBeTruthy();
-    // descer para o Essencial com 4 pessoas é bloqueado
-    await expect(choosePlan(fx.admin, "ESSENCIAL", "MENSAL")).rejects.toThrow(/desative/);
+    await expect(runAgentCommand(fx.gestor, { type: "mode", agent: "VENDAS", mode: "RASCUNHO" })).resolves.toBeTruthy();
+    await expect(createLabConversation(fx.oper)).resolves.toBeTruthy();
+  });
+
+  it("loja antiga aguardando o 1º pagamento com fatura de outro plano: a fatura é trocada pela de R$ 44,99", async () => {
+    const fx = await makeOrg("Migra", { paid: false });
+    await prisma.subscription.create({ data: { organizationId: fx.org.id, plan: "COMPLETO", cycle: "ANUAL", status: "PENDENTE", method: "PIX" } });
+    const old = await prisma.invoice.create({ data: { organizationId: fx.org.id, number: `OLD-${Date.now()}`, kind: "ASSINATURA", description: "Plano Completo anual — primeira anuidade", amountCents: 598800, method: "PIX", dueDate: ahead(3) } });
+    const s = await syncSubscription(fx.org.id);
+    expect(s).toMatchObject({ status: "PENDENTE", plan: "UNICO", cycle: "MENSAL" });
+    expect((await prisma.invoice.findUniqueOrThrow({ where: { id: old.id } })).status).toBe("CANCELADA");
+    const open = (await invoices(fx)).filter((i) => i.status === "ABERTA");
+    expect(open.map((i) => i.amountCents)).toEqual([4499]);
   });
 });
 
 describe("Cadastro pelo site", () => {
-  it("código por e-mail cria loja real, administrador e teste do plano escolhido", async () => {
+  it("código por e-mail cria loja real e administrador, no plano único (mesmo vindo de uma página antiga)", async () => {
     const mail = new Capture();
     setMailAdapterForTests(mail);
     const email = `dona-${Date.now()}@loja.test`;
@@ -165,9 +164,9 @@ describe("Cadastro pelo site", () => {
     expect(org.slug).toMatch(/^loja-nova-teste/);
     expect(JSON.parse(org.settings).dataMode).toBe("REAL");
     const s = await prisma.subscription.findUniqueOrThrow({ where: { organizationId: org.id } });
-    expect(s).toMatchObject({ status: "PENDENTE", plan: "COMPLETO", cycle: "ANUAL", billingEmail: email });
+    expect(s).toMatchObject({ status: "PENDENTE", plan: "UNICO", cycle: "MENSAL", billingEmail: email });
     const inv = await prisma.invoice.findFirstOrThrow({ where: { organizationId: org.id } });
-    expect(inv).toMatchObject({ status: "ABERTA", amountCents: priceOf("COMPLETO", "ANUAL") });
+    expect(inv).toMatchObject({ status: "ABERTA", amountCents: 4499 });
     expect(mail.sent.some((m) => m.to === email && m.subject.includes("fatura"))).toBe(true);
     const user = await prisma.user.findUniqueOrThrow({ where: { email } });
     expect(await verifyPassword("senhaForte2026x", user.passwordHash)).toBe(true);
@@ -202,11 +201,11 @@ describe("Painel de administração (/admin)", () => {
   it("ações da equipe: ativar loja do beta como paga, confirmar Pix, acesso temporário, cortesia e suspensão", async () => {
     const fx = await makeOrg("Beta", { paid: false });
     const actor = { email: "equipe@jett.test" };
-    const r = await runPlatformCommand(actor, { type: "activatePaid", orgId: fx.org.id, plan: "PROFISSIONAL", cycle: "MENSAL", note: "cliente do beta" });
+    const r = await runPlatformCommand(actor, { type: "activatePaid", orgId: fx.org.id, plan: "UNICO", cycle: "MENSAL", note: "cliente do beta" });
     expect(r.message).toContain("ativa");
     expect((await sub(fx)).status).toBe("ATIVA");
     const paid = (await invoices(fx)).find((i) => i.status === "PAGA")!;
-    expect(paid).toMatchObject({ amountCents: PLANS.PROFISSIONAL.monthlyCents });
+    expect(paid).toMatchObject({ amountCents: 4499 });
     expect(paid.confirmedBy).toContain(actor.email);
 
     const open = await prisma.invoice.create({ data: { organizationId: fx.org.id, number: `T2-${Date.now()}`, description: "renovação", amountCents: 29900, method: "PIX", dueDate: ahead(3) } });
@@ -232,19 +231,19 @@ describe("Painel de administração (/admin)", () => {
   it("criar loja pelo painel: aguardando pagamento, já paga (beta) ou cortesia; senha temporária uma vez", async () => {
     const admin = { adminId: "x", name: "Equipe", email: "equipe@jett.test", mustChangePassword: false };
     const stamp = Date.now();
-    const pend = await adminCreateStore(admin, { name: `Loja Pendente ${stamp}`, adminName: "Ana Dona", adminEmail: `pend-${stamp}@loja.test`, plan: "ESSENCIAL", cycle: "ANUAL", access: "PENDENTE" });
+    const pend = await adminCreateStore(admin, { name: `Loja Pendente ${stamp}`, adminName: "Ana Dona", adminEmail: `pend-${stamp}@loja.test`, plan: "UNICO", cycle: "MENSAL", access: "PENDENTE" });
     expect(pend.tempPassword).toBeTruthy();
     const ps = await prisma.subscription.findUniqueOrThrow({ where: { organizationId: pend.orgId } });
-    expect(ps).toMatchObject({ status: "PENDENTE", plan: "ESSENCIAL", cycle: "ANUAL" });
+    expect(ps).toMatchObject({ status: "PENDENTE", plan: "UNICO", cycle: "MENSAL" });
     const pinv = await prisma.invoice.findMany({ where: { organizationId: pend.orgId, status: "ABERTA" } });
     expect(pinv).toHaveLength(1);
-    expect(pinv[0].amountCents).toBe(priceOf("ESSENCIAL", "ANUAL"));
+    expect(pinv[0].amountCents).toBe(4499);
 
-    const beta = await adminCreateStore(admin, { name: `Loja Beta ${stamp}`, adminName: "Bia Beta", adminEmail: `beta-${stamp}@loja.test`, plan: "PROFISSIONAL", cycle: "MENSAL", access: "PAGA", amountCents: 19900, note: "beta" });
+    const beta = await adminCreateStore(admin, { name: `Loja Beta ${stamp}`, adminName: "Bia Beta", adminEmail: `beta-${stamp}@loja.test`, plan: "UNICO", cycle: "MENSAL", access: "PAGA", amountCents: 19900, note: "beta" });
     expect((await prisma.subscription.findUniqueOrThrow({ where: { organizationId: beta.orgId } })).status).toBe("ATIVA");
     expect((await prisma.invoice.findFirstOrThrow({ where: { organizationId: beta.orgId, status: "PAGA" } })).amountCents).toBe(19900);
 
-    const free = await adminCreateStore(admin, { name: `Loja Cortesia ${stamp}`, adminName: "Caio", adminEmail: `cort-${stamp}@loja.test`, plan: "COMPLETO", cycle: "MENSAL", access: "CORTESIA" });
+    const free = await adminCreateStore(admin, { name: `Loja Cortesia ${stamp}`, adminName: "Caio", adminEmail: `cort-${stamp}@loja.test`, plan: "UNICO", cycle: "MENSAL", access: "CORTESIA" });
     expect((await prisma.subscription.findUniqueOrThrow({ where: { organizationId: free.orgId } })).status).toBe("CORTESIA");
     expect(await prisma.invoice.count({ where: { organizationId: free.orgId } })).toBe(0);
 

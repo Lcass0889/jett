@@ -5,7 +5,8 @@ import { B } from "./base";
  */
 import { allocateProportional, formatBRL } from "@/lib/money";
 import { addDays, daysBetween, todayKey, type DateKey } from "@/lib/dates";
-import { MARKETING_EMAIL_TYPES, EMAIL_TYPE_LABEL } from "@/lib/constants";
+import { MARKETING_EMAIL_TYPES, EMAIL_TYPE_LABEL, FULFILLMENT_LABEL } from "@/lib/constants";
+import { storeFulfillmentPushed } from "./extra-loja";
 import type { MCampaign, MCustomer, MEmail, MOrder, MProduct, MRole, MockState, MApproval } from "./types";
 
 export class MockError extends Error {}
@@ -377,10 +378,11 @@ export function confirmOrder(s: MockState, orderId: string, atIso?: string) {
   return { already: false };
 }
 
-export function cancelOrder(s: MockState, orderId: string, reason: string) {
+export function cancelOrder(s: MockState, orderId: string, reason: string, opts?: { system?: boolean }) {
   const o = s.orders.find((x) => x.id === orderId) ?? fail("Pedido não encontrado.");
   if (o.status === "CANCELLED") return { already: true };
-  if (o.status === "CONFIRMED") assertCan(s, "orders:cancel", "Cancelar venda confirmada exige perfil de gestor ou administrador.");
+  const actor = opts?.system ? "Integração com a loja" : me(s).name;
+  if (o.status === "CONFIRMED" && !opts?.system) assertCan(s, "orders:cancel", "Cancelar venda confirmada exige perfil de gestor ou administrador.");
   if (o.items.some((i) => i.returnedQuantity > 0)) fail("Pedido com devolução registrada não pode ser cancelado; trate pela devolução.");
   const at = nowIso();
   if (o.status === "CONFIRMED") {
@@ -391,14 +393,14 @@ export function cancelOrder(s: MockState, orderId: string, reason: string) {
         const lot = s.lots.find((l) => l.id === a.lotId)!;
         lot.quantityRemaining += a.quantity;
         product(s, it.productId).quantity += a.quantity;
-        s.movements.unshift({ id: uid("mov"), productId: it.productId, lotId: a.lotId, warehouseId: lot.warehouseId, type: "SALE_REVERSAL", quantityDelta: a.quantity, reason: `Cancelamento #${o.number}: ${reason}`, actor: me(s).name, at, orderId: o.id });
+        s.movements.unshift({ id: uid("mov"), productId: it.productId, lotId: a.lotId, warehouseId: lot.warehouseId, type: "SALE_REVERSAL", quantityDelta: a.quantity, reason: `Cancelamento #${o.number}: ${reason}`, actor, at, orderId: o.id });
       }
     const received = o.receipts.reduce((a, r) => a + r.amountCents, 0);
     if (received > 0) o.receipts.push({ id: uid("rec"), at: at.slice(0, 10), amountCents: -received, note: "Reversão registrada por cancelamento (sem estorno real)" });
   }
   o.status = "CANCELLED";
   o.cancelledAt = at;
-  audit(s, "pedido.cancelar", `Pedido #${o.number}`, reason || "sem motivo");
+  audit(s, "pedido.cancelar", `Pedido #${o.number}`, reason || "sem motivo", opts?.system ? "SYSTEM" : "USER");
   return { already: false };
 }
 
@@ -443,6 +445,7 @@ export function setFulfillment(s: MockState, orderId: string, to: string, note?:
     const c = s.customers.find((x) => x.id === o.customerId);
     if (c?.email && !s.emails.some((e) => e.eventKey === `satisfaction:${o.id}`)) s.emails.unshift(buildEmail(s, { customerId: c.id, orderId: o.id, type: "PESQUISA_SATISFACAO", eventKey: `satisfaction:${o.id}`, at }));
   }
+  if (to === "ENVIADO" || to === "CONCLUIDO") storeFulfillmentPushed(s, o.id, FULFILLMENT_LABEL[to] ?? to);
   audit(s, "pedido.status", `Pedido #${o.number}`, `${o.history.at(-1)!.from} → ${to}`);
   return { already: false };
 }

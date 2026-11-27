@@ -358,4 +358,6 @@ export type MockState = {
   agents?: MAgents;
   /** Assinatura do Jett (plano, teste grátis, faturas) — criado sob demanda. */
   billing?: import("./billing").MBilling;
+  /** Conexão com a loja virtual (Nuvemshop, Shopify, WooCommerce etc.) — criado ao conectar. */
+  storeLink?: import("./extra-loja").MStoreLink;
 };

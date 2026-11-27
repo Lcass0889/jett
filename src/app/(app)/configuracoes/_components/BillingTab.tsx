@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Barcode, Check, Copy, CreditCard, QrCode, Receipt } from "lucide-react";
-import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Field, Input, Modal, Notice, Segmented, Select, Table, Td, Th, Tr, cx, useToast, type Tone } from "@/components/ui";
+import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Field, Input, Modal, Notice, Select, Table, Td, Th, Tr, cx, useToast, type Tone } from "@/components/ui";
 import { api, useAction } from "@/lib/api";
 import { formatBRL } from "@/lib/money";
-import { GRACE_DAYS, INVOICE_LABEL, METHOD_LABEL, PLANS, PLAN_IDS, STATUS_LABEL, priceOf, type Cycle, type InvoiceStatus, type PayMethod, type PlanId, type SubStatus } from "@/lib/plans";
+import { GRACE_DAYS, INVOICE_LABEL, METHOD_LABEL, STATUS_LABEL, priceOf, type Cycle, type InvoiceStatus, type PayMethod, type PlanId, type SubStatus, planOf } from "@/lib/plans";
 
 type Sub = {
   plan: PlanId;
@@ -51,9 +51,8 @@ function useBilling() {
 
 export function BillingTab({ b }: { b: BillingData }) {
   const s = b.subscription;
-  const p = PLANS[s.plan];
+  const p = planOf(s.plan);
   const { cmd, pending } = useBilling();
-  const [changing, setChanging] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const open = b.invoices.filter((i) => i.status === "ABERTA" || i.status === "VENCIDA");
   const canSubscribe = b.canManage && (s.status === "TESTE" || s.status === "SUSPENSA" || s.status === "CANCELADA") ;
@@ -114,7 +113,7 @@ export function BillingTab({ b }: { b: BillingData }) {
               <p className="text-sm text-ink-2">
                 {s.cancelAtPeriodEnd ? "Termina em" : "Próxima cobrança em"} <strong>{d(s.periodEnd)}</strong>
                 {s.method ? ` · ${METHOD_LABEL[s.method]}` : ""}.
-                {(s.nextPlan || s.nextCycle) && ` Na renovação passa para ${PLANS[s.nextPlan ?? s.plan].name} ${(s.nextCycle ?? s.cycle) === "ANUAL" ? "anual" : "mensal"}.`}
+                {(s.nextPlan || s.nextCycle) && ` Na renovação passa para ${planOf(s.nextPlan ?? s.plan).name} ${(s.nextCycle ?? s.cycle) === "ANUAL" ? "anual" : "mensal"}.`}
               </p>
             )}
             <div className="flex flex-wrap gap-2 border-t border-line-2 pt-4">
@@ -123,13 +122,8 @@ export function BillingTab({ b }: { b: BillingData }) {
                   Assinar o {p.name}
                 </Button>
               )}
-              {b.canManage && (
-                <Button variant="secondary" onClick={() => setChanging(true)}>
-                  Mudar de plano
-                </Button>
-              )}
               <Link href="/planos" target="_blank" className="inline-flex h-10 items-center px-2 text-sm font-medium text-brand-700 hover:underline">
-                Comparar planos
+                Ver o que está incluído
               </Link>
             </div>
             {canSubscribe && !s.method && <p className="text-xs text-ink-3">Escolha a forma de pagamento abaixo para assinar.</p>}
@@ -227,7 +221,6 @@ export function BillingTab({ b }: { b: BillingData }) {
         </div>
       )}
 
-      <ChangePlan key={`${s.plan}-${s.cycle}-${changing}`} open={changing} onClose={() => setChanging(false)} s={s} users={b.usage.users} />
       <CancelModal open={cancelling} onClose={() => setCancelling(false)} s={s} />
     </div>
   );
@@ -315,83 +308,6 @@ function UsageBar({ label, used, limit }: { label: string; used: number; limit: 
         </div>
       )}
     </div>
-  );
-}
-
-function ChangePlan({ open, onClose, s, users }: { open: boolean; onClose: () => void; s: Sub; users: number }) {
-  const { cmd, pending } = useBilling();
-  const [plan, setPlan] = useState<PlanId>(s.plan);
-  const [cycle, setCycle] = useState<Cycle>(s.cycle);
-  const limit = PLANS[plan].users;
-  const blocked = limit !== null && users > limit;
-  const same = plan === s.plan && cycle === s.cycle;
-  const paying = s.status === "ATIVA" || s.status === "ATRASADA";
-  const up = priceOf(plan, s.cycle) > priceOf(s.plan, s.cycle);
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title="Mudar de plano"
-      size="lg"
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Voltar
-          </Button>
-          <Button
-            disabled={same || blocked || pending}
-            onClick={async () => {
-              await cmd({ type: "plan", plan, cycle }, !paying || up ? `Plano ${PLANS[plan].name} ativado.` : "Mudança agendada para a renovação.");
-              onClose();
-            }}
-          >
-            Confirmar
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-4">
-        <Segmented
-          label="Cobrança"
-          value={cycle}
-          onChange={(k) => setCycle(k as Cycle)}
-          options={[
-            { key: "MENSAL", label: "Mensal" },
-            { key: "ANUAL", label: "Anual · 17% menor" },
-          ]}
-        />
-        <div className="grid gap-3 sm:grid-cols-3" role="radiogroup" aria-label="Plano">
-          {PLAN_IDS.map((id) => {
-            const on = plan === id;
-            return (
-              <button key={id} type="button" role="radio" aria-checked={on} onClick={() => setPlan(id)} className={cx("rounded-xl border p-3.5 text-left transition-colors", on ? "border-brand bg-brand-50/50" : "border-line hover:bg-canvas")}>
-                <span className="flex items-center justify-between font-semibold text-ink">
-                  {PLANS[id].name} {id === s.plan && <span className="text-[11px] font-medium text-ink-3">atual</span>}
-                </span>
-                <span className="mt-1 block font-figures text-ink">
-                  {formatBRL(priceOf(id, cycle))}
-                  <span className="text-xs text-ink-3">/{cycle === "ANUAL" ? "ano" : "mês"}</span>
-                </span>
-                <span className="mt-1 block text-xs text-ink-3">
-                  {PLANS[id].users === null ? "Equipe sem limite" : `Até ${PLANS[id].users} pessoas`} · {PLANS[id].aiConversations.toLocaleString("pt-BR")} conversas com IA · {PLANS[id].agents ? "agentes" : "assistente único"}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        {blocked ? (
-          <Notice tone="warning">
-            A equipe tem {users} pessoas ativas e o plano {PLANS[plan].name} permite {limit}. Desative acessos em Usuários e permissões antes de mudar.
-          </Notice>
-        ) : same ? null : !paying ? (
-          <Notice tone="info">{s.status === "PENDENTE" ? "A fatura em aberto é trocada pela do plano novo." : "Sem cobrança agora: o plano vale para a próxima assinatura."}</Notice>
-        ) : up ? (
-          <Notice tone="info">Vale na hora. Você paga só a diferença proporcional aos dias que faltam do período atual.{cycle !== s.cycle ? " A troca para cobrança " + (cycle === "ANUAL" ? "anual" : "mensal") + " vale na renovação." : ""}</Notice>
-        ) : (
-          <Notice tone="info">Vale na renovação ({d(s.periodEnd)}). Até lá você continua com tudo do plano atual.</Notice>
-        )}
-      </div>
-    </Modal>
   );
 }
 

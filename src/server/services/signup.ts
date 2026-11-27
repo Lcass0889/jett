@@ -14,7 +14,7 @@ import { hashPassword } from "../auth/session-core";
 import { passwordProblem } from "../auth/password";
 import { getMailAdapter, mailMode } from "../mail/adapter";
 import { orgSettingsSchema } from "./settings";
-import { CYCLES, PLANS, PLAN_IDS } from "@/lib/plans";
+import { DEFAULT_PLAN, planOf } from "@/lib/plans";
 import { issueFirstInvoice } from "../billing/service";
 import { sendBillingMail } from "../billing/mail";
 import { platformNotifyEmails } from "../admin/settings";
@@ -28,8 +28,9 @@ export const signupInput = z.object({
   name: z.string().trim().min(2, "Informe seu nome").max(120),
   email: z.string().trim().toLowerCase().email("E-mail inválido").max(160),
   password: z.string().min(1, "Crie uma senha").max(200),
-  plan: z.enum(PLAN_IDS as [string, ...string[]]),
-  cycle: z.enum(CYCLES as [string, ...string[]]),
+  // plano único e mensal: o que vier (inclusive de uma página antiga com os planos anteriores) vira o plano atual
+  plan: z.string().max(40).optional().transform(() => DEFAULT_PLAN),
+  cycle: z.string().max(20).optional().transform(() => "MENSAL" as const),
   terms: z.literal(true, { error: "Aceite os termos de uso e a política de privacidade." }),
   website: z.string().max(200).optional(), // armadilha para robôs
 });
@@ -100,7 +101,9 @@ export async function verifySignup(rawId: unknown, rawCode: unknown, ip: string)
     await prisma.signupRequest.update({ where: { id: r.id }, data: { attempts: { increment: 1 } } });
     throw invalid();
   }
-  const p = JSON.parse(r.payload) as { company: string; name: string; plan: keyof typeof PLANS; cycle: "MENSAL" | "ANUAL"; passwordHash: string };
+  const raw = JSON.parse(r.payload) as { company: string; name: string; plan: string; cycle: string; passwordHash: string };
+  // cadastros começados antes do plano único também entram no plano atual
+  const p = { ...raw, plan: DEFAULT_PLAN, cycle: "MENSAL" as const };
   if (await prisma.user.findUnique({ where: { email: r.email } })) throw conflict("Esse e-mail já tem conta no Jett. Entre com ele.");
   const slug = await freeSlug(slugify(p.company));
   const settings = orgSettingsSchema.parse({ dataMode: "REAL", company: { displayName: p.company, email: r.email } });
@@ -122,7 +125,7 @@ export async function verifySignup(rawId: unknown, rawCode: unknown, ip: string)
     await sendBillingMail(result.orgId, "FATURA_NOVA");
     const mail = getMailAdapter();
     for (const to of await platformNotifyEmails())
-      await mail.send({ to, subject: `Nova loja no Jett: ${p.company}`, body: `${p.company} (${r.email}) criou a conta no plano ${PLANS[p.plan].name} ${p.cycle === "ANUAL" ? "anual" : "mensal"} e está aguardando o pagamento.\n\nConfira o Pix e confirme em ${process.env.APP_URL ?? ""}/plataforma`, fromName: "Jett" });
+      await mail.send({ to, subject: `Nova loja no Jett: ${p.company}`, body: `${p.company} (${r.email}) criou a conta no plano ${planOf(p.plan).name} mensal e está aguardando o pagamento.\n\nConfira o Pix e confirme em ${process.env.APP_URL ?? ""}/plataforma`, fromName: "Jett" });
   } catch (e) {
     console.error("[cadastro] aviso não enviado", e);
   }

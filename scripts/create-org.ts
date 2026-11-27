@@ -1,6 +1,6 @@
 /**
  * Cria uma organização REAL vazia e o primeiro administrador.
- *   npm run org:create -- --nome "Minha Loja" --slug minha-loja --admin-nome "Maria Silva" --admin-email maria@minhaloja.com.br [--deposito "Loja"] [--plano PROFISSIONAL] [--cortesia]
+ *   npm run org:create -- --nome "Minha Loja" --slug minha-loja --admin-nome "Maria Silva" --admin-email maria@minhaloja.com.br [--deposito "Loja"] [--cortesia]
  * Sem --cortesia a conta fica aguardando o primeiro pagamento (a fatura é emitida na hora).
  * A senha temporária é exibida uma única vez neste terminal; no primeiro acesso a pessoa define a própria senha.
  */

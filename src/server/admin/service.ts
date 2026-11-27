@@ -13,7 +13,7 @@ import { freeSlug, slugify } from "../services/signup";
 import { syncSubscription, usageOf } from "../billing/service";
 import { runPlatformCommand } from "../billing/platform";
 import { billingMode } from "../billing/mode";
-import { PLANS, isPlanId, monthlyValueOf, type Cycle, type PlanId, type SubStatus } from "@/lib/plans";
+import { PLANS, isPlanId, monthlyValueOf, planOf, type Cycle, type PlanId, type SubStatus } from "@/lib/plans";
 import type { AdminInfo } from "./auth";
 import { getPlatformSettings, savePlatformSettings } from "./settings";
 
@@ -76,7 +76,7 @@ export async function adminOverview() {
       canceled30: real.filter((s) => s.sub.status === "CANCELADA" && s.sub.canceledAt && now - s.sub.canceledAt.getTime() <= 30 * DAY).length,
     },
     byPlan: (Object.keys(PLANS) as PlanId[]).map((id) => {
-      const of = paying.filter((s) => s.sub.plan === id);
+      const of = paying.filter((s) => planOf(s.sub.plan).id === id);
       return { plan: id, stores: of.length, mrrCents: of.reduce((a, s) => a + monthlyValueOf(id, s.sub.cycle as Cycle), 0) };
     }),
     pendingInvoices: pendingInvoices.map((i) => ({ id: i.id, number: i.number, orgId: i.organizationId, orgName: i.organization.name, description: i.description, amountCents: i.amountCents, dueDate: i.dueDate, status: i.status })),
@@ -142,7 +142,7 @@ export const createStoreInput = z.object({
   adminName: z.string().trim().min(2, "Informe o nome do responsável").max(120),
   adminEmail: z.string().trim().toLowerCase().email("E-mail inválido").max(160),
   plan: z.string().refine(isPlanId, "Plano inválido"),
-  cycle: z.enum(["MENSAL", "ANUAL"]),
+  cycle: z.enum(["MENSAL"]).default("MENSAL"),
   /** PENDENTE: aguarda o 1º Pix · PAGA: já pagou por fora (ex.: beta) · CORTESIA: sem cobrança */
   access: z.enum(["PENDENTE", "PAGA", "CORTESIA"]),
   amountCents: z.number().int().min(0).max(10_000_000).optional(),
@@ -154,7 +154,6 @@ export async function adminCreateStore(admin: AdminInfo, raw: unknown) {
   const i = createStoreInput.parse(raw);
   const slug = await freeSlug(slugify(i.name));
   const r = await createOrganization({ name: i.name, slug, adminName: i.adminName, adminEmail: i.adminEmail, plan: i.plan as PlanId, access: i.access === "CORTESIA" ? "CORTESIA" : "PENDENTE" });
-  if (i.cycle === "ANUAL" && i.access === "PENDENTE") await runPlatformCommand({ email: admin.email }, { type: "setPlan", orgId: r.org.id, plan: i.plan, cycle: "ANUAL" });
   if (i.access === "PAGA") await runPlatformCommand({ email: admin.email }, { type: "activatePaid", orgId: r.org.id, plan: i.plan, cycle: i.cycle, amountCents: i.amountCents, note: i.note || undefined });
   if (i.note && i.access !== "PAGA") await runPlatformCommand({ email: admin.email }, { type: "note", orgId: r.org.id, note: i.note });
   return { orgId: r.org.id, slug, adminEmail: r.adminEmail, tempPassword: r.tempPassword, existingAccount: !r.tempPassword };

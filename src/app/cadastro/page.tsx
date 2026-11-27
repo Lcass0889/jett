@@ -1,19 +1,16 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/server/auth/session";
 import { SiteFrame } from "@/components/marketing/SiteFrame";
-import { isPlanId, type Cycle, type PlanId } from "@/lib/plans";
 import { SignupForm } from "./SignupForm";
 
 export const metadata = { title: "Assinar o Jett" };
 
-export default async function CadastroPage({ searchParams }: { searchParams: Promise<{ plano?: string; ciclo?: string }> }) {
+// plano único e mensal: links antigos com ?plano=&ciclo= continuam abrindo esta página normalmente
+export default async function CadastroPage() {
   if (await getSession()) redirect("/");
-  const sp = await searchParams;
-  const plan: PlanId = isPlanId(sp.plano) ? sp.plano : "PROFISSIONAL";
-  const cycle: Cycle = sp.ciclo === "ANUAL" ? "ANUAL" : "MENSAL";
   return (
     <SiteFrame>
-      <SignupForm initialPlan={plan} initialCycle={cycle} />
+      <SignupForm />
     </SiteFrame>
   );
 }

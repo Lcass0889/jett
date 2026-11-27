@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ArrowLeft, ArrowRight, MailCheck } from "lucide-react";
-import { Button, Card, CardBody, Checkbox, Field, Input, Notice, Select, ToastProvider } from "@/components/ui";
+import { Button, Card, CardBody, Checkbox, Field, Input, Notice, ToastProvider } from "@/components/ui";
 import { api } from "@/lib/api";
 import { formatBRL } from "@/lib/money";
-import { PLANS, PLAN_IDS, priceOf, type Cycle, type PlanId } from "@/lib/plans";
+import { PLAN } from "@/lib/plans";
 
-export function SignupForm({ initialPlan, initialCycle }: { initialPlan: PlanId; initialCycle: Cycle }) {
-  const [plan, setPlan] = useState<PlanId>(initialPlan);
-  const [cycle, setCycle] = useState<Cycle>(initialCycle);
+export function SignupForm() {
+  const plan = PLAN.id;
+  const cycle = "MENSAL";
   const [f, setF] = useState({ company: "", name: "", email: "", password: "", confirm: "", terms: false, website: "" });
   const [pending, setPending] = useState<{ id: string; email: string; devCode?: string } | null>(null);
   const [code, setCode] = useState("");
@@ -53,33 +53,14 @@ export function SignupForm({ initialPlan, initialCycle }: { initialPlan: PlanId;
         <p className="mt-1 text-sm text-ink-3">Leva poucos minutos. Você vira o administrador e depois adiciona a equipe.</p>
       </div>
 
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3">
-        <div className="min-w-0 text-sm">
-          <p className="font-semibold text-ink">
-            Plano {PLANS[plan].name}: {formatBRL(priceOf(plan, cycle))}/{cycle === "ANUAL" ? "ano" : "mês"}
-          </p>
-          <p className="text-xs text-ink-3">
-            Depois de criar a conta você paga por Pix; o sistema é liberado quando o pagamento for confirmado.{" "}
-            <Link href="/planos" className="font-medium text-brand-700 hover:underline">
-              Comparar planos
-            </Link>
-          </p>
-        </div>
-        {!pending && (
-          <div className="flex gap-2">
-            <Select aria-label="Plano" value={plan} onChange={(e) => setPlan(e.target.value as PlanId)} className="!w-40">
-              {PLAN_IDS.map((id) => (
-                <option key={id} value={id}>
-                  {PLANS[id].name}
-                </option>
-              ))}
-            </Select>
-            <Select aria-label="Cobrança" value={cycle} onChange={(e) => setCycle(e.target.value as Cycle)} className="!w-32">
-              <option value="MENSAL">Mensal</option>
-              <option value="ANUAL">Anual</option>
-            </Select>
-          </div>
-        )}
+      <div className="mb-5 rounded-xl border border-line bg-surface px-4 py-3 text-sm">
+        <p className="font-semibold text-ink">Plano {PLAN.name}: {formatBRL(PLAN.monthlyCents)}/mês, com tudo incluído</p>
+        <p className="text-xs text-ink-3">
+          Depois de criar a conta você paga por Pix; o sistema é liberado quando o pagamento for confirmado.{" "}
+          <Link href="/planos" className="font-medium text-brand-700 hover:underline">
+            Ver o que está incluído
+          </Link>
+        </p>
       </div>
 
       <Card>

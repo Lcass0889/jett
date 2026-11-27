@@ -10,7 +10,7 @@ import { role } from "@/mockup/logic";
 import {
   GRACE_DAYS,
   METHOD_LABEL,
-  PLANS,
+  PLANS, planOf,
   PLAN_IDS,
   STATUS_LABEL,
   addDays,
@@ -47,7 +47,7 @@ const CANCEL_REASONS = ["Está caro para a loja", "Faltou alguma função", "Ach
 export function BillingTab() {
   const { state, run } = useMock();
   const b = readBilling(state);
-  const p = PLANS[b.plan];
+  const p = planOf(b.plan);
   const admin = role(state) === "ADMIN";
   const left = trialDaysLeft(state);
   const [changing, setChanging] = useState(false);
@@ -98,7 +98,7 @@ export function BillingTab() {
               <p className="text-sm text-ink-2">
                 {b.cancelAtPeriodEnd ? "Termina em" : "Próxima cobrança em"} <strong>{fmtDate(b.periodEnd)}</strong>
                 {b.method ? ` · ${METHOD_LABEL[b.method]}` : ""}.
-                {b.nextPlan && ` Na renovação passa para o plano ${PLANS[b.nextPlan].name}.`}
+                {b.nextPlan && ` Na renovação passa para o plano ${planOf(b.nextPlan).name}.`}
               </p>
             )}
             <div className="flex flex-wrap gap-2 border-t border-line-2 pt-4">
@@ -274,7 +274,7 @@ function ChangePlan({ open, onClose }: { open: boolean; onClose: () => void }) {
           <Button
             disabled={same || blockers.length > 0}
             onClick={() => {
-              run((d) => choosePlan(d, plan, cycle), `Plano ${PLANS[plan].name} ${!paying || up ? "ativado" : "agendado para a renovação"}.`);
+              run((d) => choosePlan(d, plan, cycle), `Plano ${planOf(plan).name} ${!paying || up ? "ativado" : "agendado para a renovação"}.`);
               onClose();
             }}
           >
@@ -299,14 +299,14 @@ function ChangePlan({ open, onClose }: { open: boolean; onClose: () => void }) {
             return (
               <button key={id} type="button" role="radio" aria-checked={on} onClick={() => setPlan(id)} className={cx("rounded-xl border p-3.5 text-left transition-colors", on ? "border-brand bg-brand-50/50" : "border-line hover:bg-canvas")}>
                 <span className="flex items-center justify-between font-semibold text-ink">
-                  {PLANS[id].name} {id === b.plan && <span className="text-[11px] font-medium text-ink-3">atual</span>}
+                  {planOf(id).name} {id === b.plan && <span className="text-[11px] font-medium text-ink-3">atual</span>}
                 </span>
                 <span className="mt-1 block font-figures text-ink">
                   {formatBRL(priceOf(id, cycle))}
                   <span className="text-xs text-ink-3">/{cycle === "ANUAL" ? "ano" : "mês"}</span>
                 </span>
                 <span className="mt-1 block text-xs text-ink-3">
-                  {PLANS[id].users === null ? "Equipe sem limite" : `Até ${PLANS[id].users} pessoas`} · {PLANS[id].aiConversations.toLocaleString("pt-BR")} conversas com IA
+                  {planOf(id).users === null ? "Equipe sem limite" : `Até ${planOf(id).users} pessoas`} · {planOf(id).aiConversations.toLocaleString("pt-BR")} conversas com IA
                 </span>
               </button>
             );

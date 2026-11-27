@@ -36,5 +36,5 @@ export const POST = route(
         return { ok: true };
     }
   },
-  { allowLocked: true },
+  { allowLocked: true, blockDemo: true },
 );

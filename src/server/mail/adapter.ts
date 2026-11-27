@@ -84,6 +84,13 @@ export function mailMode(): "SIMULATION" | "REAL" {
   return (process.env.MAIL_MODE || "simulation") === "smtp" ? "REAL" : "SIMULATION";
 }
 
+/** Conta de demonstração: e-mails da loja nunca saem de verdade (os clientes fictícios usam endereços @example). */
+export function getMailAdapterForOrg(isDemo: boolean): MailAdapter {
+  if (isDemo && !override) return (simulated ??= new SimulationAdapter());
+  return getMailAdapter();
+}
+let simulated: SimulationAdapter | null = null;
+
 export function getMailAdapter(): MailAdapter {
   if (override) return override;
   const mode = process.env.MAIL_MODE || "simulation";

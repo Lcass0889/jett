@@ -26,7 +26,7 @@ export async function makeOrg(label = "Org", opts: { paid?: boolean } = {}) {
   const wh = await prisma.warehouse.create({ data: { organizationId: org.id, name: "Central", isDefault: true } });
   const wh2 = await prisma.warehouse.create({ data: { organizationId: org.id, name: "Loja" } });
   const sup = await prisma.supplier.create({ data: { organizationId: org.id, name: "Fornecedor Teste" } });
-  if (opts.paid !== false) await prisma.subscription.create({ data: { organizationId: org.id, plan: "PROFISSIONAL", status: "CORTESIA", method: "PIX" } });
+  if (opts.paid !== false) await prisma.subscription.create({ data: { organizationId: org.id, plan: "UNICO", status: "CORTESIA", method: "PIX" } });
   return { org, admin, gestor, oper, wh, wh2, sup };
 }
 

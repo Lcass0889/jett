@@ -2,20 +2,23 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Building2, Check, MailCheck, Rocket, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowRight, Building2, Check, MailCheck, Rocket, Store, UserRound } from "lucide-react";
 import { Button, Card, CardBody, Checkbox, Field, Input, Notice, Select, cx } from "@/components/ui";
 import { passwordProblems } from "@/mockup/extra-real";
 import { useMock } from "@/mockup/store";
 import { useQueryParam } from "@/mockup/hooks";
 import { formatBRL } from "@/lib/money";
-import { PLANS, PLAN_IDS, TRIAL_DAYS, addDays, fmtDate, priceOf, startTrial, type Cycle, type PlanId } from "@/mockup/billing";
+import { PLANS, planOf, PLAN_IDS, TRIAL_DAYS, addDays, fmtDate, priceOf, startTrial, type Cycle, type PlanId } from "@/mockup/billing";
 import { today } from "@/mockup/logic";
 import { PasswordRules, PublicFrame, SimHint } from "../_components/PublicFrame";
+import { StoreConnectFlow } from "@/mockup/StoreConnect";
+import { STORE_PLATFORMS, readStore } from "@/mockup/extra-loja";
 
 const STEPS = [
   { label: "Empresa", icon: Building2 },
   { label: "Seu acesso", icon: UserRound },
   { label: "Confirmar e-mail", icon: MailCheck },
+  { label: "Sua loja", icon: Store },
   { label: "Pronto", icon: Rocket },
 ];
 
@@ -28,11 +31,14 @@ export default function CadastroPage() {
   const [typed, setTyped] = useState("");
   const problems = passwordProblems(me.password, me.email || undefined);
   const { state, run } = useMock();
-  const [planParam] = useQueryParam("plano", "PROFISSIONAL");
+  const [planParam] = useQueryParam("plano", "UNICO");
   const [cycleParam] = useQueryParam("ciclo", "MENSAL");
-  const [plan, setPlan] = useState<PlanId>(PLAN_IDS.includes(planParam as PlanId) ? (planParam as PlanId) : "PROFISSIONAL");
+  const [plan, setPlan] = useState<PlanId>(PLAN_IDS.includes(planParam as PlanId) ? (planParam as PlanId) : "UNICO");
   const [cycle, setCycle] = useState<Cycle>(cycleParam === "ANUAL" ? "ANUAL" : "MENSAL");
   const trialEnd = fmtDate(addDays(today(state), TRIAL_DAYS));
+  const storeLink = readStore(state);
+  const [storeDone, setStoreDone] = useState(false);
+  const LAST = STEPS.length - 1;
 
   const next = () => {
     setError(null);
@@ -63,7 +69,7 @@ export default function CadastroPage() {
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3">
           <div className="min-w-0 text-sm">
             <p className="font-semibold text-ink">
-              {TRIAL_DAYS} dias grátis no plano {PLANS[plan].name}
+              {TRIAL_DAYS} dias grátis no plano {planOf(plan).name}
             </p>
             <p className="text-xs text-ink-3">
               Sem cartão. Depois, {formatBRL(priceOf(plan, cycle))}/{cycle === "ANUAL" ? "ano" : "mês"} se você continuar.{" "}
@@ -76,7 +82,7 @@ export default function CadastroPage() {
             <Select aria-label="Plano" value={plan} onChange={(e) => setPlan(e.target.value as PlanId)} className="!w-40">
               {PLAN_IDS.map((id) => (
                 <option key={id} value={id}>
-                  {PLANS[id].name}
+                  {planOf(id).name}
                 </option>
               ))}
             </Select>
@@ -88,7 +94,7 @@ export default function CadastroPage() {
         </div>
       )}
 
-      <ol className="mb-6 grid grid-cols-4 gap-2" aria-label="Etapas">
+      <ol className="mb-6 grid grid-cols-5 gap-2" aria-label="Etapas">
         {STEPS.map((s, i) => (
           <li key={s.label} className="flex flex-col items-center gap-1.5 text-center">
             <span className={cx("grid size-8 place-items-center rounded-full border text-xs font-semibold", i < step ? "border-ok bg-ok text-white" : i === step ? "border-brand bg-brand text-white" : "border-line bg-surface text-ink-3")} aria-current={i === step ? "step" : undefined}>
@@ -180,12 +186,33 @@ export default function CadastroPage() {
 
           {step === 3 && (
             <div className="space-y-4">
+              <div>
+                <h2 className="text-base font-semibold text-ink">Conecte a sua loja virtual</h2>
+                <p className="mt-0.5 text-sm text-ink-3">Opcional, leva um minuto. Se a empresa não vende pela internet, pule este passo.</p>
+              </div>
+              {storeLink && !storeDone ? (
+                <Notice tone="success" title={`Loja já conectada: ${STORE_PLATFORMS[storeLink.platform].name}`}>
+                  {storeLink.storeUrl}. Para trocar, use Configurações → Integrações.
+                </Notice>
+              ) : (
+                <StoreConnectFlow onDone={() => setStoreDone(true)} onSkip={() => setStep(LAST)} skipLabel="Não tenho loja virtual / conectar depois" />
+              )}
+            </div>
+          )}
+
+          {step === LAST && (
+            <div className="space-y-4">
               <Notice tone="success" title={`${co.name || "Sua empresa"} está criada`}>
-                Você é o administrador. O teste grátis do plano {PLANS[plan].name} vai até {trialEnd}. Nenhuma cobrança antes disso; avisamos por e-mail 3 dias antes. O plano fica em Configurações → Plano e cobrança.
+                Você é o administrador. O teste grátis do plano {planOf(plan).name} vai até {trialEnd}. Nenhuma cobrança antes disso; avisamos por e-mail 3 dias antes. O plano fica em Configurações → Plano e cobrança.
               </Notice>
               <ol className="space-y-2 text-sm text-ink-2">
                 <li>1. Convidar a equipe (cada pessoa cria a própria senha).</li>
-                <li>2. Importar produtos, saldos e clientes por planilha.</li>
+                <li>
+                  2.{" "}
+                  {storeLink
+                    ? `Loja virtual conectada (${STORE_PLATFORMS[storeLink.platform].name}): produtos, estoque, pedidos e clientes já estão chegando.`
+                    : "Conectar a loja virtual (Configurações → Integrações) ou importar produtos, saldos e clientes por planilha."}
+                </li>
                 <li>3. Publicar a política de privacidade.</li>
                 <li>4. Conectar a IA e o envio de e-mail.</li>
                 <li>5. Abrir o chat para os clientes.</li>
@@ -196,6 +223,7 @@ export default function CadastroPage() {
 
           {error && <Notice tone="danger">{error}</Notice>}
 
+          {(step !== 3 || storeDone || storeLink) && (
           <div className="flex items-center justify-between gap-2 border-t border-line-2 pt-4">
             {step > 0 && step < 3 ? (
               <Button variant="ghost" icon={<ArrowLeft className="size-4" />} onClick={() => setStep(step - 1)}>
@@ -204,7 +232,7 @@ export default function CadastroPage() {
             ) : (
               <span />
             )}
-            {step < 3 ? (
+            {step < LAST ? (
               <Button onClick={next}>
                 {step === 2 ? "Confirmar" : "Continuar"} <ArrowRight className="size-4" />
               </Button>
@@ -214,6 +242,7 @@ export default function CadastroPage() {
               </Link>
             )}
           </div>
+          )}
         </CardBody>
       </Card>
       <p className="mt-4 text-center text-sm text-ink-3">

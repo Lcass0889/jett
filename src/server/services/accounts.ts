@@ -11,6 +11,7 @@ import { badRequest, conflict, notFound } from "../errors";
 import { hashPassword, verifyPassword } from "../auth/session-core";
 import { generateTempPassword, passwordProblem } from "../auth/password";
 import { ROLES } from "@/lib/constants";
+import { DEFAULT_PLAN, planOf } from "@/lib/plans";
 import { orgSettingsSchema } from "./settings";
 import { assertCanAddMember, issueFirstInvoice } from "../billing/service";
 
@@ -115,7 +116,8 @@ export const orgInput = z.object({
   timezone: z.string().default("America/Sao_Paulo"),
   /** PENDENTE: aguarda o primeiro pagamento (padrão). CORTESIA: liberada sem cobrança (ex.: a conta da própria equipe do Jett). */
   access: z.enum(["PENDENTE", "CORTESIA"]).default("PENDENTE"),
-  plan: z.enum(["ESSENCIAL", "PROFISSIONAL", "COMPLETO"]).default("PROFISSIONAL"),
+  // plano único: códigos antigos (ESSENCIAL/PROFISSIONAL/COMPLETO) viram o plano atual
+  plan: z.string().default(DEFAULT_PLAN).transform((v) => planOf(v).id),
 });
 
 /** Cria uma organização real vazia (modo REAL, um depósito padrão) e o primeiro administrador. */
