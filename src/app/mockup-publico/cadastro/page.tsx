@@ -8,8 +8,8 @@ import { passwordProblems } from "@/mockup/extra-real";
 import { useMock } from "@/mockup/store";
 import { useQueryParam } from "@/mockup/hooks";
 import { formatBRL } from "@/lib/money";
-import { PLANS, planOf, PLAN_IDS, TRIAL_DAYS, addDays, fmtDate, priceOf, startTrial, type Cycle, type PlanId } from "@/mockup/billing";
-import { today } from "@/mockup/logic";
+import { planOf, PLAN_IDS, fmtDate, priceOf, readBilling, startPending, type PlanId } from "@/mockup/billing";
+import { readAdmin } from "@/mockup/admin";
 import { PasswordRules, PublicFrame, SimHint } from "../_components/PublicFrame";
 import { StoreConnectFlow } from "@/mockup/StoreConnect";
 import { STORE_PLATFORMS, readStore } from "@/mockup/extra-loja";
@@ -32,10 +32,9 @@ export default function CadastroPage() {
   const problems = passwordProblems(me.password, me.email || undefined);
   const { state, run } = useMock();
   const [planParam] = useQueryParam("plano", "UNICO");
-  const [cycleParam] = useQueryParam("ciclo", "MENSAL");
-  const [plan, setPlan] = useState<PlanId>(PLAN_IDS.includes(planParam as PlanId) ? (planParam as PlanId) : "UNICO");
-  const [cycle, setCycle] = useState<Cycle>(cycleParam === "ANUAL" ? "ANUAL" : "MENSAL");
-  const trialEnd = fmtDate(addDays(today(state), TRIAL_DAYS));
+  const plan: PlanId = PLAN_IDS.includes(planParam as PlanId) ? (planParam as PlanId) : "UNICO";
+  const firstInvoice = readBilling(state).invoices.find((i) => i.state === "ABERTA");
+  const pix = readAdmin(state).settings;
   const storeLink = readStore(state);
   const [storeDone, setStoreDone] = useState(false);
   const LAST = STEPS.length - 1;
@@ -54,43 +53,28 @@ export default function CadastroPage() {
       if (!me.terms) return setError("Aceite os termos de uso e a política de privacidade.");
     }
     if (step === 2 && typed.trim() !== code) return setError("Código incorreto.");
-    if (step === 2) run((d) => startTrial(d, plan, cycle));
+    if (step === 2) run((d) => startPending(d, plan));
     setStep(step + 1);
   };
 
   return (
     <PublicFrame brand="xiters">
       <div className="mb-6 text-center">
-        <h1 className="text-2xl font-semibold text-ink">Criar a conta da sua empresa</h1>
+        <h1 className="text-2xl font-semibold text-ink">Assinar o Jett</h1>
         <p className="mt-1 text-sm text-ink-3">Leva poucos minutos. Você vira o administrador e depois convida a equipe.</p>
       </div>
 
       {step < 3 && (
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3">
-          <div className="min-w-0 text-sm">
-            <p className="font-semibold text-ink">
-              {TRIAL_DAYS} dias grátis no plano {planOf(plan).name}
-            </p>
-            <p className="text-xs text-ink-3">
-              Sem cartão. Depois, {formatBRL(priceOf(plan, cycle))}/{cycle === "ANUAL" ? "ano" : "mês"} se você continuar.{" "}
-              <Link href="/mockup-publico/planos" className="font-medium text-brand-700 hover:underline">
-                Comparar planos
-              </Link>
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <Select aria-label="Plano" value={plan} onChange={(e) => setPlan(e.target.value as PlanId)} className="!w-40">
-              {PLAN_IDS.map((id) => (
-                <option key={id} value={id}>
-                  {planOf(id).name}
-                </option>
-              ))}
-            </Select>
-            <Select aria-label="Cobrança" value={cycle} onChange={(e) => setCycle(e.target.value as Cycle)} className="!w-32">
-              <option value="MENSAL">Mensal</option>
-              <option value="ANUAL">Anual</option>
-            </Select>
-          </div>
+        <div className="mb-6 rounded-xl border border-line bg-surface px-4 py-3 text-sm">
+          <p className="font-semibold text-ink">
+            Plano {planOf(plan).name}: {formatBRL(priceOf(plan, "MENSAL"))}/mês
+          </p>
+          <p className="text-xs text-ink-3">
+            Depois de criar a conta você paga por Pix; o sistema é liberado quando o pagamento for confirmado.{" "}
+            <Link href="/mockup-publico/planos" className="font-medium text-brand-700 hover:underline">
+              Ver o plano
+            </Link>
+          </p>
         </div>
       )}
 
@@ -202,9 +186,21 @@ export default function CadastroPage() {
 
           {step === LAST && (
             <div className="space-y-4">
-              <Notice tone="success" title={`${co.name || "Sua empresa"} está criada`}>
-                Você é o administrador. O teste grátis do plano {planOf(plan).name} vai até {trialEnd}. Nenhuma cobrança antes disso; avisamos por e-mail 3 dias antes. O plano fica em Configurações → Plano e cobrança.
+              <Notice tone="warning" title={`${co.name || "Sua empresa"} está criada: falta o pagamento`}>
+                A conta fica aguardando o pagamento da primeira mensalidade. Assim que o Pix for confirmado, o sistema é liberado para você e sua equipe.
               </Notice>
+              {firstInvoice && (
+                <div className="rounded-xl border border-brand bg-surface p-4 text-sm text-ink-2">
+                  <p>
+                    Fatura <strong className="font-mono text-ink">{firstInvoice.number}</strong>: <strong className="font-figures text-ink">{formatBRL(firstInvoice.amountCents)}</strong>, vence em {fmtDate(firstInvoice.dueDate)}.
+                  </p>
+                  <p className="mt-2">
+                    Chave Pix: <code className="font-mono text-ink">{pix.pixKey}</code> ({pix.pixHolder})
+                  </p>
+                  <p className="mt-1 text-xs text-ink-3">A fatura e a chave Pix também chegam por e-mail. Dúvidas: {pix.contact}.</p>
+                </div>
+              )}
+              <p className="text-sm font-medium text-ink">Depois de liberada:</p>
               <ol className="space-y-2 text-sm text-ink-2">
                 <li>1. Convidar a equipe (cada pessoa cria a própria senha).</li>
                 <li>
@@ -217,7 +213,13 @@ export default function CadastroPage() {
                 <li>4. Conectar a IA e o envio de e-mail.</li>
                 <li>5. Abrir o chat para os clientes.</li>
               </ol>
-              <SimHint>Na demonstração a empresa não é criada de verdade: o botão abaixo leva para a Loja Movimento de demonstração.</SimHint>
+              <SimHint>
+                Na demonstração a empresa não é criada de verdade: a Loja Movimento passa a aguardar o pagamento. Para liberar, entre no{" "}
+                <Link href="/mockup-publico/admin" className="font-semibold underline">
+                  painel de administração
+                </Link>{" "}
+                e confirme o Pix (como a equipe do Jett faz), ou simule o pagamento em Configurações → Plano e cobrança.
+              </SimHint>
             </div>
           )}
 
@@ -237,8 +239,8 @@ export default function CadastroPage() {
                 {step === 2 ? "Confirmar" : "Continuar"} <ArrowRight className="size-4" />
               </Button>
             ) : (
-              <Link href="/mockup/uso-real" className="inline-flex h-10 items-center gap-2 rounded-lg bg-brand px-4 text-sm font-medium text-white hover:bg-brand-600">
-                Ir para o painel <ArrowRight className="size-4" />
+              <Link href="/mockup/configuracoes?tab=plano" className="inline-flex h-10 items-center gap-2 rounded-lg bg-brand px-4 text-sm font-medium text-white hover:bg-brand-600">
+                Ver como pagar <ArrowRight className="size-4" />
               </Link>
             )}
           </div>

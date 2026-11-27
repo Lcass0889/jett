@@ -6,14 +6,15 @@ import { ArrowLeft, Copy, KeyRound } from "lucide-react";
 import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, Field, Input, KeyValue, Modal, Notice, PageHeader, Table, Td, Th, Tr, useToast } from "@/components/ui";
 import { formatBRL } from "@/lib/money";
 import { DEFAULT_PLAN, METHOD_LABEL, monthlyValueOf, priceOf, type Cycle, type PayMethod, type PlanId, planOf } from "@/lib/plans";
+import { useAdminEnv } from "../../../_components/env";
 import { ACTION_LABEL, InvoiceBadge, StatusBadge, fmtDate, fmtDateTime, useAdminCmd } from "../../../_components/shared";
 import { nextStep } from "../StoresView";
 
-type Inv = { id: string; number: string; description: string; amountCents: number; status: string; dueDate: string; paidAt: string | null; confirmedBy: string | null; method: string };
-type D = {
+export type StoreInvoice = { id: string; number: string; description: string; amountCents: number; status: string; dueDate: string; paidAt: string | null; confirmedBy: string | null; method: string };
+export type StoreDetailData = {
   org: { id: string; name: string; slug: string; createdAt: string; dataMode: string };
   sub: { plan: PlanId; cycle: Cycle; status: string; periodStart: string | null; periodEnd: string | null; trialEndsAt: string | null; cancelAtPeriodEnd: boolean; cancelReason: string | null; method: string | null; billingEmail: string | null; billingDocument: string | null; internalNote: string | null; nextPlan: PlanId | null; nextCycle: Cycle | null };
-  invoices: Inv[];
+  invoices: StoreInvoice[];
   members: { name: string; email: string; role: string; active: boolean; since: string }[];
   usage: { users: number; aiConversations: number; emails: number };
   events: { id: string; at: string; action: string }[];
@@ -23,8 +24,9 @@ type D = {
 
 const ROLE: Record<string, string> = { ADMIN: "Administrador", GESTOR: "Gestor", OPERADOR: "Operador" };
 
-export function StoreView({ d }: { d: D }) {
+export function StoreView({ d }: { d: StoreDetailData }) {
   const { cmd, pending } = useAdminCmd();
+  const { base } = useAdminEnv();
   const toast = useToast();
   const s = d.sub;
   // plano único: as ações sempre usam o plano atual, mensal
@@ -48,7 +50,7 @@ export function StoreView({ d }: { d: D }) {
 
   return (
     <div className="space-y-6">
-      <Link href="/admin/lojas" className="inline-flex items-center gap-1 text-sm font-medium text-ink-3 hover:text-ink">
+      <Link href={`${base}/lojas`} className="inline-flex items-center gap-1 text-sm font-medium text-ink-3 hover:text-ink">
         <ArrowLeft className="size-4" /> Lojas
       </Link>
       <PageHeader

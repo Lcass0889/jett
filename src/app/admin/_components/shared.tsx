@@ -1,7 +1,8 @@
 "use client";
 
 import { Badge, type Tone } from "@/components/ui";
-import { api, useAction } from "@/lib/api";
+import { useAction } from "@/lib/api";
+import { useAdminEnv } from "./env";
 import { INVOICE_LABEL, STATUS_LABEL, type InvoiceStatus, type SubStatus } from "@/lib/plans";
 
 export const STATUS_TONE: Record<SubStatus, Tone> = { PENDENTE: "warning", TESTE: "info", ATIVA: "success", ATRASADA: "danger", SUSPENSA: "danger", CANCELADA: "neutral", CORTESIA: "purple" };
@@ -20,7 +21,8 @@ export const fmtDateTime = (iso: string | Date | null | undefined) => (iso ? new
 /** Executa um comando do painel, mostra o resultado e atualiza a página. */
 export function useAdminCmd() {
   const { run, pending } = useAction();
-  const cmd = <T extends { message?: string } = { message?: string }>(body: Record<string, unknown>, ok?: string) => run(() => api<T>("/api/admin/command", { body }), (r) => r?.message ?? ok ?? "Feito.");
+  const env = useAdminEnv();
+  const cmd = <T extends { message?: string } = { message?: string }>(body: Record<string, unknown>, ok?: string) => run(() => env.call<T>("/api/admin/command", body), (r) => r?.message ?? ok ?? "Feito.");
   return { cmd, pending };
 }
 

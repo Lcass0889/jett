@@ -2,21 +2,22 @@
 
 import { useState } from "react";
 import { Button, Card, CardBody, CardHeader, Field, Input, Notice } from "@/components/ui";
-import { api } from "@/lib/api";
+import { useAdminEnv } from "./env";
 
 /** Troca da senha do painel. `forced`: primeiro acesso com senha temporária (nada mais abre antes). */
 export function ChangePassword({ forced }: { forced?: boolean }) {
   const [f, setF] = useState({ current: "", next: "", confirm: "" });
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const env = useAdminEnv();
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     if (f.next !== f.confirm) return setError("As senhas novas não conferem.");
     setLoading(true);
     try {
-      await api("/api/admin/command", { body: { type: "changePassword", current: f.current, next: f.next } });
-      window.location.href = "/admin/entrar?trocada=1";
+      await env.call("/api/admin/command", { type: "changePassword", current: f.current, next: f.next });
+      env.go(`${env.base}/entrar?trocada=1`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível trocar a senha.");
       setLoading(false);

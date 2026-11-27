@@ -4,21 +4,22 @@ import Link from "next/link";
 import { useState } from "react";
 import { LogIn, ShieldCheck } from "lucide-react";
 import { Button, Field, Input, Notice } from "@/components/ui";
-import { api } from "@/lib/api";
+import { useAdminEnv } from "../_components/env";
 import { JettWordmark } from "@/components/brand/JettLogo";
 
-export function AdminLoginForm({ changed }: { changed: boolean }) {
+export function AdminLoginForm({ changed, demoHint }: { changed: boolean; demoHint?: string }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const env = useAdminEnv();
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
     try {
-      await api("/api/admin/auth/login", { body: { email, password } });
-      window.location.href = "/admin";
+      await env.call("/api/admin/auth/login", { email, password });
+      env.go(env.base);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível entrar.");
       setLoading(false);
@@ -36,6 +37,7 @@ export function AdminLoginForm({ changed }: { changed: boolean }) {
         </h1>
         <p className="mt-1 text-sm text-ink-3">Acesso só da equipe do Jett.</p>
         {changed && <Notice tone="success" className="mt-4">Senha trocada. Entre com a senha nova.</Notice>}
+        {demoHint && <Notice tone="warning" className="mt-4">{demoHint}</Notice>}
         <form onSubmit={submit} className="mt-5 space-y-4">
           <Field label="E-mail" htmlFor="a-email">
             <Input id="a-email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
@@ -47,7 +49,7 @@ export function AdminLoginForm({ changed }: { changed: boolean }) {
           <Button type="submit" className="w-full" loading={loading} icon={<LogIn className="size-4" />}>
             Entrar
           </Button>
-          <Link href="/admin/esqueci-senha" className="block text-center text-sm font-medium text-brand-700 hover:underline">
+          <Link href={`${env.base}/esqueci-senha`} className="block text-center text-sm font-medium text-brand-700 hover:underline">
             Esqueci minha senha
           </Link>
         </form>

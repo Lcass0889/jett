@@ -8,14 +8,14 @@ import { PLAN_IDS, priceOf, type Plan, type PlanId } from "@/lib/plans";
 import { ChangePassword } from "../../_components/ChangePassword";
 import { fmtDateTime, useAdminCmd } from "../../_components/shared";
 
-type D = {
+export type SettingsData = {
   settings: { pixKey: string; pixHolder: string; contact: string };
   admins: { id: string; name: string; email: string; active: boolean; lastLoginAt: string | null }[];
   mode: string;
   plans: Record<PlanId, Plan>;
 };
 
-export function SettingsView({ d, meId }: { d: D; meId: string }) {
+export function SettingsView({ d, meId }: { d: SettingsData; meId: string }) {
   const { cmd, pending } = useAdminCmd();
   const toast = useToast();
   const [s, setS] = useState(d.settings);

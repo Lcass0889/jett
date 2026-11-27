@@ -6,32 +6,34 @@ import { useState } from "react";
 import { Building2, CreditCard, LayoutDashboard, LogOut, Menu, Settings, X } from "lucide-react";
 import { JettWordmark } from "@/components/brand/JettLogo";
 import { ToastProvider, cx } from "@/components/ui";
-import { api } from "@/lib/api";
+import { useAdminEnv } from "./env";
 
 const NAV = [
-  { href: "/admin", label: "Visão geral", icon: LayoutDashboard },
-  { href: "/admin/lojas", label: "Lojas", icon: Building2 },
-  { href: "/admin/pagamentos", label: "Pagamentos", icon: CreditCard },
-  { href: "/admin/configuracoes", label: "Configurações", icon: Settings },
+  { href: "", label: "Visão geral", icon: LayoutDashboard },
+  { href: "/lojas", label: "Lojas", icon: Building2 },
+  { href: "/pagamentos", label: "Pagamentos", icon: CreditCard },
+  { href: "/configuracoes", label: "Configurações", icon: Settings },
 ];
 
 export function AdminShell({ name, email, pendingPayments, children }: { name: string; email: string; pendingPayments: number; children: React.ReactNode }) {
   const path = usePathname();
+  const env = useAdminEnv();
+  const base = env.base;
   const [open, setOpen] = useState(false);
-  const active = (href: string) => (href === "/admin" ? path === "/admin" : path.startsWith(href));
-  const logout = () => api("/api/admin/auth/logout", { method: "POST", body: {} }).finally(() => (window.location.href = "/admin/entrar"));
+  const active = (href: string) => (href === "" ? path === base : path.startsWith(`${base}${href}`));
+  const logout = () => env.call("/api/admin/auth/logout", {}).finally(() => env.go(`${base}/entrar`));
   const nav = (
     <nav className="flex flex-1 flex-col gap-1 px-3">
       {NAV.map((n) => (
         <Link
           key={n.href}
-          href={n.href}
+          href={`${base}${n.href}`}
           onClick={() => setOpen(false)}
           className={cx("flex items-center gap-3 rounded-lg px-3 py-2.5 text-[14px] font-medium transition-colors", active(n.href) ? "bg-white/[0.1] text-white" : "text-sidebar-text hover:bg-white/[0.06] hover:text-white")}
         >
           <n.icon className="size-[18px]" aria-hidden />
           <span className="flex-1">{n.label}</span>
-          {n.href === "/admin/pagamentos" && pendingPayments > 0 && <span className="rounded-full bg-[var(--jett-sky)] px-1.5 text-[11px] font-semibold text-white">{pendingPayments}</span>}
+          {n.href === "/pagamentos" && pendingPayments > 0 && <span className="rounded-full bg-[var(--jett-sky)] px-1.5 text-[11px] font-semibold text-white">{pendingPayments}</span>}
         </Link>
       ))}
     </nav>

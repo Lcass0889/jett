@@ -5,12 +5,12 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Copy, Plus, Search } from "lucide-react";
 import { Button, Card, Checkbox, EmptyState, Field, Input, Modal, Notice, PageHeader, Select, Table, Td, Th, Tr, useToast } from "@/components/ui";
-import { api } from "@/lib/api";
 import { formatBRL } from "@/lib/money";
 import { DEFAULT_PLAN, priceOf, type Cycle, type PlanId, planOf } from "@/lib/plans";
 import { StatusBadge, fmtDate } from "../../_components/shared";
+import { useAdminEnv } from "../../_components/env";
 
-type Row = {
+export type StoreRow = {
   id: string;
   name: string;
   slug: string;
@@ -31,7 +31,7 @@ const FILTERS = [
   { key: "CANCELADA", label: "Canceladas" },
 ];
 
-export function nextStep(s: Row["sub"]) {
+export function nextStep(s: StoreRow["sub"]) {
   if (s.status === "PENDENTE") return "Aguardando 1º pagamento";
   if (s.status === "TESTE") return `Acesso temporário até ${fmtDate(s.trialEndsAt)}`;
   if (s.status === "CORTESIA") return s.periodEnd ? `Cortesia até ${fmtDate(s.periodEnd)}` : "Cortesia sem fim";
@@ -41,14 +41,15 @@ export function nextStep(s: Row["sub"]) {
   return "—";
 }
 
-export function StoresView({ rows, q, status, demo }: { rows: Row[]; q: string; status: string; demo: boolean }) {
+export function StoresView({ rows, q, status, demo }: { rows: StoreRow[]; q: string; status: string; demo: boolean }) {
   const router = useRouter();
+  const { base } = useAdminEnv();
   const [search, setSearch] = useState(q);
   const [creating, setCreating] = useState(false);
   const go = (patch: Record<string, string>) => {
     const p = new URLSearchParams({ ...(search ? { q: search } : {}), ...(status ? { situacao: status } : {}), ...(demo ? { demo: "1" } : {}), ...patch });
     for (const [k, v] of [...p.entries()]) if (!v) p.delete(k);
-    router.push(`/admin/lojas${p.toString() ? `?${p}` : ""}`);
+    router.push(`${base}/lojas${p.toString() ? `?${p}` : ""}`);
   };
   return (
     <div className="space-y-5">
@@ -99,9 +100,9 @@ export function StoresView({ rows, q, status, demo }: { rows: Row[]; q: string; 
             </thead>
             <tbody>
               {rows.map((r) => (
-                <Tr key={r.id} className="cursor-pointer" onClick={() => router.push(`/admin/lojas/${r.id}`)}>
+                <Tr key={r.id} className="cursor-pointer" onClick={() => router.push(`${base}/lojas/${r.id}`)}>
                   <Td>
-                    <Link href={`/admin/lojas/${r.id}`} className="font-medium text-ink hover:underline" onClick={(e) => e.stopPropagation()}>
+                    <Link href={`${base}/lojas/${r.id}`} className="font-medium text-ink hover:underline" onClick={(e) => e.stopPropagation()}>
                       {r.name}
                     </Link>
                     {r.dataMode !== "REAL" && <span className="ml-1 text-xs text-ink-3">(demonstração)</span>}
@@ -133,6 +134,7 @@ export function StoresView({ rows, q, status, demo }: { rows: Row[]; q: string; 
 
 function NewStoreModal({ onClose }: { onClose: () => void }) {
   const router = useRouter();
+  const env = useAdminEnv();
   const toast = useToast();
   const [f, setF] = useState({ name: "", adminName: "", adminEmail: "", plan: DEFAULT_PLAN as PlanId, cycle: "MENSAL" as Cycle, access: "PENDENTE" as "PENDENTE" | "PAGA" | "CORTESIA", amount: "", note: "" });
   const [error, setError] = useState<string | null>(null);
@@ -144,9 +146,7 @@ function NewStoreModal({ onClose }: { onClose: () => void }) {
     try {
       const cents = f.amount.trim() ? Math.round(Number(f.amount.replace(/\./g, "").replace(",", ".")) * 100) : undefined;
       if (cents !== undefined && !Number.isFinite(cents)) throw new Error("Valor inválido.");
-      const r = await api<{ orgId: string; adminEmail: string; tempPassword: string | null }>("/api/admin/command", {
-        body: { type: "createStore", store: { name: f.name, adminName: f.adminName, adminEmail: f.adminEmail, plan: f.plan, cycle: f.cycle, access: f.access, amountCents: f.access === "PAGA" ? cents : undefined, note: f.note || undefined } },
-      });
+      const r = await env.call<{ orgId: string; adminEmail: string; tempPassword: string | null }>("/api/admin/command", { type: "createStore", store: { name: f.name, adminName: f.adminName, adminEmail: f.adminEmail, plan: f.plan, cycle: f.cycle, access: f.access, amountCents: f.access === "PAGA" ? cents : undefined, note: f.note || undefined } });
       setDone(r);
       router.refresh();
     } catch (err) {
@@ -157,7 +157,7 @@ function NewStoreModal({ onClose }: { onClose: () => void }) {
   };
   if (done)
     return (
-      <Modal open onClose={onClose} title="Loja criada" footer={<Button onClick={() => router.push(`/admin/lojas/${done.orgId}`)}>Abrir a loja</Button>}>
+      <Modal open onClose={onClose} title="Loja criada" footer={<Button onClick={() => router.push(`${env.base}/lojas/${done.orgId}`)}>Abrir a loja</Button>}>
         <div className="space-y-3 text-sm text-ink-2">
           <p>
             Acesso do administrador: <strong>{done.adminEmail}</strong>

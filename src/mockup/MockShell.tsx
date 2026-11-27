@@ -27,7 +27,7 @@ import { useMock } from "./store";
 import { aiAssistant } from "./ai";
 import { can, customerName } from "./logic";
 import { readReal } from "./extra-real";
-import { readBilling, trialDaysLeft } from "./billing";
+import { readBilling } from "./billing";
 
 export { B } from "./base";
 import { B, withBase } from "./base";
@@ -287,13 +287,12 @@ export function MockShell({ children }: { children: ReactNode }) {
 function BillingChip() {
   const { state } = useMock();
   const b = readBilling(state);
-  if (b.status !== "TESTE" && b.status !== "ATRASADA") return null;
-  const left = trialDaysLeft(state);
-  const text = b.status === "ATRASADA" ? "Pagamento atrasado" : left > 0 ? `Teste grátis: ${left} ${left === 1 ? "dia" : "dias"}` : "Teste grátis termina hoje";
+  if (b.status !== "PENDENTE" && b.status !== "ATRASADA" && b.status !== "SUSPENSA") return null;
+  const text = b.status === "PENDENTE" ? "Aguardando pagamento" : b.status === "ATRASADA" ? "Pagamento atrasado" : "Conta só para consulta";
   return (
     <Link
       href={`${B}/configuracoes?tab=plano`}
-      className={cx("ml-2 hidden rounded-full border px-2 py-px font-semibold sm:inline", b.status === "ATRASADA" ? "border-red-200 bg-bad-50 text-bad" : "border-blue-200 bg-info-50 text-info")}
+      className={cx("ml-2 hidden rounded-full border px-2 py-px font-semibold sm:inline", b.status === "PENDENTE" ? "border-amber-200 bg-warn-50 text-warn" : "border-red-200 bg-bad-50 text-bad")}
     >
       {text}
     </Link>

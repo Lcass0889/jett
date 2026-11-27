@@ -5,12 +5,14 @@ import { useRouter } from "next/navigation";
 import { Button, Card, EmptyState, PageHeader, Segmented, Table, Td, Th, Tr } from "@/components/ui";
 import { formatBRL } from "@/lib/money";
 import { InvoiceBadge, fmtDate, useAdminCmd } from "../../_components/shared";
+import { useAdminEnv } from "../../_components/env";
 
-type Row = { id: string; number: string; organizationId: string; orgName: string; description: string; amountCents: number; status: string; dueDate: string; paidAt: string | null; confirmedBy: string | null };
+export type PaymentRow = { id: string; number: string; organizationId: string; orgName: string; description: string; amountCents: number; status: string; dueDate: string; paidAt: string | null; confirmedBy: string | null };
 
-export function PaymentsView({ rows, status }: { rows: Row[]; status: string }) {
+export function PaymentsView({ rows, status }: { rows: PaymentRow[]; status: string }) {
   const router = useRouter();
   const { cmd, pending } = useAdminCmd();
+  const { base } = useAdminEnv();
   const total = rows.reduce((a, r) => a + r.amountCents, 0);
   return (
     <div className="space-y-5">
@@ -20,7 +22,7 @@ export function PaymentsView({ rows, status }: { rows: Row[]; status: string }) 
           <Segmented
             label="Situação das faturas"
             value={status}
-            onChange={(k) => router.push(`/admin/pagamentos?situacao=${k}`)}
+            onChange={(k) => router.push(`${base}/pagamentos?situacao=${k}`)}
             options={[
               { key: "PENDENTES", label: "A confirmar" },
               { key: "PAGA", label: "Pagas" },
@@ -54,7 +56,7 @@ export function PaymentsView({ rows, status }: { rows: Row[]; status: string }) 
               {rows.map((i) => (
                 <Tr key={i.id}>
                   <Td>
-                    <Link href={`/admin/lojas/${i.organizationId}`} className="font-medium text-ink hover:underline">
+                    <Link href={`${base}/lojas/${i.organizationId}`} className="font-medium text-ink hover:underline">
                       {i.orgName}
                     </Link>
                   </Td>

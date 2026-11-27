@@ -5,9 +5,10 @@ import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { Button, Card, CardBody, CardHeader, Notice, PageHeader, StatStrip, Table, Td, Th, Tr } from "@/components/ui";
 import { formatBRL } from "@/lib/money";
 import { type PlanId, planOf } from "@/lib/plans";
+import { useAdminEnv } from "../_components/env";
 import { ACTION_LABEL, InvoiceBadge, StatusBadge, fmtDate, fmtDateTime, useAdminCmd } from "../_components/shared";
 
-type D = {
+export type OverviewData = {
   mrrCents: number;
   receivedThisMonthCents: number;
   paymentsThisMonth: number;
@@ -19,13 +20,14 @@ type D = {
   mode: string;
 };
 
-export function OverviewView({ d }: { d: D }) {
+export function OverviewView({ d }: { d: OverviewData }) {
   const { cmd, pending } = useAdminCmd();
+  const { base, demo } = useAdminEnv();
   const totalMrr = d.mrrCents || 1;
   return (
     <div className="space-y-6">
       <PageHeader title="Visão geral" subtitle="Como está o negócio do Jett hoje." />
-      {d.mode === "simulation" && <Notice tone="warning">Cobrança em modo de simulação (BILLING_MODE). Em produção ela é manual por Pix.</Notice>}
+      {!demo && d.mode === "simulation" && <Notice tone="warning">Cobrança em modo de simulação (BILLING_MODE). Em produção ela é manual por Pix.</Notice>}
 
       <StatStrip
         cols="md:grid-cols-4"
@@ -33,9 +35,9 @@ export function OverviewView({ d }: { d: D }) {
           { label: "Receita mensal recorrente", value: formatBRL(d.mrrCents), hint: "anuais contam 1/12" },
           { label: "Recebido neste mês", value: formatBRL(d.receivedThisMonthCents), hint: `${d.paymentsThisMonth} pagamento(s)` },
           { label: "Lojas pagantes", value: String(d.counts.paying), hint: `${d.counts.total} lojas no total` },
-          { label: "Pagamentos a confirmar", value: String(d.pendingInvoices.length), tone: d.pendingInvoices.length ? "warning" : "neutral", href: "/admin/pagamentos?situacao=PENDENTES" },
-          { label: "Aguardando 1º pagamento", value: String(d.counts.pending), tone: d.counts.pending ? "warning" : "neutral", href: "/admin/lojas?situacao=PENDENTE" },
-          { label: "Atrasadas ou suspensas", value: String(d.counts.problem), tone: d.counts.problem ? "danger" : "neutral", href: "/admin/lojas?situacao=PROBLEMA" },
+          { label: "Pagamentos a confirmar", value: String(d.pendingInvoices.length), tone: d.pendingInvoices.length ? "warning" : "neutral", href: `${base}/pagamentos?situacao=PENDENTES` },
+          { label: "Aguardando 1º pagamento", value: String(d.counts.pending), tone: d.counts.pending ? "warning" : "neutral", href: `${base}/lojas?situacao=PENDENTE` },
+          { label: "Atrasadas ou suspensas", value: String(d.counts.problem), tone: d.counts.problem ? "danger" : "neutral", href: `${base}/lojas?situacao=PROBLEMA` },
           { label: "Lojas novas (30 dias)", value: String(d.counts.new30) },
           { label: "Cancelamentos (30 dias)", value: String(d.counts.canceled30), hint: `${d.counts.canceled} no total` },
         ]}
@@ -46,7 +48,7 @@ export function OverviewView({ d }: { d: D }) {
           title="Pagamentos a confirmar"
           subtitle="Confira o Pix no banco e confirme. A loja é liberada na hora."
           actions={
-            <Link href="/admin/pagamentos" className="text-sm font-medium text-brand-700 hover:underline">
+            <Link href={`${base}/pagamentos`} className="text-sm font-medium text-brand-700 hover:underline">
               Todos os pagamentos
             </Link>
           }
@@ -75,7 +77,7 @@ export function OverviewView({ d }: { d: D }) {
               {d.pendingInvoices.slice(0, 8).map((i) => (
                 <Tr key={i.id}>
                   <Td>
-                    <Link href={`/admin/lojas/${i.orgId}`} className="font-medium text-ink hover:underline">
+                    <Link href={`${base}/lojas/${i.orgId}`} className="font-medium text-ink hover:underline">
                       {i.orgName}
                     </Link>
                   </Td>
@@ -123,7 +125,7 @@ export function OverviewView({ d }: { d: D }) {
           <CardHeader
             title="Lojas mais recentes"
             actions={
-              <Link href="/admin/lojas" className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline">
+              <Link href={`${base}/lojas`} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline">
                 Ver lojas <ArrowRight className="size-3.5" />
               </Link>
             }
@@ -135,7 +137,7 @@ export function OverviewView({ d }: { d: D }) {
               <ul className="divide-y divide-line-2">
                 {d.recentStores.map((s) => (
                   <li key={s.id} className="flex items-center justify-between gap-3 py-2.5 first:pt-0">
-                    <Link href={`/admin/lojas/${s.id}`} className="min-w-0">
+                    <Link href={`${base}/lojas/${s.id}`} className="min-w-0">
                       <span className="block truncate font-medium text-ink hover:underline">{s.name}</span>
                       <span className="text-xs text-ink-3">
                         {planOf(s.plan)?.name} · desde {fmtDate(s.createdAt)}

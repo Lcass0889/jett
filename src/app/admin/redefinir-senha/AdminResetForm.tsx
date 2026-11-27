@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Button, Field, Input, Notice } from "@/components/ui";
-import { api } from "@/lib/api";
+import { useAdminEnv } from "../_components/env";
 import { AdminAuthFrame } from "../_components/AdminAuthFrame";
 
 export function AdminResetForm({ token }: { token: string }) {
@@ -12,13 +12,14 @@ export function AdminResetForm({ token }: { token: string }) {
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const env = useAdminEnv();
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     if (pw !== pw2) return setError("As senhas não conferem.");
     setLoading(true);
     try {
-      await api("/api/admin/auth/reset", { body: { token, password: pw } });
+      await env.call("/api/admin/auth/reset", { token, password: pw });
       setDone(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível trocar a senha.");
@@ -31,7 +32,7 @@ export function AdminResetForm({ token }: { token: string }) {
       {!token ? (
         <Notice tone="warning" className="mt-5">
           Link incompleto. Abra o link do e-mail de novo ou peça outro em{" "}
-          <Link href="/admin/esqueci-senha" className="font-semibold underline">
+          <Link href={`${env.base}/esqueci-senha`} className="font-semibold underline">
             Esqueci minha senha
           </Link>
           .
@@ -41,7 +42,7 @@ export function AdminResetForm({ token }: { token: string }) {
           <Notice tone="success" title="Senha trocada">
             Por segurança, encerramos os acessos abertos ao painel.
           </Notice>
-          <Link href="/admin/entrar" className="inline-flex h-10 w-full items-center justify-center rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-600">
+          <Link href={`${env.base}/entrar`} className="inline-flex h-10 w-full items-center justify-center rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-600">
             Entrar com a nova senha
           </Link>
         </div>
