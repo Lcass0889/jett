@@ -1,0 +1,116 @@
+/**
+ * Cadastro de loja pelo site: a pessoa informa empresa, nome, e-mail, senha e plano; recebe um código
+ * por e-mail; ao confirmar, nasce a organização (modo REAL), o administrador e o teste grátis de 14 dias.
+ * Até a confirmação nada é criado: os dados ficam num pedido temporário (senha só como hash).
+ */
+import { createHash, randomInt, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
+import { prisma } from "../db";
+import { audit } from "../audit/audit";
+import { AppError, badRequest, conflict } from "../errors";
+import { hit } from "../rate-limit";
+import { hashPassword } from "../auth/session-core";
+import { passwordProblem } from "../auth/password";
+import { getMailAdapter, mailMode } from "../mail/adapter";
+import { orgSettingsSchema } from "./settings";
+import { CYCLES, PLANS, PLAN_IDS, TRIAL_DAYS } from "@/lib/plans";
+import { billingMode } from "../billing/mode";
+
+const CODE_TTL_MS = 15 * 60_000;
+const MAX_ATTEMPTS = 5;
+
+export const signupInput = z.object({
+  company: z.string().trim().min(2, "Informe o nome da empresa").max(120),
+  name: z.string().trim().min(2, "Informe seu nome").max(120),
+  email: z.string().trim().toLowerCase().email("E-mail inválido").max(160),
+  password: z.string().min(1, "Crie uma senha").max(200),
+  plan: z.enum(PLAN_IDS as [string, ...string[]]),
+  cycle: z.enum(CYCLES as [string, ...string[]]),
+  terms: z.literal(true, { error: "Aceite os termos de uso e a política de privacidade." }),
+  website: z.string().max(200).optional(), // armadilha para robôs
+});
+
+const tooMany = () => new AppError(429, "Muitas tentativas. Aguarde alguns minutos e tente de novo.", "LIMITE");
+const codeHash = (id: string, code: string) => createHash("sha256").update(`signup:${id}:${code}:${process.env.SESSION_SECRET ?? "dev"}`).digest("hex");
+
+export async function startSignup(raw: unknown, ip: string) {
+  const i = signupInput.parse(raw);
+  if (i.website) throw badRequest("Não foi possível criar a conta.");
+  if (!hit(`signup:ip:${ip}`, 8, 60 * 60_000) || !hit(`signup:email:${i.email}`, 4, 60 * 60_000)) throw tooMany();
+  const problem = passwordProblem(i.password, { email: i.email, name: i.name });
+  if (problem) throw badRequest(problem);
+  if (await prisma.user.findUnique({ where: { email: i.email } })) throw conflict("Esse e-mail já tem conta no Jett. Entre com ele ou use outro e-mail.");
+  const realMail = mailMode() === "REAL";
+  if (!realMail && process.env.NODE_ENV === "production") throw new AppError(503, "O cadastro pelo site ainda não está disponível. Fale com a equipe do Jett.", "INDISPONIVEL");
+
+  const code = String(randomInt(100000, 1000000));
+  const req = await prisma.signupRequest.create({
+    data: {
+      email: i.email,
+      payload: JSON.stringify({ company: i.company, name: i.name, plan: i.plan, cycle: i.cycle, passwordHash: await hashPassword(i.password) }),
+      codeHash: "pendente",
+      expiresAt: new Date(Date.now() + CODE_TTL_MS),
+    },
+  });
+  await prisma.signupRequest.update({ where: { id: req.id }, data: { codeHash: codeHash(req.id, code) } });
+  await getMailAdapter().send({
+    to: i.email,
+    subject: `${code} é o seu código do Jett`,
+    body: `Olá, ${i.name}!\n\nSeu código para criar a conta da ${i.company} no Jett é: ${code}\n\nEle vale por 15 minutos. Se não foi você, ignore este e-mail.\n\nEquipe Jett`,
+    fromName: "Jett",
+  });
+  // sem envio real de e-mail (desenvolvimento), o código volta na resposta para dar para testar
+  return { id: req.id, email: i.email, devCode: realMail ? undefined : code };
+}
+
+function slugify(name: string) {
+  const s = name
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 50)
+    .replace(/-+$/g, "");
+  return s.length >= 3 ? s : `loja-${s || "nova"}`;
+}
+
+async function freeSlug(base: string) {
+  for (let n = 1; n < 50; n++) {
+    const slug = n === 1 ? base : `${base}-${n}`;
+    if (!(await prisma.organization.findUnique({ where: { slug } }))) return slug;
+  }
+  return `${base}-${Date.now().toString(36)}`;
+}
+
+/** Confirma o código e cria tudo. Devolve quem entra (a sessão é aberta pela rota). */
+export async function verifySignup(rawId: unknown, rawCode: unknown, ip: string) {
+  const id = z.string().min(10).max(40).parse(rawId);
+  const code = z.string().trim().regex(/^\d{6}$/, "Digite os 6 números do código.").parse(rawCode);
+  if (!hit(`signup:verify:${ip}`, 20, 15 * 60_000)) throw tooMany();
+  const r = await prisma.signupRequest.findUnique({ where: { id } });
+  const invalid = () => badRequest("Código incorreto ou vencido. Peça um novo código.");
+  if (!r || r.completedAt || r.expiresAt < new Date() || r.attempts >= MAX_ATTEMPTS) throw invalid();
+  const ok = timingSafeEqual(Buffer.from(codeHash(r.id, code)), Buffer.from(r.codeHash));
+  if (!ok) {
+    await prisma.signupRequest.update({ where: { id: r.id }, data: { attempts: { increment: 1 } } });
+    throw invalid();
+  }
+  const p = JSON.parse(r.payload) as { company: string; name: string; plan: keyof typeof PLANS; cycle: "MENSAL" | "ANUAL"; passwordHash: string };
+  if (await prisma.user.findUnique({ where: { email: r.email } })) throw conflict("Esse e-mail já tem conta no Jett. Entre com ele.");
+  const slug = await freeSlug(slugify(p.company));
+  const settings = orgSettingsSchema.parse({ dataMode: "REAL", company: { displayName: p.company, email: r.email } });
+  const result = await prisma.$transaction(async (tx) => {
+    const org = await tx.organization.create({ data: { name: p.company, slug, settings: JSON.stringify(settings) } });
+    const user = await tx.user.create({ data: { name: p.name, email: r.email, passwordHash: p.passwordHash, passwordChangedAt: new Date() } });
+    await tx.membership.create({ data: { organizationId: org.id, userId: user.id, role: "ADMIN" } });
+    await tx.warehouse.create({ data: { organizationId: org.id, name: "Loja", isDefault: true } });
+    await tx.subscription.create({
+      data: { organizationId: org.id, plan: p.plan, cycle: p.cycle, status: "TESTE", trialEndsAt: new Date(Date.now() + TRIAL_DAYS * 86_400_000), billingEmail: r.email, provider: billingMode() === "simulation" ? "SIMULACAO" : "MANUAL" },
+    });
+    await tx.signupRequest.update({ where: { id: r.id }, data: { completedAt: new Date(), payload: "{}" } });
+    await audit(tx, { orgId: org.id, userId: user.id, actorType: "USER" }, "organizacao.cadastro_site", "Organization", org.id, { plano: p.plan, ciclo: p.cycle });
+    return { orgId: org.id, userId: user.id, slug };
+  });
+  return result;
+}

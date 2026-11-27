@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 2,
+  "scope": "sistema real e /mockup",
+  "narrative": {
+    "northStar": "A identidade atual do sistema, com texto e composição de quem conhece a loja.",
+    "rules": ["Fatos no lugar de frases de efeito", "Nome antes de código", "Comparação por extenso", "Uma informação em um lugar só", "Plural correto, nunca (s)"],
+    "rejected": ["Redesenho 'caderno de balcão' (papel, azul-caneta, Atkinson) — recusado em 25/11/2026 por parecer feito por IA"]
+  }
+}

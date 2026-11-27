@@ -1,0 +1,974 @@
+// Jett — modelo de dados.
+// Banco: PostgreSQL (Supabase em produção; local em desenvolvimento). Valores monetários em centavos inteiros.
+// Campos de estado são String validados por Zod/serviços (herança do SQLite: sem enums nativos).
+// Campos JSON são String serializada (validação feita nos serviços).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// O endereço do banco fica em prisma.config.ts (Prisma 7); o app conecta pelo adaptador pg (src/server/db.ts).
+datasource db {
+  provider = "postgresql"
+}
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  timezone  String   @default("America/Sao_Paulo")
+  settings  String   @default("{}")
+  createdAt DateTime @default(now())
+
+  memberships  Membership[]
+  sessions     Session[]
+  subscription Subscription?
+  invoices     Invoice[]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  active       Boolean  @default(true)
+  mustChangePassword Boolean   @default(false) // senha temporária: obriga troca no próximo acesso
+  passwordChangedAt  DateTime?
+  createdAt    DateTime @default(now())
+
+  memberships Membership[]
+  sessions    Session[]
+}
+
+model Membership {
+  id             String       @id @default(cuid())
+  organizationId String
+  userId         String
+  role           String // ADMIN | GESTOR | OPERADOR
+  active         Boolean      @default(true) // acesso desativado nesta organização (sem apagar histórico)
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  user           User         @relation(fields: [userId], references: [id])
+
+  @@unique([organizationId, userId])
+}
+
+model Session {
+  id             String       @id @default(cuid())
+  tokenHash      String       @unique
+  userId         String
+  organizationId String
+  expiresAt      DateTime
+  createdAt      DateTime     @default(now())
+  user           User         @relation(fields: [userId], references: [id])
+  organization   Organization @relation(fields: [organizationId], references: [id])
+
+  @@index([userId])
+}
+
+model Counter {
+  organizationId String
+  key            String
+  value          Int    @default(0)
+
+  @@id([organizationId, key])
+}
+
+model Customer {
+  id                 String    @id @default(cuid())
+  organizationId     String
+  name               String
+  type               String    @default("PF") // PF | PJ
+  companyName        String?
+  email              String?
+  phone              String?
+  preferredChannel   String    @default("EMAIL")
+  marketingAllowed   Boolean   @default(false)
+  marketingUpdatedAt DateTime?
+  manualTags         String    @default("") // lista separada por vírgula (ex.: "VIP")
+  notes              String?
+  active             Boolean   @default(true)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  orders        Order[]
+  conversations Conversation[]
+  tickets       SupportTicket[]
+  tasks         FollowUpTask[]
+  opportunities Opportunity[]
+  quotes        Quote[]
+  satisfaction  SatisfactionResponse[]
+  emailDrafts   EmailDraft[]
+  recipients    CampaignRecipient[]
+
+  @@index([organizationId, name])
+  @@index([organizationId, email])
+}
+
+model Product {
+  id             String   @id @default(cuid())
+  organizationId String
+  sku            String
+  name           String
+  baseName       String? // agrupamento de variantes (ex.: "Tênis Run Pro")
+  variant        String? // ex.: "42", "M"
+  category       String   @default("Geral")
+  description    String   @default("")
+  priceCents     Int
+  tracksStock    Boolean  @default(true)
+  quantity       Int      @default(0) // soma dos saldos dos lotes (todas as unidades/depósitos)
+  minQuantity    Int      @default(0)
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  lots       InventoryLot[]
+  movements  InventoryMovement[]
+  orderItems OrderItem[]
+
+  @@unique([organizationId, sku])
+  @@index([organizationId, category])
+  @@index([organizationId, active, tracksStock])
+  @@index([organizationId, baseName])
+}
+
+model Supplier {
+  id             String     @id @default(cuid())
+  organizationId String
+  name           String
+  externalRef    String?
+  contact        String?
+  createdAt      DateTime   @default(now())
+  purchases      Purchase[]
+
+  @@index([organizationId, name])
+}
+
+model Warehouse {
+  id             String         @id @default(cuid())
+  organizationId String
+  name           String
+  active         Boolean        @default(true)
+  isDefault      Boolean        @default(false)
+  lots           InventoryLot[]
+
+  @@index([organizationId])
+}
+
+model Purchase {
+  id             String    @id @default(cuid())
+  organizationId String
+  supplierId     String
+  warehouseId    String
+  reference      String? // número do documento / referência externa (único por organização quando informado)
+  orderedAt      DateTime
+  receivedAt     DateTime?
+  status         String    @default("RECEIVED") // ORDERED | RECEIVED | CANCELLED
+  totalCostCents Int
+  notes          String?
+  createdById    String?
+  createdAt      DateTime  @default(now())
+
+  supplier     Supplier              @relation(fields: [supplierId], references: [id])
+  items        PurchaseItem[]
+  installments SupplierInstallment[]
+
+  @@unique([organizationId, reference])
+  @@index([organizationId, supplierId])
+}
+
+model PurchaseItem {
+  id            String                @id @default(cuid())
+  purchaseId    String
+  productId     String
+  quantity      Int
+  unitCostCents Int
+  purchase      Purchase              @relation(fields: [purchaseId], references: [id])
+  lots          InventoryLot[]
+  installments  SupplierInstallment[]
+
+  @@index([purchaseId])
+  @@index([productId])
+}
+
+model InventoryLot {
+  id                     String    @id @default(cuid())
+  organizationId         String
+  purchaseItemId         String?
+  productId              String
+  warehouseId            String
+  receivedAt             DateTime? // nulo = data desconhecida (legado)
+  quantityReceived       Int
+  quantityRemaining      Int
+  quantityTransferredOut Int       @default(0) // unidades transferidas para outro depósito (não contam como venda)
+  unitCostCents          Int? // nulo = custo desconhecido (legado)
+  sourceType             String // PURCHASE | LEGACY | ADJUSTMENT | RETURN | TRANSFER | IMPORT
+  sourceRef              String?
+  createdAt              DateTime  @default(now())
+
+  product      Product             @relation(fields: [productId], references: [id])
+  warehouse    Warehouse           @relation(fields: [warehouseId], references: [id])
+  purchaseItem PurchaseItem?       @relation(fields: [purchaseItemId], references: [id])
+  allocations  SaleLotAllocation[]
+
+  @@index([organizationId, productId, receivedAt])
+  @@index([organizationId, warehouseId])
+  @@index([purchaseItemId])
+}
+
+model SupplierInstallment {
+  id             String            @id @default(cuid())
+  organizationId String
+  purchaseId     String
+  purchaseItemId String? // vínculo opcional a item; nulo = rateio proporcional ao custo dos itens
+  number         Int
+  dueDate        DateTime
+  amountCents    Int
+  purchase       Purchase          @relation(fields: [purchaseId], references: [id])
+  purchaseItem   PurchaseItem?     @relation(fields: [purchaseItemId], references: [id])
+  payments       SupplierPayment[]
+
+  @@index([organizationId, dueDate])
+  @@index([purchaseId])
+}
+
+model SupplierPayment {
+  id             String              @id @default(cuid())
+  organizationId String
+  installmentId  String
+  paidAt         DateTime
+  amountCents    Int // negativo = correção/estorno de lançamento
+  externalRef    String?
+  note           String?
+  createdById    String?
+  createdAt      DateTime            @default(now())
+  installment    SupplierInstallment @relation(fields: [installmentId], references: [id])
+
+  @@index([installmentId])
+}
+
+model Order {
+  id                String    @id @default(cuid())
+  organizationId    String
+  number            Int
+  customerId        String?
+  channel           String // LOJA_FISICA | LOJA_VIRTUAL | WHATSAPP | TELEFONE | B2B | OUTROS
+  status            String    @default("DRAFT") // DRAFT | CONFIRMED | CANCELLED
+  fulfillmentStatus String    @default("AGUARDANDO_PREPARACAO") // AGUARDANDO_PREPARACAO | EM_PREPARACAO | ENVIADO | CONCLUIDO | NAO_APLICAVEL
+  paymentMethod     String? // PIX | CARTAO_CREDITO | CARTAO_DEBITO | DINHEIRO | BOLETO | PRAZO | OUTRO
+  receiptTracking   String    @default("TRACKED") // TRACKED | UNKNOWN
+  warehouseId       String?
+  subtotalCents     Int       @default(0)
+  discountCents     Int       @default(0)
+  totalCents        Int       @default(0)
+  notes             String?
+  externalRef       String?
+  quoteId           String?
+  campaignId        String? // atribuição informada pelo vendedor (evidência), não causalidade
+  createdById       String?
+  confirmedAt       DateTime?
+  cancelledAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  customer    Customer?         @relation(fields: [customerId], references: [id])
+  items       OrderItem[]
+  receipts    CustomerReceipt[]
+  receivables OrderReceivable[]
+
+  @@unique([organizationId, number])
+  @@unique([organizationId, externalRef])
+  @@index([organizationId, status, confirmedAt])
+  @@index([organizationId, customerId])
+  @@index([organizationId, channel])
+}
+
+model OrderItem {
+  id                  String              @id @default(cuid())
+  orderId             String
+  productId           String
+  skuSnapshot         String
+  nameSnapshot        String
+  quantity            Int
+  unitPriceCents      Int
+  discountCents       Int                 @default(0) // parcela do desconto do pedido rateada no item
+  totalCents          Int                 @default(0) // quantidade × preço − desconto
+  tracksStockSnapshot Boolean             @default(true)
+  returnedQuantity    Int                 @default(0)
+  order               Order               @relation(fields: [orderId], references: [id])
+  product             Product             @relation(fields: [productId], references: [id])
+  allocations         SaleLotAllocation[]
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model SaleLotAllocation {
+  id                   String       @id @default(cuid())
+  organizationId       String
+  orderItemId          String
+  lotId                String
+  quantity             Int
+  unitCostCents        Int?
+  netRevenueCents      Int
+  returnedQuantity     Int          @default(0)
+  returnedRevenueCents Int          @default(0)
+  soldAt               DateTime
+  reversedAt           DateTime?
+  createdAt            DateTime     @default(now())
+  orderItem            OrderItem    @relation(fields: [orderItemId], references: [id])
+  lot                  InventoryLot @relation(fields: [lotId], references: [id])
+
+  @@index([organizationId, lotId])
+  @@index([orderItemId])
+}
+
+model OrderReceivable {
+  id             String   @id @default(cuid())
+  organizationId String
+  orderId        String
+  dueDate        DateTime
+  amountCents    Int
+  order          Order    @relation(fields: [orderId], references: [id])
+
+  @@index([orderId])
+}
+
+model CustomerReceipt {
+  id             String   @id @default(cuid())
+  organizationId String
+  orderId        String
+  receivedAt     DateTime
+  amountCents    Int // negativo = reversão registrada (sem estorno real)
+  method         String?
+  externalRef    String?
+  reversalOfId   String?
+  note           String?
+  createdById    String?
+  createdAt      DateTime @default(now())
+  order          Order    @relation(fields: [orderId], references: [id])
+
+  @@index([organizationId, orderId])
+}
+
+model InventoryMovement {
+  id             String   @id @default(cuid())
+  organizationId String
+  productId      String
+  lotId          String?
+  warehouseId    String?
+  type           String // PURCHASE_RECEIPT | SALE | SALE_REVERSAL | ADJUSTMENT_IN | ADJUSTMENT_OUT | RETURN | TRANSFER_OUT | TRANSFER_IN | LEGACY | IMPORT
+  quantityDelta  Int
+  reason         String
+  orderId        String?
+  actorId        String?
+  eventKey       String?  @unique
+  createdAt      DateTime @default(now())
+  product        Product  @relation(fields: [productId], references: [id])
+
+  @@index([organizationId, productId, createdAt])
+  @@index([organizationId, createdAt])
+  @@index([lotId])
+}
+
+model FulfillmentEvent {
+  id             String   @id @default(cuid())
+  organizationId String
+  orderId        String
+  fromStatus     String?
+  toStatus       String
+  note           String?
+  actorId        String?
+  createdAt      DateTime @default(now())
+
+  @@index([orderId])
+}
+
+model Conversation {
+  id               String    @id @default(cuid())
+  organizationId   String
+  customerId       String?
+  channel          String
+  status           String    @default("AI") // AI | WAITING_HUMAN | HUMAN | RESOLVED
+  assignedUserId   String?
+  resolutionMode   String? // AI_ONLY | HUMAN
+  subject          String?
+  handoffReason    String?
+  verifiedCustomer Boolean   @default(false)
+  // chat público do site: contato informado pelo próprio visitante (não verificado) e consentimento LGPD
+  contactName      String?
+  contactEmail     String?
+  contactPhone     String?
+  consentAt        DateTime?
+  consentVersion   String?
+  publicTokenHash  String?   @unique
+  // verificação do visitante por código enviado ao e-mail de um cliente cadastrado (hash; nunca o código em claro)
+  verifyCodeHash      String?
+  verifyCodeExpiresAt DateTime?
+  verifyAttempts      Int       @default(0)
+  verifyCustomerId    String?
+  eligible         Boolean   @default(true) // elegível para métrica de resolução automática do piloto
+  firstResponseAt  DateTime?
+  resolvedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  customer Customer? @relation(fields: [customerId], references: [id])
+  messages Message[]
+
+  @@index([organizationId, status])
+  @@index([organizationId, createdAt])
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  authorType     String // CUSTOMER | AI | AGENT | SYSTEM
+  authorId       String?
+  content        String
+  sourceRefs     String       @default("[]")
+  meta           String       @default("{}")
+  createdAt      DateTime     @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+
+  @@index([conversationId, createdAt])
+}
+
+model SupportTicket {
+  id             String   @id @default(cuid())
+  organizationId String
+  number         Int
+  orderId        String?
+  customerId     String
+  type           String // TROCA | DEVOLUCAO | RECLAMACAO | SUPORTE
+  status         String   @default("ABERTA") // ABERTA | EM_ANALISE | ENCERRADA
+  description    String
+  resolution     String?
+  assigneeId     String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  customer       Customer @relation(fields: [customerId], references: [id])
+
+  @@unique([organizationId, number])
+  @@index([organizationId, status])
+}
+
+model ReturnRecord {
+  id             String   @id @default(cuid())
+  organizationId String
+  ticketId       String?
+  orderId        String
+  orderItemId    String
+  quantity       Int
+  condition      String // VENDAVEL | AVARIADO
+  restocked      Boolean
+  revenueCents   Int // receita revertida (registro gerencial; sem estorno real)
+  note           String?
+  createdById    String?
+  createdAt      DateTime @default(now())
+
+  @@index([orderId])
+}
+
+model FollowUpTask {
+  id             String    @id @default(cuid())
+  organizationId String
+  customerId     String
+  orderId        String?
+  title          String
+  description    String?
+  dueAt          DateTime
+  status         String    @default("ABERTA") // ABERTA | CONCLUIDA | CANCELADA
+  assignedUserId String?
+  eventKey       String?
+  createdAt      DateTime  @default(now())
+  completedAt    DateTime?
+  customer       Customer  @relation(fields: [customerId], references: [id])
+
+  @@unique([organizationId, eventKey])
+  @@index([organizationId, status, dueAt])
+}
+
+model Opportunity {
+  id                  String   @id @default(cuid())
+  organizationId      String
+  customerId          String
+  title               String
+  stage               String   @default("NOVO") // NOVO | NEGOCIACAO | GANHO | PERDIDO
+  estimatedValueCents Int      @default(0)
+  relatedOrderId      String?
+  quoteId             String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  customer            Customer @relation(fields: [customerId], references: [id])
+
+  @@index([organizationId, stage])
+}
+
+model Quote {
+  id               String   @id @default(cuid())
+  organizationId   String
+  number           Int
+  customerId       String
+  state            String   @default("RASCUNHO") // RASCUNHO | ENVIADO | ACEITO | RECUSADO | EXPIRADO | CONVERTIDO
+  items            String   @default("[]") // [{productId, sku, name, quantity, unitPriceCents}]
+  discountCents    Int      @default(0)
+  totalCents       Int      @default(0)
+  channel          String   @default("B2B")
+  expirationDate   DateTime
+  convertedOrderId String?
+  notes            String?
+  createdById      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  customer         Customer @relation(fields: [customerId], references: [id])
+
+  @@unique([organizationId, number])
+}
+
+model SatisfactionResponse {
+  id             String   @id @default(cuid())
+  organizationId String
+  customerId     String
+  orderId        String
+  score          Int
+  comment        String?
+  source         String   @default("MANUAL") // MANUAL | SIMULADO
+  createdAt      DateTime @default(now())
+  customer       Customer @relation(fields: [customerId], references: [id])
+
+  @@unique([organizationId, orderId])
+}
+
+model EmailTemplate {
+  id             String  @id @default(cuid())
+  organizationId String
+  key            String
+  name           String
+  type           String
+  subject        String
+  body           String
+  marketing      Boolean @default(false)
+
+  @@unique([organizationId, key])
+}
+
+model Campaign {
+  id                String    @id @default(cuid())
+  organizationId    String
+  name              String
+  segmentDefinition String    @default("{}")
+  relatedProductId  String?
+  templateKey       String?
+  subject           String
+  body              String
+  discountNote      String?
+  state             String    @default("RASCUNHO") // RASCUNHO | AGUARDANDO_APROVACAO | APROVADA | AGENDADA | ENVIADA | REJEITADA | CANCELADA
+  version           Int       @default(1)
+  approvedVersion   Int?
+  approvedById      String?
+  approvedAt        DateTime?
+  scheduledAt       DateTime?
+  sentAt            DateTime?
+  createdById       String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  recipients CampaignRecipient[]
+
+  @@index([organizationId, state])
+}
+
+model CampaignRecipient {
+  id                String    @id @default(cuid())
+  organizationId    String
+  campaignId        String
+  customerId        String
+  emailDraftId      String?
+  dispatchState     String    @default("PENDENTE") // PENDENTE | ENVIADO | BLOQUEADO
+  blockReason       String?
+  attributionRef    String?
+  attributedOrderId String?
+  createdAt         DateTime  @default(now())
+  processedAt       DateTime?
+  campaign          Campaign  @relation(fields: [campaignId], references: [id])
+  customer          Customer  @relation(fields: [customerId], references: [id])
+
+  @@unique([campaignId, customerId])
+}
+
+model EmailDraft {
+  id              String    @id @default(cuid())
+  organizationId  String
+  customerId      String?
+  orderId         String?
+  campaignId      String?
+  type            String // CONFIRMACAO_COMPRA | ATUALIZACAO_PEDIDO | PESQUISA_SATISFACAO | REATIVACAO | OFERTA_PERSONALIZADA | ACOMPANHAMENTO | CAMPANHA | OUTRO
+  marketing       Boolean   @default(false)
+  toEmail         String?
+  subject         String
+  body            String
+  state           String    @default("RASCUNHO") // RASCUNHO | AGUARDANDO_APROVACAO | APROVADO | REJEITADO | AGENDADO | ENVIADO
+  version         Int       @default(1)
+  approvedVersion Int?
+  approvedById    String?
+  approvedAt      DateTime?
+  scheduledAt     DateTime?
+  rejectionReason String?
+  createdById     String?
+  createdByAi     Boolean   @default(false)
+  eventKey        String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  customer        Customer? @relation(fields: [customerId], references: [id])
+
+  @@unique([organizationId, eventKey])
+  @@index([organizationId, state])
+}
+
+model EmailDispatch {
+  id              String   @id @default(cuid())
+  organizationId  String
+  emailDraftId    String
+  approvedVersion Int
+  mode            String // SIMULATION | REAL
+  state           String // SIMULADO | ENVIADO | FALHOU | BLOQUEADO
+  recipientEmail  String?
+  detail          String?
+  createdAt       DateTime @default(now())
+
+  @@unique([emailDraftId, approvedVersion])
+  @@index([organizationId, createdAt])
+}
+
+model Notification {
+  id             String    @id @default(cuid())
+  organizationId String
+  recipientId    String?
+  type           String
+  title          String
+  body           String?
+  entityType     String?
+  entityId       String?
+  href           String?
+  readAt         DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([organizationId, readAt, createdAt])
+}
+
+model KnowledgeEntry {
+  id             String   @id @default(cuid())
+  organizationId String
+  title          String
+  content        String
+  keywords       String   @default("")
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([organizationId, active])
+}
+
+model AiRule {
+  id             String   @id @default(cuid())
+  organizationId String
+  key            String
+  value          String
+  active         Boolean  @default(true)
+  updatedAt      DateTime @updatedAt
+
+  @@unique([organizationId, key])
+}
+
+model ApprovalRequest {
+  id              String    @id @default(cuid())
+  organizationId  String
+  actionType      String // DESCONTO_EXCECIONAL | ENVIO_EMAIL | ENVIO_CAMPANHA | AJUSTE_ESTOQUE | DEVOLUCAO
+  payload         String
+  version         Int       @default(1)
+  entityType      String?
+  entityId        String?
+  requestedByType String // USER | AI
+  requestedById   String?
+  reviewedById    String?
+  state           String    @default("PENDENTE") // PENDENTE | APROVADA | REJEITADA | EXECUTADA | FALHOU
+  reason          String
+  reviewNote      String?
+  result          String?
+  createdAt       DateTime  @default(now())
+  reviewedAt      DateTime?
+  executedAt      DateTime?
+
+  @@index([organizationId, state])
+}
+
+model AuditEvent {
+  id             String   @id @default(cuid())
+  organizationId String
+  actorType      String // USER | AI | SYSTEM | CUSTOMER
+  actorId        String?
+  action         String
+  entityType     String
+  entityId       String?
+  metadata       String   @default("{}")
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, entityType, entityId])
+}
+
+model UsageEvent {
+  id             String   @id @default(cuid())
+  organizationId String
+  userId         String?
+  module         String
+  action         String
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, createdAt])
+}
+
+model PilotMeasurement {
+  id             String   @id @default(cuid())
+  organizationId String
+  taskName       String
+  condition      String // ANTES | DEPOIS
+  durationSec    Int
+  errors         Int      @default(0)
+  correct        Boolean?
+  note           String?
+  source         String   @default("PILOTO") // PILOTO | DEMONSTRATIVO
+  createdById    String?
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, taskName])
+}
+
+model ImportBatch {
+  id             String    @id @default(cuid())
+  organizationId String
+  kind           String
+  fileName       String
+  status         String // PREVIA | IMPORTADO | DESCARTADO
+  totalRows      Int
+  validRows      Int
+  errorRows      Int
+  report         String    @default("[]")
+  payload        String    @default("[]")
+  createdById    String?
+  createdAt      DateTime  @default(now())
+  committedAt    DateTime?
+}
+
+// ---------- Snapshots do motor determinístico do Inventário Inteligente ----------
+// Recalculados pelo serviço de inteligência (por produto após mutações; completo quando a data de referência/parâmetros mudam).
+
+model LotMetric {
+  id                String    @id @default(cuid())
+  organizationId    String
+  lotId             String    @unique
+  productId         String
+  sku               String
+  productName       String
+  category          String
+  warehouseId       String
+  warehouseName     String
+  supplierId        String?
+  supplierName      String?
+  purchaseId        String?
+  sourceType        String
+  receivedAt        DateTime?
+  ageDays           Int?
+  quantityRemaining Int
+  quantityReceived  Int
+  unitCostCents     Int?
+  capitalCents      Int? // saldo × custo; nulo se custo desconhecido
+  originalCostCents Int?
+  paidFractionBp    Int? // fração paga em pontos-base (0–10000)
+  paidCapitalCents  Int?
+  supplierStatus    String // PAGO | PARCIAL | A_VENCER | VENCIDO | DESCONHECIDO | DIVERGENTE | NAO_APLICAVEL
+  outstandingCents  Int?
+  overdueCents      Int?
+  nextDueDate       DateTime?
+  soldQuantity      Int       @default(0)
+  commercialCents   Int       @default(0)
+  commercialBp      Int?
+  financialCents    Int?
+  financialBp       Int?
+  financialStatus   String // RECUPERADO | PARCIAL | NAO_RECUPERADO | NAO_MENSURADO | ND
+  depletionDays     Int?
+  depletionDate     DateTime?
+  dueRisk           String // SEM_PARCELA | OK | GIRO_APOS_VENCIMENTO | SEM_PREVISAO | VENCIDO
+  cashRisk          String // INDETERMINADO | COBERTO_PROJETADO | DEFICIT_PROJETADO | NAO_APLICAVEL
+  flags             String    @default("|")
+  priorityGroup     Int? // 1..6 (ver fila de prioridades), nulo = fora da fila
+  priorityReason    String?
+  missingFields     String    @default("")
+  computedAt        DateTime  @default(now())
+
+  @@index([organizationId, capitalCents])
+  @@index([organizationId, ageDays])
+  @@index([organizationId, warehouseId])
+  @@index([organizationId, productId])
+  @@index([organizationId, priorityGroup])
+  @@index([organizationId, nextDueDate])
+}
+
+model ProductMetric {
+  id                   String    @id @default(cuid())
+  organizationId       String
+  productId            String
+  warehouseKey         String // id do depósito ou "ALL"
+  sku                  String
+  productName          String
+  category             String
+  supplierNames        String    @default("")
+  active               Boolean   @default(true)
+  balance              Int
+  capitalCents         Int       @default(0) // somente lotes com custo conhecido
+  unknownCostUnits     Int       @default(0)
+  lotsCount            Int       @default(0)
+  oldestAgeDays        Int?
+  avgAgeDays           Float?
+  unknownAgeUnits      Int       @default(0)
+  lastSaleAt           DateTime?
+  daysWithoutSale      Int?
+  neverSold            Boolean   @default(false)
+  unitsSoldWindow      Int       @default(0)
+  velocity             Float     @default(0)
+  coverageDays         Float?
+  depletionDate        DateTime?
+  turnover             Float?
+  cogsWindowCents      Int       @default(0)
+  historyComplete      Boolean   @default(true)
+  nextDueDate          DateTime?
+  supplierStatus       String    @default("NAO_APLICAVEL")
+  outstandingCents     Int       @default(0)
+  paidCapitalCents     Int       @default(0)
+  commercialBp         Int?
+  financialStatus      String    @default("ND")
+  stagnantCapitalCents Int       @default(0)
+  riskLevel            String    @default("BAIXO") // ALTO | MEDIO | BAIXO | ND
+  riskReasons          String    @default("")
+  flags                String    @default("|")
+  priorityGroup        Int?
+  computedAt           DateTime  @default(now())
+
+  @@unique([organizationId, productId, warehouseKey])
+  @@index([organizationId, warehouseKey, capitalCents])
+  @@index([organizationId, warehouseKey, oldestAgeDays])
+  @@index([organizationId, warehouseKey, sku])
+  @@index([organizationId, warehouseKey, category])
+  @@index([organizationId, warehouseKey, priorityGroup])
+}
+
+/// Pedidos de titulares de dados (LGPD art. 18): registrados pelo formulário público ou pela equipe.
+model PrivacyRequest {
+  id             String    @id @default(cuid())
+  organizationId String
+  number         Int
+  name           String
+  email          String
+  phone          String?
+  type           String // ACESSO | CORRECAO | EXCLUSAO | REVOGAR_MARKETING | OUTRO
+  details        String?
+  status         String    @default("ABERTO") // ABERTO | EM_ANDAMENTO | CONCLUIDO | RECUSADO
+  customerId     String? // cliente localizado pela equipe (após confirmar identidade)
+  identityChecked Boolean  @default(false)
+  resolution     String?
+  dueAt          DateTime // prazo de resposta (15 dias, art. 19, II)
+  resolvedAt     DateTime?
+  resolvedById   String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([organizationId, number])
+  @@index([organizationId, status])
+}
+
+// ---------------------------------------------------------------- assinatura do Jett (cobrança das lojas)
+
+/// Assinatura da loja (uma por organização). Prazos são avaliados também na leitura, então a conta
+/// fica só para consulta no horário certo mesmo que o agendador diário atrase.
+model Subscription {
+  id                     String    @id @default(cuid())
+  organizationId         String    @unique
+  plan                   String // ESSENCIAL | PROFISSIONAL | COMPLETO
+  cycle                  String    @default("MENSAL") // MENSAL | ANUAL
+  status                 String    @default("TESTE") // TESTE | ATIVA | ATRASADA | SUSPENSA | CANCELADA | CORTESIA
+  trialEndsAt            DateTime?
+  periodStart            DateTime?
+  periodEnd              DateTime? // fim do período pago (próxima cobrança)
+  method                 String? // PIX | BOLETO | CARTAO
+  nextPlan               String? // rebaixamento agendado para a renovação
+  nextCycle              String?
+  cancelAtPeriodEnd      Boolean   @default(false)
+  cancelReason           String?
+  canceledAt             DateTime?
+  suspendedAt            DateTime?
+  provider               String    @default("MANUAL") // MANUAL | SIMULACAO | (provedor futuro)
+  providerCustomerId     String?
+  providerSubscriptionId String?
+  billingEmail           String?
+  billingDocument        String? // CPF ou CNPJ de quem paga
+  internalNote           String? // anotação da equipe do Jett (painel da plataforma)
+  trialReminderSentAt    DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+  organization           Organization @relation(fields: [organizationId], references: [id])
+
+  @@index([status])
+}
+
+model Invoice {
+  id                String    @id @default(cuid())
+  organizationId    String
+  number            String    @unique // JT-2026-000123
+  kind              String    @default("ASSINATURA") // ASSINATURA | DIFERENCA | AJUSTE
+  description       String
+  amountCents       Int
+  status            String    @default("ABERTA") // ABERTA | PAGA | VENCIDA | CANCELADA
+  method            String // PIX | BOLETO | CARTAO
+  issuedAt          DateTime  @default(now())
+  dueDate           DateTime
+  paidAt            DateTime?
+  confirmedBy       String? // quem confirmou (e-mail da equipe do Jett, provedor ou simulação)
+  periodStart       DateTime?
+  periodEnd         DateTime?
+  provider          String    @default("MANUAL")
+  providerInvoiceId String?
+  payUrl            String?
+  overdueNoticeAt   DateTime?
+  createdAt         DateTime  @default(now())
+  organization      Organization @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId, issuedAt])
+  @@index([status, dueDate])
+}
+
+/// Cadastro de loja pelo site: dados guardados até a pessoa confirmar o código enviado por e-mail.
+model SignupRequest {
+  id          String   @id @default(cuid())
+  email       String
+  payload     String // JSON: empresa, nome, plano, ciclo, hash da senha (nunca a senha em claro)
+  codeHash    String
+  attempts    Int      @default(0)
+  expiresAt   DateTime
+  completedAt DateTime?
+  createdAt   DateTime @default(now())
+
+  @@index([email, createdAt])
+}
+
+/// "Esqueci minha senha": token de uso único enviado por e-mail (só o hash é guardado).
+model PasswordReset {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, createdAt])
+}

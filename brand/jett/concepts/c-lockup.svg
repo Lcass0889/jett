@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 256" width="640" height="256"><title>Jett</title><g><g transform="translate(128 128) scale(1.0) translate(-142 -128)">
+<g fill="none" stroke="#000" stroke-width="34" stroke-linejoin="round">
+<path d="M98 52 V168 A36 36 0 0 0 134 204 H142"/>
+<path d="M178 52 V168 A36 36 0 0 0 214 204 H222"/>
+<path d="M58 100 H226"/>
+</g>
+</g>
+</g><g transform="translate(262,8) scale(0.92)">
+<g fill="none" stroke="#000" stroke-width="28" stroke-linejoin="round">
+<path d="M48 112 V214 A30 30 0 0 1 18 244 H10"/>
+<path d="M98 160 H170 A36 36 0 1 0 158 186"/>
+<path d="M214 84 V178 A30 30 0 0 0 244 208 H250"/>
+<path d="M286 84 V178 A30 30 0 0 0 316 208 H326"/>
+<path d="M190 124 H334"/>
+</g>
+<rect x="34" y="64" width="28" height="28" fill="#000"/>
+
+</g></svg>

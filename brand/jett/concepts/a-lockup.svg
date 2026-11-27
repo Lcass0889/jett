@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 256" width="640" height="256"><title>Jett</title><g><g transform="translate(128 126) scale(1.18) translate(-118.5 -132)">
+<path d="M140 108 V180 A44 44 0 0 1 96 224" fill="none" stroke="#000" stroke-width="38"/>
+<path fill="#000" fill-rule="evenodd" stroke="#000" stroke-width="8" stroke-linejoin="round" d="M125 90 V58 L140 40 L155 58 V90 Z M140 58 m-6 0 a6 6 0 1 0 12 0 a6 6 0 1 0 -12 0 Z"/>
+</g>
+</g><g transform="translate(262,8) scale(0.92)">
+<g fill="none" stroke="#000" stroke-width="28" stroke-linejoin="round">
+<path d="M48 112 V214 A30 30 0 0 1 18 244 H10"/>
+<path d="M98 160 H170 A36 36 0 1 0 158 186"/>
+<path d="M214 84 V178 A30 30 0 0 0 244 208 H250"/>
+<path d="M286 84 V178 A30 30 0 0 0 316 208 H326"/>
+<path d="M190 124 H334"/>
+</g>
+<rect x="34" y="64" width="28" height="28" fill="#000"/>
+
+</g></svg>

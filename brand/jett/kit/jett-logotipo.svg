@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 50 352 206" width="352" height="206" role="img"><title>Jett — logotipo</title><g id="logotipo" transform="translate(0 0) scale(1)">
+<g fill="none" stroke="#0E2A47" stroke-width="28" stroke-linejoin="round">
+<path d="M48 112 V214 A30 30 0 0 1 18 244 H10"/>
+<path d="M98 160 H170 A36 36 0 1 0 158 186"/>
+<path d="M214 84 V178 A30 30 0 0 0 244 208 H250"/>
+<path d="M286 84 V178 A30 30 0 0 0 316 208 H326"/>
+<path d="M190 124 H334"/>
+</g>
+<rect x="34" y="64" width="28" height="28" fill="#0E2A47"/>
+
+</g></svg>

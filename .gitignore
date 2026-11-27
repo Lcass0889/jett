@@ -1,0 +1,25 @@
+node_modules/
+.next/
+out/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+next-env.d.ts
+.env
+.env.local
+prisma/*.db
+prisma/*.db-journal
+prisma/*.db-wal
+prisma/*.db-shm
+.DS_Store
+prisma/stress.db*
+.next-preview/
+.next-build/
+.next-final
+.env.supabase
+.env.*.local
+
+# gerados localmente
+demo/dist/
+.claude/settings.local.json

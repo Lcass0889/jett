@@ -1,0 +1,653 @@
+@import "tailwindcss";
+@import "@fontsource-variable/manrope";
+
+/* Nova interface (v2) — vale só dentro de [data-ui="v2"]. Hoje: mockup/demonstração. */
+@custom-variant v2 (&:where([data-ui="v2"], [data-ui="v2"] *));
+/* Acabamento da skill unslop — vale só dentro de [data-skin="unslop"] (rota /mockup-unslop). */
+@custom-variant un (&:where([data-skin="unslop"], [data-skin="unslop"] *));
+/* Identidade Jett (marinho, azul e branco) — vale só dentro de [data-skin="jett"] (rota /mockup-jett). */
+@custom-variant jt (&:where([data-skin="jett"], [data-skin="jett"] *));
+
+/*
+ * Xiters — sistema visual
+ * Ideia: um balcão de loja bem organizado. Superfícies limpas, tipografia humana (Manrope),
+ * roxo da marca usado com parcimônia para ação e foco; cor de estado sempre acompanhada de texto/ícone.
+ */
+@theme {
+  --color-sidebar: #17142a;
+  --color-sidebar-2: #221e38;
+  --color-sidebar-text: #b4b0cb;
+  --color-brand: #6b46e5;
+  --color-brand-600: #5a37d1;
+  --color-brand-700: #4a2bb3;
+  --color-brand-50: #f3f0fe;
+  --color-brand-100: #e6dffd;
+  --color-canvas: #f6f6f9;
+  --color-surface: #ffffff;
+  --color-ink: #1e1b2e;
+  --color-ink-2: #4b4760;
+  --color-ink-3: #6e6a82;
+  --color-line: #e5e3ec;
+  --color-line-2: #f0eff4;
+  --color-ok: #1f7a4d;
+  --color-ok-50: #eef8f2;
+  --color-warn: #a15c07;
+  --color-warn-50: #fdf6e9;
+  --color-bad: #b42318;
+  --color-bad-50: #fdf0ee;
+  --color-info: #2453b8;
+  --color-info-50: #eef3fd;
+  --font-sans: "Manrope Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-figures: "Manrope Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --shadow-card: none;
+  --shadow-pop: 0 12px 32px -8px rgba(30, 27, 46, 0.18), 0 2px 6px rgba(30, 27, 46, 0.06);
+}
+
+/*
+ * Movimento do site inteiro (sistema real e demonstração). Antes valia só dentro de [data-ui="v2"] (demonstração).
+ * Personalidade: curto, desacelera no fim, sem quique. Entradas 180–300 ms; saídas mais rápidas (120–200 ms),
+ * pelo mesmo caminho da entrada. Só transform e opacity.
+ */
+:root {
+  --ease-out: cubic-bezier(0.2, 0, 0, 1); /* curva-assinatura: decidida, sem quique */
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1); /* gavetas e folhas (estilo iOS) */
+  /* algo que já está na tela e muda de forma (ex.: lista que fecha): "easeInOutSine" (easings.net), suave e sem
+     arrancada no meio — listas altas (Configurações) não "pulam" ao fechar */
+  --ease-move: cubic-bezier(0.37, 0, 0.63, 1);
+}
+
+/* Menus suspensos (busca, notificações, perfil): saem do botão que os abriu (origin-* no elemento). */
+@keyframes v2-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+}
+.v2-pop {
+  animation: v2-pop 180ms var(--ease-out);
+}
+/* Gaveta do menu no celular (demonstração antiga) e fundos escurecidos. */
+@keyframes v2-drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes v2-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes v2-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+.v2-drawer-in {
+  animation: v2-drawer-in 250ms var(--ease-drawer);
+}
+.v2-fade-in {
+  animation: v2-fade-in 200ms var(--ease-out);
+}
+.v2-fade-out {
+  animation: v2-fade-out 150ms var(--ease-out) forwards;
+}
+/* Janela (modal): sobe um pouco e assenta; sai descendo pelo mesmo caminho. No celular é uma folha que sobe do rodapé. */
+@keyframes v2-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+@keyframes v2-dialog-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+@keyframes v2-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes v2-sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+.v2-dialog-in {
+  animation: v2-sheet-in 300ms var(--ease-drawer);
+}
+.v2-dialog-out {
+  animation: v2-sheet-out 200ms var(--ease-drawer) forwards;
+}
+@media (min-width: 640px) {
+  .v2-dialog-in {
+    animation: v2-dialog-in 250ms var(--ease-out);
+  }
+  .v2-dialog-out {
+    animation: v2-dialog-out 150ms var(--ease-out) forwards;
+  }
+}
+/* Aviso rápido (toast): sobe do canto onde aparece e sai pelo mesmo caminho. */
+@keyframes v2-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+@keyframes v2-toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+.v2-toast-in {
+  animation: v2-toast-in 250ms var(--ease-out);
+}
+.v2-toast-out {
+  animation: v2-toast-out 160ms var(--ease-out) forwards;
+}
+/* Mensagem nova no chat: sobe 6px e aparece. Só as que chegam depois de abrir a conversa. */
+@keyframes v2-msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.v2-msg-in {
+  animation: v2-msg-in 250ms var(--ease-out) both;
+}
+/* Abas: a linha da aba ativa se desenha do centro em vez de trocar de repente (troca frequente: 200 ms). */
+.v2-tab {
+  border-bottom-color: transparent;
+}
+.v2-tab::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0.5rem;
+  bottom: -2px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--color-brand);
+  transform: scaleX(0);
+  transition: transform 200ms var(--ease-out);
+}
+.v2-tab[aria-selected="true"]::after {
+  transform: scaleX(1);
+}
+
+/* Reduzir movimento: some o deslocamento, fica só o esmaecer (ajuda a perceber a mudança). */
+@media (prefers-reduced-motion: reduce) {
+  .v2-tab::after {
+    transition: none;
+  }
+  .v2-pop,
+  .v2-drawer-in,
+  .v2-dialog-in,
+  .v2-toast-in,
+  .v2-msg-in,
+  .v2-fade-in {
+    animation-name: v2-fade-in !important;
+    animation-duration: 150ms !important;
+  }
+  .v2-dialog-out,
+  .v2-toast-out,
+  .v2-fade-out {
+    animation-name: v2-fade-out !important;
+    animation-duration: 120ms !important;
+  }
+}
+
+
+/*
+ * Acabamento unslop (skill unslop, por Damir Sokolovsky — @heydamir, CC BY 4.0), só em /mockup-unslop.
+ * Direção: prático, exato, um pouco caloroso; o balcão da loja. Cinzas neutros (grafite) em vez de lilás,
+ * roxo da marca só na ação principal, na seleção e no gráfico; pesos 400–600; números tabulares.
+ */
+[data-skin="unslop"] {
+  --color-sidebar: #141415;
+  --color-sidebar-2: #232325;
+  --color-sidebar-text: #a1a1a6;
+  --color-canvas: #fafafa;
+  --color-surface: #ffffff;
+  --color-ink: #171717;
+  --color-ink-2: #525252;
+  --color-ink-3: #6b6b6b;
+  --color-line: #e8e8e8;
+  --color-line-2: #f4f4f5;
+  --color-brand-50: #f4f4f5;
+  --color-brand-100: #ececee;
+  --font-weight-bold: 600;
+  --font-weight-semibold: 500;
+  --shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.05);
+  --chart-brand: var(--color-brand);
+  --chart-muted: #a3a3a3;
+  --chart-grid: #f0f0f0;
+  --chart-axis: #737373;
+  --chart-tooltip-border: #e8e8e8;
+  --chart-rest: #d9d9dc;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* Ícone de brilho para IA: sai. Onde ele era o único conteúdo de um selo, o selo sai junto. */
+[data-skin="unslop"] .lucide-sparkles {
+  display: none;
+}
+[data-skin="unslop"] :is(span, div):has(> .lucide-sparkles:only-child) {
+  display: none;
+}
+/* Um só traço de ícone (1,5) em toda a interface. */
+[data-skin="unslop"] svg.lucide {
+  stroke-width: 1.5;
+}
+/* Rótulos em maiúsculas espaçadas viram frase normal. */
+[data-skin="unslop"] .uppercase {
+  text-transform: none;
+  letter-spacing: 0;
+}
+/* Mesma largura útil nas telas de lista e painel (antes 1280 a 1500). */
+[data-skin="unslop"] :is(.max-w-\[1280px\], .max-w-\[1300px\], .max-w-\[1400px\], .max-w-\[1500px\]) {
+  max-width: 1440px;
+}
+/*
+ * Acabamento impeccable (impeccable.style, modo polish) + Emil Kowalski (emilkowalski/skills, emil-design-eng
+ * e mobile-native), só em /mockup-impeccable. Mantém a identidade (roxo, menu escuro, Manrope) e cuida do que
+ * quase ninguém nota: curvas de movimento, profundidade sem "borda + sombra", superfícies do navegador e toque.
+ */
+[data-skin="impeccable"] {
+  /* curvas mais decididas (Emil): saída forte para UI, gaveta estilo iOS */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  /* profundidade: um anel translúcido + sombra curta, no lugar da borda sólida */
+  --im-ring: 0 0 0 1px rgba(30, 27, 46, 0.07);
+  --shadow-raised: var(--im-ring), 0 1px 2px rgba(30, 27, 46, 0.05);
+  --shadow-pop: 0 0 0 1px rgba(30, 27, 46, 0.06), 0 12px 32px -10px rgba(30, 27, 46, 0.22), 0 2px 6px rgba(30, 27, 46, 0.06);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Cartões: elevação declarada uma vez (anel + sombra), sem a borda sólida por baixo. */
+[data-skin="impeccable"] .ui-card {
+  border-color: transparent;
+  box-shadow: var(--shadow-raised);
+}
+/* Menus e janelas que abrem: sem borda dupla; a sombra já separa do fundo. */
+[data-skin="impeccable"] .v2-pop {
+  border-color: transparent;
+  box-shadow: var(--shadow-pop);
+}
+@keyframes im-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+[data-skin="impeccable"] .v2-pop {
+  animation: im-pop 160ms var(--ease-out);
+}
+
+/* Item ativo do menu: fundo e ícone marcam; sem a barrinha lateral. */
+[data-skin="impeccable"] nav[aria-label="Módulos"] a[aria-current="page"]::before {
+  display: none;
+}
+
+/* Toque de pressão em tudo que é clicável, não só nos botões (Emil: 0,97, 160 ms). */
+@media (prefers-reduced-motion: no-preference) {
+  [data-skin="impeccable"] :is(nav[aria-label="Módulos"] a, [role="tab"], [aria-expanded]):active {
+    transform: scale(0.98);
+  }
+  [data-skin="impeccable"] :is(nav[aria-label="Módulos"] a, [role="tab"], [aria-expanded]) {
+    transition-property: color, background-color, border-color, box-shadow, transform;
+    transition-duration: 160ms;
+    transition-timing-function: var(--ease-out);
+  }
+}
+
+/* Campos: realce suave ao focar, cursor na cor da marca. */
+[data-skin="impeccable"] :is(input, textarea, select) {
+  caret-color: var(--color-brand);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+[data-skin="impeccable"] {
+  accent-color: var(--color-brand);
+}
+
+/* Superfícies do navegador no tom da marca: seleção, rolagem, links e foco. */
+[data-skin="impeccable"] ::selection {
+  background: var(--color-brand-100);
+  color: var(--color-ink);
+}
+[data-skin="impeccable"] * {
+  scrollbar-color: #d6d2e2 transparent;
+  scrollbar-width: thin;
+}
+[data-skin="impeccable"] a {
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+[data-skin="impeccable"] *:focus-visible {
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+
+/* Tipografia: títulos um pouco mais fechados; números de tabela alinhados. */
+[data-skin="impeccable"] :is(h1, h2) {
+  letter-spacing: -0.02em;
+}
+[data-skin="impeccable"] :is(td, th, .tabular) {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Celular (mobile-native): campo com 16 px não dá zoom no iPhone; segurar um botão não seleciona o texto. */
+@media (pointer: coarse) {
+  [data-skin="impeccable"] :is(input, textarea, select) {
+    font-size: 16px;
+  }
+}
+[data-skin="impeccable"] :is(button, [role="tab"], nav a) {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/*
+ * Identidade Jett (brand/jett/GUIA.md), polida com a skill impeccable, só em /mockup-jett.
+ * Mesma estrutura do sistema (menu escuro, faixa de boas-vindas, Manrope); o roxo vira azul.
+ * Azul da marca #2E9CDE (escolhido pela usuária em 26/11): fundo de botões, aba ativa, gráficos e logo,
+ * sempre com texto marinho (4,8:1); com branco daria 3:1, abaixo do mínimo. Textos e links em azul
+ * usam o tom escuro da mesma cor (#18699A, 6:1 no branco).
+ */
+[data-skin="jett"] {
+  --color-brand: #2e9cde;
+  --color-brand-600: #4aaae4;
+  --color-brand-700: #18699a;
+  --color-brand-50: #e9f5fc;
+  --color-brand-100: #d3eaf8;
+  --color-sidebar: #0e2a47;
+  --color-sidebar-2: #173a5e;
+  --color-sidebar-text: #b3c5d8;
+  --color-canvas: #f5f8fb;
+  --color-surface: #ffffff;
+  --color-ink: #10243a;
+  --color-ink-2: #3e5369;
+  --color-ink-3: #5e7085;
+  --color-line: #dde5ee;
+  --color-line-2: #edf2f7;
+  --color-info: #18699a;
+  --color-info-50: #e9f5fc;
+  --jett-sky: #2e9cde;
+  --jett-sky-soft: #74c0ec;
+  /* gráficos: barras no azul da marca (3:1 no branco); a linha de atendimentos em marinho */
+  --chart-brand: #2e9cde;
+  --chart-second: #0e2a47;
+  --chart-muted: #0e2a47;
+  --chart-grid: #edf2f7;
+  --chart-axis: #5e7085;
+  --chart-tooltip-border: #dde5ee;
+  --shadow-pop: 0 12px 32px -8px rgba(14, 42, 71, 0.18), 0 2px 6px rgba(14, 42, 71, 0.06);
+  -webkit-tap-highlight-color: rgba(46, 156, 222, 0.14);
+  accent-color: var(--color-brand);
+}
+/* Fundo azul da marca leva texto e ícone marinho (4,8:1); ao pressionar, um tom acima, nunca mais escuro. */
+[data-skin="jett"] .bg-brand {
+  color: var(--color-sidebar);
+}
+[data-skin="jett"] .bg-brand:active {
+  background-color: #2591d2;
+}
+/* Contadores do menu recolhido (selo azul): número em marinho também. */
+@media (min-width: 1024px) {
+  [data-skin="jett"] .lg\:bg-brand {
+    color: var(--color-sidebar);
+  }
+}
+/* Texto na cor da marca usa o tom escuro (6:1 no branco). */
+[data-skin="jett"] .text-brand {
+  color: var(--color-brand-700);
+}
+/* Quadrado do logo no azul da marca (ícone do app: J branco no azul). */
+[data-skin="jett"] .logo-tile {
+  fill: var(--jett-sky);
+}
+/* Item ativo do menu: fundo e ícone marcam; sem barrinha lateral. */
+[data-skin="jett"] nav[aria-label="Módulos"] a[aria-current="page"]::before {
+  display: none;
+}
+/* Foco visível também sobre o marinho (menu e faixa de boas-vindas): anel azul-claro. */
+[data-skin="jett"] .bg-sidebar *:focus-visible {
+  outline-color: var(--jett-sky-soft);
+}
+/* Superfícies do navegador no tom da marca: seleção, cursor, rolagem e links. */
+[data-skin="jett"] ::selection {
+  background: var(--color-brand-100);
+  color: var(--color-ink);
+}
+[data-skin="jett"] :is(input, textarea) {
+  caret-color: var(--color-brand);
+}
+[data-skin="jett"] * {
+  scrollbar-color: #c9d6e3 transparent;
+}
+[data-skin="jett"] .scroll-thin::-webkit-scrollbar-thumb {
+  background: #c9d6e3;
+}
+[data-skin="jett"] a {
+  text-underline-offset: 3px;
+}
+/* Legenda dos gráficos: a bolinha leva a cor da série; o texto fica legível (4,5:1). */
+[data-skin="jett"] .recharts-legend-item-text {
+  color: var(--color-ink-2) !important;
+}
+[data-skin="jett"] :is(td, th) {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Assinatura: centavos menores e elevados, como na etiqueta de preço. */
+.price-cents {
+  font-size: 0.55em;
+  vertical-align: 0.62em;
+  margin-left: 0.06em;
+  letter-spacing: 0;
+}
+
+html {
+  color-scheme: light;
+  -webkit-tap-highlight-color: rgba(107, 70, 229, 0.12);
+}
+
+html,
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+@media (pointer: fine) {
+  html {
+    overscroll-behavior: none;
+  }
+}
+
+button,
+a,
+input,
+select,
+textarea,
+label {
+  touch-action: manipulation;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+  letter-spacing: -0.01em;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+[id] {
+  scroll-margin-top: 88px;
+}
+
+select {
+  background-color: var(--color-surface);
+  color: var(--color-ink);
+}
+
+*:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.scroll-thin::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.scroll-thin::-webkit-scrollbar-thumb {
+  background: #d9d6e3;
+  border-radius: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/*
+ * Logo do menu escuro ao recolher/abrir (computador). O J é o mesmo desenho nos dois estados: em vez de trocar de
+ * imagem, ele desliza e encolhe até o centro da faixa de 72 px, junto com a borda do menu (200 ms, mesma curva do
+ * menu em AppShell: SLIDE_MS / SLIDE_EASE). O "ett" some rápido ao recolher e reaparece logo depois ao abrir.
+ * Medidas: logotipo de 56 px de altura (127,9 px de largura) começando em 64 px, centralizado nos 256 px do menu;
+ * recolhido, J com 44 px de altura (escala 0,7857) centralizado em 72 px → deslocamento de −49,48 px.
+ * Só transform e opacity; transições (não keyframes) para continuar de onde estiver se o mouse entrar e sair rápido.
+ */
+@media (min-width: 64rem) {
+  .rail-logo {
+    position: absolute;
+    left: 64px;
+    top: 50%;
+    transform: translateY(-50%);
+    transform-origin: 0 50%;
+    transition: transform 200ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .rail-logo[data-rail="true"] {
+    transform: translate(-49.48px, -50%) scale(0.7857);
+  }
+  .rail-logo .rail-logo-ett {
+    transition: opacity 140ms cubic-bezier(0.23, 1, 0.32, 1) 60ms;
+  }
+  .rail-logo[data-rail="true"] .rail-logo-ett {
+    opacity: 0;
+    transition-duration: 100ms;
+    transition-delay: 0ms;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* sem deslizar: o logo muda de estado na hora */
+  .rail-logo,
+  .rail-logo .rail-logo-ett {
+    transition: none;
+  }
+}
+
+/*
+ * Menu lateral (todas as telas, sistema real e demonstração).
+ * Celular: entra e sai pelo mesmo caminho (da esquerda), na curva de gaveta; o fundo escurece/clareia junto.
+ * Sair é um pouco mais rápido que entrar. Movimento reduzido: só esmaece.
+ */
+@keyframes menu-drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes menu-drawer-out {
+  to {
+    transform: translateX(-100%);
+  }
+}
+@keyframes menu-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes menu-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+.menu-drawer-in {
+  animation: menu-drawer-in 260ms var(--ease-drawer);
+}
+.menu-drawer-out {
+  animation: menu-drawer-out 200ms var(--ease-drawer) forwards;
+}
+.menu-scrim-in {
+  animation: menu-fade-in 260ms var(--ease-out);
+}
+.menu-scrim-out {
+  animation: menu-fade-out 200ms var(--ease-out) forwards;
+}
+/* número no canto do ícone (menu recolhido): aparece com um leve crescimento, sem surgir do nada */
+@keyframes menu-badge-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+@media (min-width: 64rem) {
+  .menu-badge-rail {
+    animation: menu-badge-in 160ms var(--ease-out);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-drawer-in {
+    animation: menu-fade-in 150ms var(--ease-out);
+  }
+  .menu-drawer-out {
+    animation: menu-fade-out 150ms var(--ease-out) forwards;
+  }
+  .menu-badge-rail {
+    animation: none;
+  }
+}
+
+/*
+ * Itens das listas do menu (ex.: Configurações → Empresa, Regras da IA…). Ao abrir, cada item esmaece e desce 6 px,
+ * 22 ms depois do anterior, enquanto a lista cresce (assim até o último só começa a aparecer depois de ficar à vista). Ao fechar, os itens ficam visíveis e a lista inteira esmaece junto
+ * com a altura (240 ms); só depois disso eles voltam ao estado escondido, prontos para a próxima entrada.
+ * Transições (não keyframes): abrir e fechar no meio continua de onde está.
+ */
+.subnav-item {
+  transition:
+    opacity 200ms var(--ease-out) calc(40ms + var(--i, 0) * 22ms),
+    translate 200ms var(--ease-out) calc(40ms + var(--i, 0) * 22ms);
+}
+[data-open="false"] .subnav-item {
+  opacity: 0;
+  translate: 0 -6px;
+  transition:
+    opacity 0s linear 240ms,
+    translate 0s linear 240ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .subnav-item,
+  [data-open="false"] .subnav-item {
+    translate: none;
+  }
+}

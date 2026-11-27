@@ -1,0 +1,14 @@
+node_modules
+.next
+.next-*
+prisma/*.db
+prisma/*.db-*
+.env
+.env.*
+!.env.example
+test-results
+playwright-report
+coverage
+*.tsbuildinfo
+.claude
+XITERS_MVP_CLAUDE_CODE_V3.md
