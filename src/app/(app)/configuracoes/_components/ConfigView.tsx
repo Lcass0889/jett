@@ -3,7 +3,8 @@
 import { describeAction, describeEntity, describeMetadata } from "@/lib/audit-labels";
 import Link from "next/link";
 import { useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { useNavRouter } from "@/components/shell/nav-progress";
 import { BookOpen, Building2, Check, Lock, MessageCircleQuestion, Pencil, Plus, Save, ShieldCheck, SlidersHorizontal, Users, X } from "lucide-react";
 import { Badge, Button, ButtonLink, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Input, Modal, Notice, PageHeader, Pagination, Select, Table, Tabs, Td, Textarea, Th, Tr, useToast, type Tone } from "@/components/ui";
 import { BillingTab } from "./BillingTab";
@@ -17,7 +18,7 @@ type Any = any; // dados serializados do servidor
 type Perms = { settings: boolean; rules: boolean; knowledge: boolean; approvals: boolean; users: boolean; audit: boolean; privacy: boolean };
 
 function useNav() {
-  const router = useRouter();
+  const router = useNavRouter();
   const pathname = usePathname();
   return (patch: Record<string, string | null>, reset = false) => {
     const next = reset ? new URLSearchParams() : new URLSearchParams(window.location.search);

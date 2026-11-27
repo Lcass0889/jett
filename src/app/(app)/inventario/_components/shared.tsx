@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useNavRouter } from "@/components/shell/nav-progress";
 import { Lock, Sparkles } from "lucide-react";
 import { Badge, Button, Field, Input, Modal, Notice, Select, type Tone } from "@/components/ui";
 import { CASH_RISK_LABEL, DUE_RISK_LABEL, FINANCIAL_STATUS_LABEL, FLAG_LABEL, SUPPLIER_STATUS_LABEL } from "@/lib/constants";
@@ -14,7 +15,7 @@ export type Any = any;
 
 /** Parâmetros de URL: filtros, ordenação e paginação são aplicados no servidor (banco). */
 export function useUrl() {
-  const router = useRouter();
+  const router = useNavRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
   const get = useCallback((k: string, d = "") => sp.get(k) ?? d, [sp]);

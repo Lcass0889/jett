@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { describeAction, describeEntity } from "@/lib/audit-labels";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useNavRouter } from "@/components/shell/nav-progress";
 import { ChevronRight, Clock3, FlaskConical, HeartHandshake, Mail, MessagesSquare, Plus, ShoppingCart } from "lucide-react";
 import { Badge, Button, ButtonLink, Card, CardBody, CardHeader, EmptyState, Field, Input, Notice, Select, Stat, Table, Tabs, Td, Th, Tr, cx } from "@/components/ui";
 import { AgingBars, SalesAndSupportChart, SimpleBars } from "@/components/charts";
@@ -47,7 +48,7 @@ export function DashboardView(p: {
   /** respostas da IA avaliadas pela equipe no período */
   aiReviews: { reviewed: number; ok: number };
 }) {
-  const router = useRouter();
+  const router = useNavRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
   const setParam = (k: string, v: string) => {

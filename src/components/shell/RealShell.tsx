@@ -13,6 +13,7 @@ import { api } from "@/lib/api";
 import type { Role } from "@/lib/constants";
 import { can } from "@/server/auth/permissions";
 import type { NavEntry, NavSubitem } from "./AppShell";
+import { NavPendingArea, NavProgressProvider } from "./nav-progress";
 
 /** Agentes da loja: aparece logo depois do Atendimento. */
 const EXTRA_NAV: NavEntry[] = [{ href: "/agentes", label: "Agentes", icon: Workflow, after: "/atendimento" }];
@@ -154,6 +155,7 @@ function Inner({ user, orgName, dataMode, aiMode, billing, children }: { user: U
 
   return (
     <UCtx.Provider value={user}>
+      <NavProgressProvider>
       <ACtx.Provider value={{ messages, send, loading, modeLabel: aiMode }}>
         <AppShell
           basePath=""
@@ -199,9 +201,10 @@ function Inner({ user, orgName, dataMode, aiMode, billing, children }: { user: U
             </AssistantDrawer>
           )}
         >
-          {children}
+          <NavPendingArea>{children}</NavPendingArea>
         </AppShell>
       </ACtx.Provider>
+      </NavProgressProvider>
     </UCtx.Provider>
   );
 }

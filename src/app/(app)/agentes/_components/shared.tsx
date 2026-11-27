@@ -1,6 +1,7 @@
 "use client";
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useNavRouter } from "@/components/shell/nav-progress";
 import { useCallback } from "react";
 import { MessagesSquare, PackageCheck, ShoppingCart, Truck, type LucideIcon } from "lucide-react";
 import { cx } from "@/components/ui";
@@ -25,7 +26,7 @@ export function useAgentCmd() {
 
 /** Altera vários parâmetros da URL numa única navegação. */
 export function useSetQuery() {
-  const router = useRouter();
+  const router = useNavRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
   return useCallback(

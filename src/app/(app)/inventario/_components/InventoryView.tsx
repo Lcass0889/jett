@@ -1,14 +1,15 @@
 "use client";
 
 import { Boxes } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useNavRouter } from "@/components/shell/nav-progress";
 import { PageHeader, Tabs } from "@/components/ui";
 
 const KEEP = ["deposito", "categoria", "fornecedor"];
 
 /** Cabeçalho e abas do módulo único Inventário inteligente (sem segundo item de menu). */
 export function InventoryHeader({ tab, counts, costs }: { tab: string; counts: { lowStock: number; queue: number; overdue: number }; costs: boolean }) {
-  const router = useRouter();
+  const router = useNavRouter();
   const sp = useSearchParams();
   const go = (k: string) => {
     const n = new URLSearchParams();

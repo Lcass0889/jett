@@ -3,7 +3,8 @@
 import { useMailSimulated } from "@/components/shell/RealShell";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useNavRouter } from "@/components/shell/nav-progress";
 import { Inbox, LayoutTemplate, Mail, Megaphone, Plus, RefreshCw, Sparkles } from "lucide-react";
 import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Field, Input, Modal, Notice, PageHeader, Pagination, Select, Table, Tabs, Td, Textarea, Th, Tr, StatStrip } from "@/components/ui";
 import { EMAIL_TYPE_LABEL, MARKETING_EMAIL_TYPES } from "@/lib/constants";
@@ -35,7 +36,7 @@ export function MailxView(p: {
   openNew: { kind: "email" | "campanha"; productId: string; customerId?: string; orderId?: string; type?: string } | null;
 }) {
   const sim = useMailSimulated();
-  const router = useRouter();
+  const router = useNavRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
   const { run, pending } = useAction();
@@ -234,7 +235,7 @@ export function MailxView(p: {
 }
 
 function CampaignList({ campaigns, products, onNew }: { campaigns: Any[]; products: ProductOpt[]; onNew: () => void }) {
-  const router = useRouter();
+  const router = useNavRouter();
   const sim = useMailSimulated();
   return (
     <Card>
@@ -339,7 +340,7 @@ function TemplatesTab({ onUse }: { onUse: (type: string) => void }) {
 }
 
 function NewCampaignModal({ productId, onClose, support }: { productId: string | null; onClose: () => void; support: Support }) {
-  const router = useRouter();
+  const router = useNavRouter();
   const { run, pending } = useAction();
   const open = productId !== null;
   const [form, setForm] = useState({ name: "", productId: "", subject: "", body: "", discountNote: "" });

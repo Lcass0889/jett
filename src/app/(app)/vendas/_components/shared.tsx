@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useNavRouter } from "@/components/shell/nav-progress";
 import { Badge } from "@/components/ui";
 import { FULFILLMENT_LABEL, ORDER_STATUS_LABEL } from "@/lib/constants";
 
@@ -34,7 +35,7 @@ export function TagBadges({ tags }: { tags: string[] }) {
 
 /** Atualiza parâmetros da URL (o servidor recarrega os dados filtrados). `null`/"" remove o parâmetro. */
 export function useUrlParams() {
-  const router = useRouter();
+  const router = useNavRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
   const set = useCallback(

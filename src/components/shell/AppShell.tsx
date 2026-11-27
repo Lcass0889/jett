@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useNavLinkClick } from "./nav-progress";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -79,6 +80,7 @@ function SubnavLinks({ items, href, onModule, v2 }: { items: NavSubitem[]; href:
 }
 
 function SubnavList({ items, href, active, v2 }: { items: NavSubitem[]; href: string; active: string | null; v2: boolean }) {
+  const navClick = useNavLinkClick();
   return (
     <ul className={cx("space-y-0.5 border-l py-1 pl-3", v2 ? "ml-[21px] border-line" : "ml-[24px] border-white/10")}>
       {items.map((it, i) => {
@@ -87,6 +89,7 @@ function SubnavList({ items, href, active, v2 }: { items: NavSubitem[]; href: st
           <li key={it.key} className="subnav-item" style={{ "--i": i } as React.CSSProperties}>
             <Link
               href={i === 0 ? href : `${href}?tab=${it.key}`}
+              onClick={navClick(i === 0 ? href : `${href}?tab=${it.key}`)}
               aria-current={on ? "page" : undefined}
               className={cx(
                 "flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] transition-colors duration-150",

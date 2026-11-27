@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { useNavRouter } from "@/components/shell/nav-progress";
 import { ArrowLeft, Bot, CheckCircle2, ChevronDown, Hand, Info, Lightbulb, MessageSquarePlus, Pencil, RotateCcw, Search, Send, ShieldAlert, ShieldCheck, ThumbsUp, User, UserCheck } from "lucide-react";
 import { Avatar, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal, Notice, PageHeader, Select, Tabs, Textarea, cx, type Tone } from "@/components/ui";
 import { CONVERSATION_CHANNELS, CONVERSATION_CHANNEL_LABEL, CONVERSATION_STATUS_LABEL, ORDER_STATUS_LABEL, TICKET_STATUS_LABEL, TICKET_TYPE_LABEL } from "@/lib/constants";
@@ -20,7 +21,7 @@ const STATUS_TONE: Record<string, Tone> = { AI: "purple", WAITING_HUMAN: "warnin
 
 /** Altera vários parâmetros da URL numa única navegação (evita duas navegações no mesmo ciclo). */
 function useSetQuery() {
-  const router = useRouter();
+  const router = useNavRouter();
   const pathname = usePathname();
   return (patch: Record<string, string | null>) => {
     const next = new URLSearchParams(window.location.search);
@@ -52,7 +53,7 @@ const nameOf = (c: Any) => c.customer?.name ?? (c.contactName ? `${c.contactName
 
 export function AtendimentoView({ tab, list, conv, customers, novaOpen }: { tab: string; list: Any; conv: Any | null; customers: { id: string; name: string }[]; novaOpen: boolean }) {
   const setQuery = useSetQuery();
-  const router = useRouter();
+  const router = useNavRouter();
   // novas mensagens do chat do site chegam sem recarregar a página
   useEffect(() => {
     const t = setInterval(() => {

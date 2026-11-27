@@ -651,3 +651,27 @@ select {
     translate: none;
   }
 }
+
+/* barra fina no topo enquanto uma aba ou filtro carrega (components/shell/nav-progress.tsx) */
+.nav-progress {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 100;
+  height: 2px;
+  pointer-events: none;
+  background: var(--color-brand);
+  transform: scaleX(0);
+  transform-origin: left;
+  opacity: 0;
+}
+.nav-progress.is-active {
+  opacity: 1;
+  animation: nav-progress 8s cubic-bezier(0.1, 0.7, 0.2, 1) forwards;
+}
+@keyframes nav-progress {
+  from { transform: scaleX(0.08); }
+  to { transform: scaleX(0.92); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-progress.is-active { animation: none; transform: scaleX(1); opacity: 0.7; }
+}

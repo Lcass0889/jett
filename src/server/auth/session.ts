@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { createHash, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
@@ -69,8 +70,13 @@ export type SessionInfo = Ctx & {
   sessionId: string;
 };
 
-/** Lê a sessão do cookie e valida no banco (função e organização vêm do servidor). */
-export async function getSession(): Promise<SessionInfo | null> {
+/**
+ * Lê a sessão do cookie e valida no banco (função e organização vêm do servidor).
+ * Com cache por requisição: layout e página compartilham a mesma consulta em vez de repeti-la.
+ */
+export const getSession = cache(loadSession);
+
+async function loadSession(): Promise<SessionInfo | null> {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;

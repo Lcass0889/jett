@@ -295,6 +295,9 @@ export function Checkbox({ label, checked, onChange, id, hint }: { label: ReactN
 // ---------------------------------------------------------------- Tabs
 export type TabItem = { key: string; label: ReactNode; count?: number; href?: string };
 export function Tabs({ items, active, onChange, className }: { items: TabItem[]; active: string; onChange?: (k: string) => void; className?: string }) {
+  // a aba clicada já aparece selecionada enquanto a página carrega; quando `active` muda, volta a valer o que veio do servidor
+  const [picked, setPicked] = useState<{ key: string; from: string } | null>(null);
+  const shown = picked && picked.from === active ? picked.key : active;
   return (
     <div className={cx("-mx-1 overflow-x-auto scroll-thin", className)}>
       <div
@@ -311,7 +314,7 @@ export function Tabs({ items, active, onChange, className }: { items: TabItem[];
         }}
       >
         {items.map((t) => {
-          const isActive = t.key === active;
+          const isActive = t.key === shown;
           const cls = cx(
             "relative -mb-px flex items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition-colors v2-tab",
             isActive ? "border-brand text-brand-700" : "border-transparent text-ink-3 hover:text-ink",
@@ -329,7 +332,10 @@ export function Tabs({ items, active, onChange, className }: { items: TabItem[];
               {content}
             </Link>
           ) : (
-            <button key={t.key} type="button" role="tab" aria-selected={isActive} className={cls} onClick={() => onChange?.(t.key)}>
+            <button key={t.key} type="button" role="tab" aria-selected={isActive} className={cls} onClick={() => {
+              if (t.key !== active) setPicked({ key: t.key, from: active });
+              onChange?.(t.key);
+            }}>
               {content}
             </button>
           );
