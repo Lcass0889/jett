@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { LogIn, ShieldCheck } from "lucide-react";
 import { Button, Field, Input, Notice } from "@/components/ui";
@@ -46,6 +47,9 @@ export function AdminLoginForm({ changed }: { changed: boolean }) {
           <Button type="submit" className="w-full" loading={loading} icon={<LogIn className="size-4" />}>
             Entrar
           </Button>
+          <Link href="/admin/esqueci-senha" className="block text-center text-sm font-medium text-brand-700 hover:underline">
+            Esqueci minha senha
+          </Link>
         </form>
       </div>
     </div>

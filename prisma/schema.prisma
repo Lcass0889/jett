@@ -986,6 +986,20 @@ model AdminUser {
   lastLoginAt        DateTime?
   createdAt          DateTime       @default(now())
   sessions           AdminSession[]
+  passwordResets     AdminPasswordReset[]
+}
+
+/// "Esqueci minha senha" do painel: link de uso único (só o hash do token é guardado).
+model AdminPasswordReset {
+  id        String    @id @default(cuid())
+  adminId   String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  admin     AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId, createdAt])
 }
 
 model AdminSession {

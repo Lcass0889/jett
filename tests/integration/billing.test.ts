@@ -19,6 +19,7 @@ import {
 import { runPlatformCommand } from "@/server/billing/platform";
 import { adminCreateStore, adminOverview, adminStoreDetail, adminStores, changeAdminPassword, createAdminUser, setAdminActive } from "@/server/admin/service";
 import { billingPix, savePlatformSettings } from "@/server/admin/settings";
+import { adminTemporaryPassword, requestAdminPasswordReset, resetAdminPassword } from "@/server/admin/password-reset";
 import { startSignup, verifySignup } from "@/server/services/signup";
 import { requestPasswordReset, resetPassword } from "@/server/services/password-reset";
 import { runAgentCommand } from "@/server/agents/config";
@@ -271,5 +272,31 @@ describe("Painel de administração (/admin)", () => {
     expect(await verifyPassword("novaSenhaAdm2026", after.passwordHash)).toBe(true);
     expect(after.mustChangePassword).toBe(false);
     await expect(setAdminActive(me, row.id, false)).rejects.toThrow(/próprio acesso/);
+  });
+
+  it("esqueci minha senha do painel: link de uso único, encerra sessões; e-mail desconhecido não revela nada; reserva por senha temporária", async () => {
+    const stamp = Date.now();
+    const created = await createAdminUser({ name: "Esquecida", email: `esq-${stamp}@jett.test` });
+    const row = await prisma.adminUser.findUniqueOrThrow({ where: { email: created.email } });
+    await prisma.adminSession.create({ data: { tokenHash: `s-${stamp}`, adminId: row.id, expiresAt: ahead(1) } });
+    const mail = new Capture();
+    setMailAdapterForTests(mail);
+    await expect(requestAdminPasswordReset("ninguem@jett.test", "3.3.3.3")).resolves.toEqual({ ok: true });
+    expect(mail.sent).toHaveLength(0);
+    await requestAdminPasswordReset(created.email, "3.3.3.3");
+    expect(mail.sent[0].to).toBe(created.email);
+    const token = mail.sent[0].body.match(/token=([\w-]+)/)![1];
+    await expect(resetAdminPassword(token, "curta", "3.3.3.3")).rejects.toThrow(/10 caracteres/);
+    await resetAdminPassword(token, "senhaPainelNova2026", "3.3.3.3");
+    const after = await prisma.adminUser.findUniqueOrThrow({ where: { id: row.id } });
+    expect(await verifyPassword("senhaPainelNova2026", after.passwordHash)).toBe(true);
+    expect(after.mustChangePassword).toBe(false);
+    expect(await prisma.adminSession.count({ where: { adminId: row.id } })).toBe(0);
+    await expect(resetAdminPassword(token, "outraSenhaPainel2026", "3.3.3.3")).rejects.toThrow(/já foi usado/);
+
+    const r = await adminTemporaryPassword(created.email.toUpperCase());
+    const again = await prisma.adminUser.findUniqueOrThrow({ where: { id: row.id } });
+    expect(await verifyPassword(r.tempPassword, again.passwordHash)).toBe(true);
+    expect(again.mustChangePassword).toBe(true);
   });
 });

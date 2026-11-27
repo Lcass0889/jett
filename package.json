@@ -21,6 +21,7 @@
     "test:e2e": "playwright test",
     "org:create": "tsx scripts/create-org.ts",
     "admin:create": "tsx scripts/create-admin.ts",
+    "admin:reset": "tsx scripts/reset-admin-password.ts",
     "demo:build": "node scripts/build-demo.mjs"
   },
   "dependencies": {

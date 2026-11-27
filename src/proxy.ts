@@ -29,7 +29,7 @@ export function proxy(req: NextRequest) {
 
   // painel de administração do Jett: login e cookie próprios (a validação real ocorre no servidor)
   if (pathname === "/admin" || pathname.startsWith("/admin/")) {
-    if (pathname === "/admin/entrar" || req.cookies.get("jett_admin")) return NextResponse.next();
+    if (["/admin/entrar", "/admin/esqueci-senha", "/admin/redefinir-senha"].includes(pathname) || req.cookies.get("jett_admin")) return NextResponse.next();
     const url = req.nextUrl.clone();
     url.pathname = "/admin/entrar";
     url.search = "";
