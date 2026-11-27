@@ -134,7 +134,7 @@ describe("Chat público do site", () => {
     const conv = await prisma.conversation.findFirstOrThrow({ where: { organizationId: fx.org.id, contactName: "Visitante" }, orderBy: { createdAt: "desc" } });
     expect(conv.customerId).toBeNull();
     expect(conv.verifiedCustomer).toBe(false);
-    expect(conv.consentVersion).toBe("privacidade-v1");
+    expect(conv.consentVersion).toBe("privacidade-v2");
     expect(conv.publicTokenHash).not.toBe(r.token);
     // a equipe vê o contato, o aviso de cliente com mesmo e-mail, e não vê o hash do token
     const staff = await getConversation(fx.oper, conv.id);
@@ -160,6 +160,45 @@ describe("Chat público do site", () => {
     const linked = await prisma.conversation.findUniqueOrThrow({ where: { id: conv.id }, include: { customer: true } });
     expect(linked.customer?.name).toBe("Ana Visitante");
     expect(linked.customer?.marketingAllowed).toBe(false);
+  });
+
+  it("cadastro automático: visitante novo com e-mail vira cliente vinculado, sem liberar pedidos", async () => {
+    const r = await start({ name: "Bruno Novo", email: "bruno.novo@example.com" }, "2.2.2.1");
+    const conv = await prisma.conversation.findFirstOrThrow({ where: { organizationId: fx.org.id, contactName: "Bruno Novo" }, include: { customer: true, messages: true } });
+    expect(conv.customer?.name).toBe("Bruno Novo");
+    expect(conv.customer?.email).toBe("bruno.novo@example.com");
+    expect(conv.customer?.marketingAllowed).toBe(false);
+    expect(conv.verifiedCustomer).toBe(false); // contato digitado pelo visitante: continua sem verificação
+    expect(conv.messages.some((m) => m.authorType === "SYSTEM" && m.content.startsWith("Contato cadastrado automaticamente"))).toBe(true);
+    // nada a confirmar nesta conversa: o visitante não recebe botão nem código por e-mail
+    expect(r.conversation.canVerify).toBe(false);
+    // a mesma pessoa voltando com o mesmo e-mail não duplica o cadastro nem é vinculada sem verificação
+    await start({ name: "Bruno de Novo", email: "Bruno.Novo@example.com" }, "2.2.2.2");
+    expect(await prisma.customer.count({ where: { organizationId: fx.org.id, email: "bruno.novo@example.com" } })).toBe(1);
+    const again = await prisma.conversation.findFirstOrThrow({ where: { organizationId: fx.org.id, contactName: "Bruno de Novo" } });
+    expect(again.customerId).toBeNull();
+    // e-mail de cliente existente: não cria nem vincula
+    expect(await prisma.customer.count({ where: { organizationId: fx.org.id, email: "cliente.real@example.com" } })).toBe(1);
+  });
+
+  it("cadastro automático por telefone compara só os dígitos; sem e-mail nem telefone não cadastra", async () => {
+    await start({ name: "Carla Fone", email: "", phone: "(11) 98888-7777" }, "2.2.3.1");
+    const carla = await prisma.conversation.findFirstOrThrow({ where: { organizationId: fx.org.id, contactName: "Carla Fone" }, include: { customer: true } });
+    expect(carla.customer?.phone).toBe("(11) 98888-7777");
+    expect(carla.customer?.preferredChannel).toBe("WHATSAPP");
+    await start({ name: "Carla Outra Vez", email: "", phone: "+55 11 988887777" }, "2.2.3.2");
+    expect((await prisma.conversation.findFirstOrThrow({ where: { organizationId: fx.org.id, contactName: "Carla Outra Vez" } })).customerId).toBeNull();
+    await start({ name: "Sem Contato", email: "" }, "2.2.3.3");
+    expect((await prisma.conversation.findFirstOrThrow({ where: { organizationId: fx.org.id, contactName: "Sem Contato" } })).customerId).toBeNull();
+    expect(await prisma.customer.count({ where: { organizationId: fx.org.id, name: { in: ["Carla Outra Vez", "Sem Contato"] } } })).toBe(0);
+  });
+
+  it("cadastro automático desligado nas configurações: ninguém é cadastrado sozinho", async () => {
+    await updateSettings(fx.admin, { publicChat: { autoRegister: false } });
+    await start({ name: "Davi Desligado", email: "davi@example.com" }, "2.2.4.1");
+    expect((await prisma.conversation.findFirstOrThrow({ where: { organizationId: fx.org.id, contactName: "Davi Desligado" } })).customerId).toBeNull();
+    expect(await prisma.customer.count({ where: { organizationId: fx.org.id, email: "davi@example.com" } })).toBe(0);
+    await updateSettings(fx.admin, { publicChat: { autoRegister: true } });
   });
 
   it("limite de conversas por rede", async () => {

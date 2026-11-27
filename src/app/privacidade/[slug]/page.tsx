@@ -39,7 +39,7 @@ export default async function PrivacyPage({ params }: { params: Promise<{ slug: 
         </section>
         <section>
           <h2 className="mb-1 font-semibold text-ink">Para que usamos</h2>
-          <p>Para responder às suas perguntas, acompanhar pedidos, trocas e solicitações, e melhorar o atendimento. Comunicações de marketing só são enviadas com a sua autorização, e você pode cancelá-las a qualquer momento pelo link presente em cada e-mail.</p>
+          <p>Para responder às suas perguntas, acompanhar pedidos, trocas e solicitações, e melhorar o atendimento. Se você informar e-mail ou telefone, a loja guarda esses dados no cadastro de clientes para continuar o atendimento depois. Comunicações de marketing só são enviadas com a sua autorização, e você pode cancelá-las a qualquer momento pelo link presente em cada e-mail.</p>
         </section>
         <section>
           <h2 className="mb-1 font-semibold text-ink">Assistente virtual</h2>
@@ -65,7 +65,7 @@ export default async function PrivacyPage({ params }: { params: Promise<{ slug: 
           <p className="mb-3 text-sm">A loja confirma a sua identidade antes de entregar ou apagar dados, e responde em até 15 dias. Pedidos e valores de compras podem ser guardados pelo prazo exigido em lei, sem uso para outras finalidades.</p>
           <PrivacyRequestForm slug={slug} />
         </section>
-        <p className="border-t border-line-2 pt-4 text-xs text-ink-3">Versão: privacidade-v1.</p>
+        <p className="border-t border-line-2 pt-4 text-xs text-ink-3">Versão: privacidade-v2.</p>
       </article>
     </main>
   );

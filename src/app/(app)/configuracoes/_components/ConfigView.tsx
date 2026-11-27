@@ -86,9 +86,13 @@ function CompanyTab({ org, editable }: { org: Any; editable: boolean }) {
   );
 }
 
+const AUTO_REGISTER_HINT =
+  "Quem iniciar uma conversa informando e-mail ou telefone entra em Clientes sozinho, já vinculado à conversa. Se o e-mail ou o telefone já for de um cliente, nada é criado e a equipe confirma a identidade como hoje. A assistente só mostra pedidos depois que a identidade for confirmada.";
+
 function PublicChatCard({ org, editable }: { org: Any; editable: boolean }) {
   const { run, pending } = useAction();
-  const pc = org.settings.publicChat ?? { enabled: false, greeting: "" };
+  const pc = org.settings.publicChat ?? { enabled: false, greeting: "", autoRegister: true };
+  const autoRegister = pc.autoRegister !== false;
   const [greeting, setGreeting] = useState<string>(pc.greeting ?? "");
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const url = `${origin}/chat/${org.slug}`;
@@ -106,6 +110,21 @@ function PublicChatCard({ org, editable }: { org: Any; editable: boolean }) {
         <Field label="Mensagem de boas-vindas (opcional)" htmlFor="pc-greet" hint="Se ficar em branco, a IA se apresenta com o nome da loja.">
           <Input id="pc-greet" value={greeting} maxLength={300} onChange={(e) => setGreeting(e.target.value)} disabled={!editable} />
         </Field>
+        <div className="rounded-lg border border-line p-3">
+          {editable ? (
+            <Checkbox
+              label="Cadastrar clientes automaticamente"
+              hint={AUTO_REGISTER_HINT}
+              checked={autoRegister}
+              onChange={(v) => run(() => api("/api/settings", { method: "PUT", body: { publicChat: { autoRegister: v } } }), v ? "Cadastro automático ligado." : "Cadastro automático desligado.")}
+            />
+          ) : (
+            <p className="text-sm text-ink-2">
+              Cadastro automático de clientes: <strong>{autoRegister ? "ligado" : "desligado"}</strong>
+              <span className="block text-xs text-ink-3">{AUTO_REGISTER_HINT}</span>
+            </p>
+          )}
+        </div>
         {pc.enabled && (
           <div className="space-y-3">
             <Field label="Link para divulgar" htmlFor="pc-url">

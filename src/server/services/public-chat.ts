@@ -16,7 +16,7 @@ import { postCustomerMessage } from "./conversations";
 import { hit } from "../rate-limit";
 import { getMailAdapter } from "../mail/adapter";
 
-export const CONSENT_VERSION = "privacidade-v1";
+export const CONSENT_VERSION = "privacidade-v2";
 const MAX_MESSAGES_PER_CONVERSATION = 200;
 
 const tooMany = (msg = "Muitas mensagens em pouco tempo. Aguarde alguns minutos.") => new AppError(429, msg, "LIMITE");
@@ -38,6 +38,7 @@ export async function publicOrg(slug: string) {
     email: c.email,
     phone: c.phone,
     businessHours: c.businessHours,
+    autoRegister: full.parsed.publicChat.autoRegister,
     greeting: full.parsed.publicChat.greeting || `Olá! Sou a assistente virtual da ${c.displayName || org.name}. Posso ajudar com preços, disponibilidade, prazos, trocas e pedidos.`,
   };
 }
@@ -88,9 +89,58 @@ export async function startPublicConversation(slug: string, raw: unknown, ip: st
     },
   });
   await audit(prisma, { orgId: org.id, userId: null, actorType: "CUSTOMER" }, "chat_publico.iniciar", "Conversation", conv.id, { consentimento: CONSENT_VERSION });
-  await notify(prisma, org.id, { type: "ATENDIMENTO", title: "Nova conversa no chat do site", body: `${i.name}: ${i.message.slice(0, 80)}`, entityType: "Conversation", entityId: conv.id, href: `/atendimento?c=${conv.id}` });
+  const registered = org.autoRegister ? await autoRegisterCustomer(org.id, conv.id, { name: i.name, email: i.email || null, phone: i.phone || null }) : false;
+  await notify(prisma, org.id, {
+    type: "ATENDIMENTO",
+    title: registered ? "Novo cliente pelo chat do site" : "Nova conversa no chat do site",
+    body: `${i.name}: ${i.message.slice(0, 80)}`,
+    entityType: "Conversation",
+    entityId: conv.id,
+    href: `/atendimento?c=${conv.id}`,
+  });
   await postCustomerMessage(org.id, conv.id, i.message);
   return { token, conversation: await publicView(org.id, conv.id) };
+}
+
+const digits = (s: string) => s.replace(/\D/g, "");
+const AUTO_REGISTERED = "Contato cadastrado automaticamente";
+/** Cliente criado nesta própria conversa: sem histórico para liberar, e o e-mail não estava no cadastro antes dela. */
+const autoRegisteredHere = async (conversationId: string) =>
+  !!(await prisma.message.findFirst({ where: { conversationId, authorType: "SYSTEM", content: { startsWith: AUTO_REGISTERED } }, select: { id: true } }));
+
+/**
+ * Cadastro automático: o visitante que informou e-mail ou telefone e ainda não está no cadastro vira cliente novo,
+ * vinculado à conversa. A conversa fica como NÃO verificada (o contato foi digitado pelo próprio visitante):
+ * a IA continua sem revelar pedidos até a confirmação por código no e-mail ou pela equipe.
+ * Se o e-mail ou o telefone já pertence a um cliente, nada é criado nem vinculado (evita duplicar e evita
+ * que alguém se passe por um cliente existente); a equipe vê o aviso e segue o fluxo de verificação.
+ */
+async function autoRegisterCustomer(orgId: string, conversationId: string, c: { name: string; email: string | null; phone: string | null }) {
+  const phoneDigits = c.phone ? digits(c.phone) : "";
+  if (!c.email && phoneDigits.length < 8) return false;
+  if (c.email && (await prisma.customer.findFirst({ where: { organizationId: orgId, email: c.email }, select: { id: true } }))) return false;
+  if (phoneDigits.length >= 8) {
+    // telefones ficam no formato digitado; compara só os dígitos (os 8 finais cobrem DDD/+55 diferentes)
+    const tail = phoneDigits.slice(-8);
+    const withPhone = await prisma.customer.findMany({ where: { organizationId: orgId, phone: { not: null } }, select: { phone: true } });
+    if (withPhone.some((x) => digits(x.phone ?? "").endsWith(tail))) return false;
+  }
+  const cust = await prisma.customer.create({
+    data: {
+      organizationId: orgId,
+      name: c.name,
+      email: c.email,
+      phone: c.phone,
+      preferredChannel: c.email ? "EMAIL" : "WHATSAPP",
+      marketingAllowed: false,
+      marketingUpdatedAt: new Date(),
+      notes: "Cadastrado automaticamente pelo chat do site. Dados informados pelo próprio cliente.",
+    },
+  });
+  await prisma.conversation.update({ where: { id: conversationId }, data: { customerId: cust.id, verifiedCustomer: false } });
+  await prisma.message.create({ data: { conversationId, authorType: "SYSTEM", content: `${AUTO_REGISTERED} como cliente (identidade ainda não verificada).` } });
+  await audit(prisma, { orgId, userId: null, actorType: "CUSTOMER" }, "cliente.criar", "Customer", cust.id, { origem: "chat_site_automatico" });
+  return true;
 }
 
 async function byToken(slug: string, token: string) {
@@ -132,6 +182,8 @@ export async function requestVerificationCode(slug: string, token: string, ip: s
   if (conv.verifiedCustomer) return { message: "Sua identidade já está confirmada nesta conversa." };
   if (!conv.contactEmail) throw badRequest("Esta conversa não tem e-mail. Inicie uma nova conversa informando o e-mail do seu cadastro.");
   if (!hit(`chat:code:${conv.id}`, 3, 60 * 60_000) || !hit(`chat:code:ip:${ip}`, 10, 60 * 60_000)) throw tooMany("Muitos códigos pedidos. Tente de novo mais tarde.");
+  // códigos só vão para e-mails que já estavam no cadastro antes desta conversa (evita usar o chat para mandar e-mail a terceiros)
+  if (await autoRegisteredHere(conv.id)) return { message: NEUTRAL };
   const matches = await prisma.customer.findMany({ where: { organizationId: org.id, email: conv.contactEmail, active: true }, select: { id: true }, take: 2 });
   if (matches.length !== 1) {
     // e-mail desconhecido ou ambíguo: nada é enviado; a resposta é idêntica
@@ -220,5 +272,6 @@ async function publicView(orgId: string, conversationId: string) {
     }
   }
   const status = conv.status === "AI" ? "ai" : conv.status === "RESOLVED" ? "closed" : "human";
-  return { status, messages, verified: conv.verifiedCustomer, canVerify: !conv.verifiedCustomer && !!conv.contactEmail };
+  const autoHere = conv.messages.some((m) => m.authorType === "SYSTEM" && m.content.startsWith(AUTO_REGISTERED));
+  return { status, messages, verified: conv.verifiedCustomer, canVerify: !conv.verifiedCustomer && !!conv.contactEmail && !autoHere };
 }

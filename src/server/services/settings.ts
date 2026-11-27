@@ -33,6 +33,8 @@ export const companySettingsSchema = z.object({
 export const publicChatSettingsSchema = z.object({
   enabled: z.boolean().default(false),
   greeting: z.string().max(300).default(""),
+  // cadastra sozinho como cliente o visitante novo que informar e-mail ou telefone (sem liberar dados de pedidos)
+  autoRegister: z.boolean().default(true),
 });
 
 export const orgSettingsSchema = z.object({
@@ -79,7 +81,9 @@ export async function getReferenceDate(orgId: string, db: Db = prisma): Promise<
   return ref && isDateKey(ref) ? ref : todayKey(org.timezone);
 }
 
-export async function updateSettings(ctx: Ctx, patch: Partial<Pick<OrgSettings, "company" | "inventory" | "crm" | "referenceDate" | "dataMode" | "publicChat">>) {
+type SettingsPatch = Partial<Pick<OrgSettings, "company" | "inventory" | "crm" | "referenceDate" | "dataMode">> & { publicChat?: Partial<OrgSettings["publicChat"]> };
+
+export async function updateSettings(ctx: Ctx, patch: SettingsPatch) {
   assertCan(ctx, "settings:write");
   if (patch.referenceDate !== undefined && patch.referenceDate !== null && !isDateKey(patch.referenceDate)) {
     throw badRequest("Data de referência inválida (use AAAA-MM-DD).");
