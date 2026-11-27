@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { route, body } from "@/server/http";
-import { publicChatSettingsSchema, companySettingsSchema, crmSettingsSchema, getOrg, inventorySettingsSchema, updateSettings } from "@/server/services/settings";
+import { companySettingsSchema, crmSettingsSchema, getOrg, inventorySettingsSchema, updateSettings } from "@/server/services/settings";
 
 export const GET = route(async ({ session }) => {
   const org = await getOrg(session.orgId);
@@ -9,7 +9,7 @@ export const GET = route(async ({ session }) => {
 
 const patchSchema = z.object({
   company: companySettingsSchema.partial().optional(),
-  publicChat: publicChatSettingsSchema.partial().optional(),
+  // chat do site: só a equipe do Jett liga/ajusta (painel /admin), a loja não altera
   inventory: inventorySettingsSchema.partial().optional(),
   crm: crmSettingsSchema.partial().optional(),
   referenceDate: z.string().nullable().optional(),

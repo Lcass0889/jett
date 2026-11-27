@@ -1,46 +1,33 @@
 "use client";
 
 import { useState } from "react";
-import { Bot, Check, Copy, ExternalLink, FlaskConical, Globe, KeyRound, Link2, Lock, Mail, MessageCircle, RefreshCw, Send, ShieldCheck, Store, UserPlus, Users, X } from "lucide-react";
-import { Badge, Button, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Input, Modal, Notice, Select, Table, Td, Textarea, Th, Tr, cx, useToast, type Tone } from "@/components/ui";
+import { Bot, Check, Copy, ExternalLink, FlaskConical, KeyRound, Link2, Lock, Mail, MessageCircle, RefreshCw, Send, ShieldCheck, Store, UserPlus, Users, X } from "lucide-react";
+import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Field, Input, Modal, Notice, Select, Table, Td, Textarea, Th, Tr, cx, useToast, type Tone } from "@/components/ui";
 import { ROLES, ROLE_LABEL, type Role } from "@/lib/constants";
-import { formatBRL, parseBRL } from "@/lib/money";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { useMock } from "@/mockup/store";
 import { can } from "@/mockup/logic";
 import { setUserRole } from "@/mockup/extra-atendimento";
 import {
-  AI_MODELS,
   CONSENT_LABEL,
   CONSENT_SOURCE_LABEL,
   PRIVACY_TYPE_LABEL,
   adminPasswordReset,
-  aiIsLive,
   cancelInvite,
   changeOwnPassword,
-  checkDns,
   customerDataSummary,
   inviteStatus,
   inviteUser,
   isUserActive,
-  mailIsLive,
   passwordProblems,
   publishPolicy,
   readReal,
   resendInvite,
   resolvePrivacyRequest,
-  saveAi,
-  saveChat,
-  saveMail,
   savePrivacy,
   setUserActive,
-  simulateAiKey,
-  simulateMailKey,
-  testAi,
-  testMail,
   type MPrivacyRequest,
   type MReal,
-  type MTest,
 } from "@/mockup/extra-real";
 
 import { StoreCard, StoreStatusPill } from "./store-tab";
@@ -79,15 +66,6 @@ function SimNote({ children }: { children: React.ReactNode }) {
     <p className="flex items-start gap-1.5 rounded-lg border border-dashed border-amber-300 bg-warn-50 px-3 py-2 text-xs text-warn">
       <FlaskConical className="mt-0.5 size-3.5 shrink-0" aria-hidden /> <span>{children}</span>
     </p>
-  );
-}
-
-function TestResult({ t }: { t: MTest | null }) {
-  if (!t) return <p className="text-xs text-ink-3">Ainda não testado.</p>;
-  return (
-    <Notice tone={t.ok ? "success" : "danger"} title={t.ok ? "Teste concluído" : "Teste falhou"}>
-      {t.detail} <span className="text-ink-3">({formatDateTime(t.at)})</span>
-    </Notice>
   );
 }
 
@@ -390,7 +368,6 @@ function StatusPill({ live, on, off }: { live: boolean; on: string; off: string 
 export function IntegrationsTab() {
   const { state } = useMock();
   const r = readReal(state);
-  const admin = can(state, "rules:write");
   return (
     <div className="space-y-5">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -401,8 +378,8 @@ export function IntegrationsTab() {
           <StoreStatusPill link={readStore(state)} />
         </div>
         {[
-          { label: "IA no atendimento", icon: <Bot className="size-4" />, live: aiIsLive(r), on: "Conectada", off: "Modo demonstração" },
-          { label: "Envio de e-mail", icon: <Mail className="size-4" />, live: mailIsLive(r), on: "Enviando de verdade", off: "Simulação" },
+          { label: "IA no atendimento", icon: <Bot className="size-4" />, live: true, on: "Incluída no plano", off: "" },
+          { label: "Envio de e-mail", icon: <Mail className="size-4" />, live: true, on: "Incluído no plano", off: "" },
           { label: "Chat do site", icon: <MessageCircle className="size-4" />, live: r.chat.enabled, on: "Aberto para clientes", off: "Fechado" },
         ].map((x) => (
           <div key={x.label} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface px-4 py-3">
@@ -413,279 +390,52 @@ export function IntegrationsTab() {
           </div>
         ))}
       </div>
-      {!admin && (
-        <Notice tone="info" title="IA e e-mail só são alterados por administradores">
-          Seu perfil pode consultar a situação deles. A loja virtual pode ser conectada e ajustada por gestores. Troque para a administradora no menu do usuário para configurar o resto.
-        </Notice>
-      )}
+      <Notice tone="info" title="IA, e-mail e chat do site já vêm no plano">
+        A equipe do Jett deixa tudo ligado e cuida da parte técnica. A IA responde só com os dados que o sistema libera e nunca dá desconto, confirma troca ou revela custos; quando não pode resolver, passa a conversa para a sua equipe.
+      </Notice>
       <StoreCard />
-      <AiCard r={r} admin={admin} />
-      <MailCard r={r} admin={admin} />
       <ChatCard r={r} />
     </div>
   );
 }
 
-function AiCard({ r, admin }: { r: MReal; admin: boolean }) {
-  const { run } = useMock();
-  const [limit, setLimit] = useState(formatBRL(r.ai.monthlyLimitCents).replace("R$", "").trim());
-  const usedPct = r.ai.monthlyLimitCents ? Math.min(100, Math.round((r.ai.usedCents / r.ai.monthlyLimitCents) * 100)) : 0;
-  return (
-    <Card>
-      <CardHeader title="IA real" subtitle="Usada para redigir respostas a clientes e ao assistente interno, sempre dentro das regras da loja" icon={<Bot className="size-4" />} actions={<StatusPill live={aiIsLive(r)} on="Conectada" off="Modo demonstração" />} />
-      <CardBody className="space-y-5">
-        <div className="grid gap-4 md:grid-cols-3">
-          <Field label="Provedor" htmlFor="ai-prov">
-            <Select id="ai-prov" value={r.ai.provider} disabled={!admin} onChange={(e) => run((d) => saveAi(d, { provider: e.target.value as MReal["ai"]["provider"] }), "Provedor alterado. Teste a conexão.")}>
-              <option value="DEMO">Demonstração (sem custo)</option>
-              <option value="ANTHROPIC">Anthropic (Claude)</option>
-              <option value="OPENAI">Compatível com OpenAI</option>
-            </Select>
-          </Field>
-          <Field label="Modelo" htmlFor="ai-model">
-            <Select id="ai-model" value={r.ai.model} disabled={!admin || r.ai.provider === "DEMO"} onChange={(e) => run((d) => saveAi(d, { model: e.target.value }), "Modelo alterado.")}>
-              {AI_MODELS[r.ai.provider].map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Limite de gasto por mês (R$)" htmlFor="ai-lim" hint="Ao atingir o limite, as conversas vão para a equipe.">
-            <div className="flex gap-2">
-              <Input id="ai-lim" inputMode="decimal" value={limit} disabled={!admin} onChange={(e) => setLimit(e.target.value)} />
-              {admin && (
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    const c = parseBRL(limit);
-                    run((d) => saveAi(d, { monthlyLimitCents: c ?? -1 }), "Limite salvo.");
-                  }}
-                >
-                  Salvar
-                </Button>
-              )}
-            </div>
-          </Field>
-        </div>
-
-        <div>
-          <div className="flex items-center justify-between text-xs text-ink-3">
-            <span>Gasto neste mês</span>
-            <span>
-              {formatBRL(r.ai.usedCents)} de {formatBRL(r.ai.monthlyLimitCents)}
-            </span>
-          </div>
-          <div className="mt-1 h-2 overflow-hidden rounded-full bg-line-2" role="progressbar" aria-valuenow={usedPct} aria-valuemin={0} aria-valuemax={100} aria-label="Gasto de IA no mês">
-            <div className="h-full rounded-full bg-brand" style={{ width: `${usedPct}%` }} />
-          </div>
-        </div>
-
-        <div className="grid gap-4 lg:grid-cols-2">
-          <div className="space-y-3 rounded-xl border border-line-2 p-4">
-            <p className="flex items-center gap-2 text-sm font-semibold text-ink">
-              <KeyRound className="size-4" /> Chave de acesso
-              <Badge tone={r.ai.keyStatus === "CONFIGURADA" ? "success" : "warning"}>{r.ai.keyStatus === "CONFIGURADA" ? "Encontrada no servidor" : "Não encontrada"}</Badge>
-            </p>
-            <p className="text-[13px] text-ink-2">
-              Por segurança, a chave <strong>não é digitada nesta tela</strong>. Ela fica guardada no servidor, na variável <code className="rounded bg-canvas px-1">AI_API_KEY</code>, colocada por quem configura a hospedagem. Ninguém da equipe consegue vê-la depois.
-            </p>
-            {admin && r.ai.provider !== "DEMO" && (
-              <Button size="sm" variant="subtle" icon={<FlaskConical className="size-4" />} onClick={() => run((d) => simulateAiKey(d, r.ai.keyStatus !== "CONFIGURADA"))}>
-                {r.ai.keyStatus === "CONFIGURADA" ? "Simular chave removida" : "Simular chave colocada no servidor"}
-              </Button>
-            )}
-          </div>
-          <div className="space-y-3 rounded-xl border border-line-2 p-4">
-            <p className="text-sm font-semibold text-ink">Testar conexão</p>
-            <TestResult t={r.ai.lastTest} />
-            {admin && (
-              <Button size="sm" variant="secondary" icon={<RefreshCw className="size-4" />} onClick={() => run((d) => testAi(d), (t) => (t.ok ? "Conexão testada." : null))}>
-                Testar agora
-              </Button>
-            )}
-          </div>
-        </div>
-
-        <Checkbox
-          label="Deixar a IA responder clientes no chat do site"
-          hint="Desligado: toda mensagem de cliente vai direto para a equipe."
-          checked={r.ai.customerChatEnabled}
-          onChange={(v) => admin && run((d) => saveAi(d, { customerChatEnabled: v }), v ? "A IA voltará a responder clientes." : "Mensagens de clientes irão direto para a equipe.")}
-        />
-
-        <div className="grid gap-3 md:grid-cols-2">
-          <Notice tone="info" title="O que a IA real faz">
-            Redige respostas com base só nos dados que o sistema libera: preço de venda, estoque, prazos, políticas e pedidos de quem confirmou o e-mail. Os números continuam calculados pelo sistema, não pelo modelo.
-          </Notice>
-          <Notice tone="warning" title="O que ela nunca faz">
-            Dar desconto, confirmar troca ou reembolso, revelar custos e fornecedores, comprar ou pagar algo, ou informar pedido de quem não confirmou o e-mail. Se o provedor falhar, a conversa vai para a equipe sem prometer nada.
-          </Notice>
-        </div>
-      </CardBody>
-    </Card>
-  );
-}
-
-function MailCard({ r, admin }: { r: MReal; admin: boolean }) {
-  const { run } = useMock();
-  const [f, setF] = useState({ fromName: r.mail.fromName, fromEmail: r.mail.fromEmail, replyTo: r.mail.replyTo, dailyLimit: String(r.mail.dailyLimit) });
-  return (
-    <Card>
-      <CardHeader title="Envio de e-mail" subtitle="Confirmações, pós-venda e campanhas do MailX saem do seu domínio" icon={<Mail className="size-4" />} actions={<StatusPill live={mailIsLive(r)} on="Enviando de verdade" off="Simulação" />} />
-      <CardBody className="space-y-5">
-        <div className="grid gap-4 md:grid-cols-2">
-          <Field label="Como enviar" htmlFor="ml-prov">
-            <Select id="ml-prov" value={r.mail.provider} disabled={!admin} onChange={(e) => run((d) => saveMail(d, { provider: e.target.value as MReal["mail"]["provider"] }), "Forma de envio alterada.")}>
-              <option value="SIMULACAO">Simulação (nada é enviado)</option>
-              <option value="RESEND">Serviço de envio por API (ex.: Resend)</option>
-              <option value="SMTP">SMTP do seu provedor de e-mail</option>
-            </Select>
-          </Field>
-          <Field label="Limite de envios por dia" htmlFor="ml-lim" hint="Protege a reputação do domínio contra envios em massa por engano.">
-            <Input id="ml-lim" inputMode="numeric" value={f.dailyLimit} disabled={!admin} onChange={(e) => setF({ ...f, dailyLimit: e.target.value })} />
-          </Field>
-          <Field label="Nome do remetente" htmlFor="ml-nome">
-            <Input id="ml-nome" value={f.fromName} disabled={!admin} onChange={(e) => setF({ ...f, fromName: e.target.value })} />
-          </Field>
-          <Field label="E-mail do remetente" htmlFor="ml-de" hint={`Precisa ser do domínio ${r.mail.domain}.`}>
-            <Input id="ml-de" type="email" value={f.fromEmail} disabled={!admin} onChange={(e) => setF({ ...f, fromEmail: e.target.value })} />
-          </Field>
-          <Field label="Respostas dos clientes vão para" htmlFor="ml-resp">
-            <Input id="ml-resp" type="email" value={f.replyTo} disabled={!admin} onChange={(e) => setF({ ...f, replyTo: e.target.value })} />
-          </Field>
-          {admin && (
-            <div className="flex items-end">
-              <Button variant="secondary" onClick={() => run((d) => saveMail(d, { fromName: f.fromName, fromEmail: f.fromEmail, replyTo: f.replyTo, dailyLimit: Number(f.dailyLimit) }), "Dados de envio salvos.")}>
-                Salvar remetente
-              </Button>
-            </div>
-          )}
-        </div>
-
-        <div>
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <p className="flex items-center gap-2 text-sm font-semibold text-ink">
-              <Globe className="size-4" /> Registros no DNS do domínio {r.mail.domain}
-            </p>
-            {admin && (
-              <Button size="sm" variant="secondary" icon={<RefreshCw className="size-4" />} onClick={() => run((d) => checkDns(d), "Domínio verificado (simulado).")}>
-                Verificar domínio
-              </Button>
-            )}
-          </div>
-          <p className="mb-2 text-[13px] text-ink-2">Quem cuida do seu domínio adiciona estes registros uma vez. Sem eles, os e-mails tendem a cair no spam.</p>
-          <div className="overflow-x-auto rounded-xl border border-line-2">
-            <Table>
-              <thead>
-                <tr>
-                  <Th>Tipo</Th>
-                  <Th>Nome</Th>
-                  <Th>Valor</Th>
-                  <Th>Para quê</Th>
-                  <Th>Situação</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {r.mail.dns.map((d) => (
-                  <Tr key={d.name}>
-                    <Td className="font-mono text-xs">{d.type}</Td>
-                    <Td className="break-all font-mono text-xs">{d.name}</Td>
-                    <Td className="break-all font-mono text-xs">{d.value}</Td>
-                    <Td className="text-xs text-ink-2">{d.purpose}</Td>
-                    <Td>{d.status === "VERIFICADO" ? <Badge tone="success">Ok</Badge> : <Badge tone="warning">Pendente</Badge>}</Td>
-                  </Tr>
-                ))}
-              </tbody>
-            </Table>
-          </div>
-        </div>
-
-        <div className="grid gap-4 lg:grid-cols-2">
-          <div className="space-y-3 rounded-xl border border-line-2 p-4">
-            <p className="flex items-center gap-2 text-sm font-semibold text-ink">
-              <KeyRound className="size-4" /> Chave do provedor
-              <Badge tone={r.mail.keyStatus === "CONFIGURADA" ? "success" : "warning"}>{r.mail.keyStatus === "CONFIGURADA" ? "Encontrada no servidor" : "Não encontrada"}</Badge>
-            </p>
-            <p className="text-[13px] text-ink-2">
-              Também fica só no servidor (<code className="rounded bg-canvas px-1">MAIL_API_KEY</code>), nunca nesta tela.
-            </p>
-            {admin && r.mail.provider !== "SIMULACAO" && (
-              <Button size="sm" variant="subtle" icon={<FlaskConical className="size-4" />} onClick={() => run((d) => simulateMailKey(d, r.mail.keyStatus !== "CONFIGURADA"))}>
-                {r.mail.keyStatus === "CONFIGURADA" ? "Simular chave removida" : "Simular chave colocada no servidor"}
-              </Button>
-            )}
-          </div>
-          <div className="space-y-3 rounded-xl border border-line-2 p-4">
-            <p className="text-sm font-semibold text-ink">E-mail de teste</p>
-            <TestResult t={r.mail.lastTest} />
-            {admin && (
-              <Button size="sm" variant="secondary" icon={<Send className="size-4" />} onClick={() => run((d) => testMail(d), (t) => (t.ok ? "Teste concluído." : null))}>
-                Enviar teste para mim
-              </Button>
-            )}
-          </div>
-        </div>
-        <Notice tone="info" title="Regras que continuam valendo com envio real">
-          Todo e-mail passa pela aprovação no MailX. E-mails de marketing saem com link de descadastro, e clientes sem permissão são bloqueados automaticamente. E-mails sobre pedidos continuam chegando para quem se descadastrou do marketing.
-        </Notice>
-      </CardBody>
-    </Card>
-  );
-}
-
+/** Chat do site: a loja vê o link e o código para o site; ligar, desligar e a mensagem ficam com a equipe do Jett. */
 function ChatCard({ r }: { r: MReal }) {
-  const { state, run } = useMock();
-  const editable = can(state, "settings:write");
-  const [f, setF] = useState({ slug: r.chat.slug, greeting: r.chat.greeting });
   const publicPath = `${PUB}/chat/${r.chat.slug}`;
   const embed = `<script src="https://SEU-DOMINIO/chat.js" data-loja="${r.chat.slug}" async></script>`;
   return (
     <Card>
       <CardHeader title="Chat do site" subtitle="Clientes conversam com a loja pelo navegador, sem instalar nada" icon={<MessageCircle className="size-4" />} actions={<StatusPill live={r.chat.enabled} on="Aberto" off="Fechado" />} />
       <CardBody className="space-y-5">
-        {!r.privacy.published && (
-          <Notice tone="warning" title="Falta a política de privacidade">
-            O chat coleta nome e e-mail, então só abre depois que a política de privacidade for publicada na aba Privacidade (LGPD).
-          </Notice>
-        )}
-        <div className="grid gap-4 md:grid-cols-2">
-          <Field label="Endereço do chat" htmlFor="ch-slug" hint="Só letras minúsculas, números e hífen.">
-            <Input id="ch-slug" value={f.slug} disabled={!editable} onChange={(e) => setF({ ...f, slug: e.target.value })} />
-          </Field>
-          <Field label="Primeira mensagem" htmlFor="ch-greet">
-            <Textarea id="ch-greet" rows={3} value={f.greeting} disabled={!editable} onChange={(e) => setF({ ...f, greeting: e.target.value })} />
-          </Field>
-        </div>
-        {editable && (
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" onClick={() => run((d) => saveChat(d, { slug: f.slug, greeting: f.greeting }), "Chat salvo.")}>
-              Salvar
-            </Button>
-            <Button variant={r.chat.enabled ? "secondary" : "primary"} onClick={() => run((d) => saveChat(d, { enabled: !r.chat.enabled }), r.chat.enabled ? "Chat fechado para clientes." : "Chat aberto para clientes.")}>
-              {r.chat.enabled ? "Fechar chat" : "Abrir chat para clientes"}
-            </Button>
-          </div>
-        )}
-        <div className="grid gap-4 lg:grid-cols-2">
-          <div className="space-y-2 rounded-xl border border-line-2 p-4">
-            <p className="text-sm font-semibold text-ink">Link para divulgar</p>
-            <p className="break-all rounded-lg bg-canvas px-3 py-2 font-mono text-xs">{absolute(publicPath)}</p>
-            <div className="flex flex-wrap gap-2">
-              <a href={publicPath} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-[13px] font-medium text-white hover:bg-brand-600">
-                <ExternalLink className="size-4" /> Abrir como cliente
-              </a>
-              <CopyButton text={absolute(publicPath)} />
+        {r.chat.enabled ? (
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="space-y-2 rounded-xl border border-line-2 p-4">
+              <p className="text-sm font-semibold text-ink">Link para divulgar</p>
+              <p className="break-all rounded-lg bg-canvas px-3 py-2 font-mono text-xs">{absolute(publicPath)}</p>
+              <div className="flex flex-wrap gap-2">
+                <a href={publicPath} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-[13px] font-medium text-white hover:bg-brand-600">
+                  <ExternalLink className="size-4" /> Abrir como cliente
+                </a>
+                <CopyButton text={absolute(publicPath)} />
+              </div>
+            </div>
+            <div className="space-y-2 rounded-xl border border-line-2 p-4">
+              <p className="text-sm font-semibold text-ink">Botão de chat no seu site</p>
+              <p className="text-[13px] text-ink-2">Quem cuida do site cola este código uma vez.</p>
+              <p className="break-all rounded-lg bg-canvas px-3 py-2 font-mono text-xs">{embed}</p>
+              <CopyButton text={embed} label="Copiar código" />
             </div>
           </div>
-          <div className="space-y-2 rounded-xl border border-line-2 p-4">
-            <p className="text-sm font-semibold text-ink">Botão de chat no seu site</p>
-            <p className="text-[13px] text-ink-2">Quem cuida do site cola este código uma vez.</p>
-            <p className="break-all rounded-lg bg-canvas px-3 py-2 font-mono text-xs">{embed}</p>
-            <CopyButton text={embed} label="Copiar código" />
-          </div>
-        </div>
-        <SimNote>Na demonstração, converse como cliente e depois responda pelo Atendimento: a conversa aparece dos dois lados. WhatsApp exige conta comercial na Meta e ficou para depois.</SimNote>
+        ) : (
+          <p className="text-sm text-ink-2">O chat do site está fechado. Para abrir ou mudar a mensagem de boas-vindas, fale com a equipe do Jett.</p>
+        )}
+        <SimNote>
+          Na demonstração, converse como cliente e depois responda pelo Atendimento: a conversa aparece dos dois lados. Para ver o lado da equipe do Jett (ligar o chat, mensagem de boas-vindas), abra o{" "}
+          <a href={`${PUB}/admin/lojas/loja-movimento-demo`} className="underline">
+            painel de administração
+          </a>
+          .
+        </SimNote>
       </CardBody>
     </Card>
   );

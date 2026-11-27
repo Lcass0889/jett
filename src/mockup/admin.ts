@@ -9,6 +9,7 @@ import { MockError, nowIso, today, uid } from "./logic";
 import { PLANS, monthlyValueOf, priceOf, type Cycle, type PlanId, type SubStatus } from "@/lib/plans";
 import { INVOICE_DUE_DAYS } from "@/lib/plans";
 import { addDays, addMonths, daysBetween, nextInvoiceNumber, payInvoice, readBilling, usageOf } from "./billing";
+import { adminSaveChat, readReal } from "./extra-real";
 import type { OverviewData } from "@/app/admin/(painel)/OverviewView";
 import type { StoreRow } from "@/app/admin/(painel)/lojas/StoresView";
 import type { StoreDetailData, StoreInvoice } from "@/app/admin/(painel)/lojas/[id]/StoreView";
@@ -29,6 +30,7 @@ type MStore = {
   usage: { users: number; aiConversations: number; emails: number };
   events: { id: string; at: string; action: string }[];
   lastAccess: string | null;
+  chat?: { enabled: boolean; greeting: string; autoRegister: boolean };
 };
 type MAdmin = { id: string; name: string; email: string; active: boolean; lastLoginAt: string | null };
 export type MAdminPanel = {
@@ -112,9 +114,9 @@ function demoStore(s: MockState): MStore {
     members: s.users.map((x) => ({ name: x.name, email: x.email, role: x.role, active: !(s.real?.disabledUserIds ?? []).includes(x.id), since: iso(addDays(t, -60)) })),
     usage: u,
     events: s.audit
-      .filter((a) => ["ASSINATURA_CRIADA", "FATURA_PAGA", "ASSINATURA_CANCELADA", "PLANO_ALTERADO", "ASSINATURA_REATIVADA"].includes(a.action))
+      .filter((a) => ["ASSINATURA_CRIADA", "FATURA_PAGA", "ASSINATURA_CANCELADA", "PLANO_ALTERADO", "ASSINATURA_REATIVADA", "integracao.chat"].includes(a.action))
       .slice(0, 20)
-      .map((a) => ({ id: a.id, at: a.at, action: ({ ASSINATURA_CRIADA: "organizacao.cadastro_site", FATURA_PAGA: "fatura.paga", ASSINATURA_CANCELADA: "assinatura.cancelar", PLANO_ALTERADO: "assinatura.plano", ASSINATURA_REATIVADA: "assinatura.manter" } as Record<string, string>)[a.action] })),
+      .map((a) => ({ id: a.id, at: a.at, action: ({ ASSINATURA_CRIADA: "organizacao.cadastro_site", FATURA_PAGA: "fatura.paga", ASSINATURA_CANCELADA: "assinatura.cancelar", PLANO_ALTERADO: "assinatura.plano", ASSINATURA_REATIVADA: "assinatura.manter", "integracao.chat": "plataforma.chat" } as Record<string, string>)[a.action] })),
     lastAccess: nowIso(),
   };
 }
@@ -176,6 +178,7 @@ export function storeDetail(s: MockState, id: string): StoreDetailData | null {
   if (!x) return null;
   return {
     org: { id: x.id, name: x.name, slug: x.slug, createdAt: x.createdAt, dataMode: "REAL" },
+    chat: chatOf(s, x),
     sub: { ...x.sub, nextPlan: null, nextCycle: null },
     invoices: x.invoices as unknown as StoreInvoice[],
     members: x.members,
@@ -193,9 +196,24 @@ export function paymentRows(s: MockState, status: string): PaymentRow[] {
     .sort((a, b) => b.issuedAt.localeCompare(a.issuedAt));
 }
 
+/** Chat do site: o da Loja Movimento é o mesmo que a loja vê na demonstração; o das fictícias fica no painel. */
+function chatOf(s: MockState, x: MStore) {
+  if (x.id === DEMO_STORE_ID) {
+    const c = readReal(s).chat;
+    return { enabled: c.enabled, greeting: c.greeting, autoRegister: c.autoRegister !== false };
+  }
+  return x.chat ?? { enabled: x.sub.status === "ATIVA" || x.sub.status === "ATRASADA", greeting: "", autoRegister: true };
+}
+
+/** IA e e-mail da plataforma (na demonstração: ligados, valem para todas as lojas). */
+const DEMO_SERVICES: SettingsData["services"] = {
+  ai: { live: true, provider: "Anthropic (Claude)", model: "claude-haiku-5-5", keyFound: true },
+  mail: { live: true, host: "smtp.provedor-de-email.example", from: "Jett <naoresponda@jett.example>" },
+};
+
 export function settingsData(s: MockState): SettingsData {
   const a = readAdmin(s);
-  return { settings: a.settings, admins: a.admins, mode: "manual", plans: PLANS };
+  return { settings: a.settings, admins: a.admins, mode: "manual", plans: PLANS, services: DEMO_SERVICES };
 }
 
 export const pendingPaymentsCount = (s: MockState) => paymentRows(s, "PENDENTES").length;
@@ -349,6 +367,22 @@ export function runAdminCommand(s: MockState, path: string, body: Record<string,
       if (who.id === me.id && !c.active) throw new MockError("Você não pode desativar o próprio acesso.");
       who.active = !!c.active;
       return { ok: true, message: c.active ? "Acesso reativado." : "Acesso desativado." };
+    }
+    case "testAi":
+      return { ok: true, message: "Demonstração: a IA respondeu em 1,2 s." };
+    case "testMail":
+      return { ok: true, message: `Demonstração: o e-mail de teste iria para ${me.email} (nada é enviado).` };
+    case "setChat": {
+      const patch = (c.chat ?? {}) as { enabled?: boolean; greeting?: string; autoRegister?: boolean };
+      if (patch.greeting !== undefined && patch.greeting.length > 300) throw new MockError("A mensagem de boas-vindas aceita até 300 caracteres.");
+      const id = String(c.orgId ?? "");
+      if (id === DEMO_STORE_ID) adminSaveChat(s, patch);
+      else {
+        const st = findStore(s, id);
+        st.chat = { ...chatOf(s, st), ...patch };
+        log(st, "plataforma.chat");
+      }
+      return { ok: true, message: patch.enabled === undefined ? "Chat do site atualizado." : patch.enabled ? "Chat do site ligado." : "Chat do site desligado." };
     }
     case "changePassword": {
       if (String(c.next ?? "").length < 10) throw new MockError("A senha precisa ter pelo menos 10 caracteres.");

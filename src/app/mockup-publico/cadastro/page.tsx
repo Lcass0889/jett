@@ -210,8 +210,7 @@ export default function CadastroPage() {
                     : "Conectar a loja virtual (Configurações → Integrações) ou importar produtos, saldos e clientes por planilha."}
                 </li>
                 <li>3. Publicar a política de privacidade.</li>
-                <li>4. Conectar a IA e o envio de e-mail.</li>
-                <li>5. Abrir o chat para os clientes.</li>
+                <li>4. Pedir à equipe do Jett para ligar o chat do site (IA e e-mail já vêm prontos).</li>
               </ol>
               <SimHint>
                 Na demonstração a empresa não é criada de verdade: a Loja Movimento passa a aguardar o pagamento. Para liberar, entre no{" "}

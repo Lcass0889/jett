@@ -67,15 +67,11 @@ export default function ChatPage() {
             Fale com a {store} pelo e-mail {state.settings.company.email} ou pelo telefone {state.settings.company.phone}.
           </p>
           <SimHint className="mt-6 text-left">
-            Na demonstração o chat começa fechado. Publique a política em{" "}
-            <Link className="underline" href="/mockup/configuracoes?tab=privacidade">
-              Privacidade (LGPD)
-            </Link>{" "}
-            e abra o chat em{" "}
-            <Link className="underline" href="/mockup/configuracoes?tab=integracoes">
-              Integrações
+            O chat desta loja está fechado. Quem liga é a equipe do Jett, no{" "}
+            <Link className="underline" href="/mockup-publico/admin/lojas/loja-movimento-demo">
+              painel de administração
             </Link>
-            , como administradora.
+            .
           </SimHint>
         </div>
       </PublicFrame>

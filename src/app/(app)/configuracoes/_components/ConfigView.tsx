@@ -85,23 +85,18 @@ function CompanyTab({ org, editable }: { org: Any; editable: boolean }) {
   return (
     <div className="space-y-5">
       <CompanyInfoCard org={org} editable={editable} />
-      <PublicChatCard org={org} editable={editable} />
+      <PublicChatCard org={org} />
     </div>
   );
 }
 
-const AUTO_REGISTER_HINT =
-  "Quem iniciar uma conversa informando e-mail ou telefone entra em Clientes sozinho, já vinculado à conversa. Se o e-mail ou o telefone já for de um cliente, nada é criado e a equipe confirma a identidade como hoje. A assistente só mostra pedidos depois que a identidade for confirmada.";
-
-function PublicChatCard({ org, editable }: { org: Any; editable: boolean }) {
-  const { run, pending } = useAction();
-  const pc = org.settings.publicChat ?? { enabled: false, greeting: "", autoRegister: true };
-  const autoRegister = pc.autoRegister !== false;
-  const [greeting, setGreeting] = useState<string>(pc.greeting ?? "");
+/** Chat do site: ligado e ajustado pela equipe do Jett (painel de administração). A loja vê o link e o código para o site. */
+function PublicChatCard({ org }: { org: Any }) {
+  const toast = useToast();
+  const pc = org.settings.publicChat ?? { enabled: false };
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const url = `${origin}/chat/${org.slug}`;
   const embed = `<iframe src="${url}" title="Atendimento" style="width:100%;max-width:420px;height:620px;border:0;border-radius:16px"></iframe>`;
-  const save = (enabled: boolean) => run(() => api("/api/settings", { method: "PUT", body: { publicChat: { enabled, greeting } } }), enabled ? "Chat do site ativado." : "Chat do site desativado.");
   return (
     <Card>
       <CardHeader
@@ -111,30 +106,12 @@ function PublicChatCard({ org, editable }: { org: Any; editable: boolean }) {
         actions={<Badge tone={pc.enabled ? "success" : "neutral"}>{pc.enabled ? "Ativo" : "Desativado"}</Badge>}
       />
       <CardBody className="space-y-4">
-        <Field label="Mensagem de boas-vindas (opcional)" htmlFor="pc-greet" hint="Se ficar em branco, a IA se apresenta com o nome da loja.">
-          <Input id="pc-greet" value={greeting} maxLength={300} onChange={(e) => setGreeting(e.target.value)} disabled={!editable} />
-        </Field>
-        <div className="rounded-lg border border-line p-3">
-          {editable ? (
-            <Checkbox
-              label="Cadastrar clientes automaticamente"
-              hint={AUTO_REGISTER_HINT}
-              checked={autoRegister}
-              onChange={(v) => run(() => api("/api/settings", { method: "PUT", body: { publicChat: { autoRegister: v } } }), v ? "Cadastro automático ligado." : "Cadastro automático desligado.")}
-            />
-          ) : (
-            <p className="text-sm text-ink-2">
-              Cadastro automático de clientes: <strong>{autoRegister ? "ligado" : "desligado"}</strong>
-              <span className="block text-xs text-ink-3">{AUTO_REGISTER_HINT}</span>
-            </p>
-          )}
-        </div>
-        {pc.enabled && (
+        {pc.enabled ? (
           <div className="space-y-3">
             <Field label="Link para divulgar" htmlFor="pc-url">
               <div className="flex gap-2">
                 <Input id="pc-url" readOnly value={url} />
-                <Button variant="secondary" onClick={() => navigator.clipboard?.writeText(url)}>
+                <Button variant="secondary" onClick={() => navigator.clipboard?.writeText(url).then(() => toast("Link copiado.", "success"))}>
                   Copiar
                 </Button>
                 <ButtonLink href={`/chat/${org.slug}`} variant="secondary">
@@ -146,6 +123,8 @@ function PublicChatCard({ org, editable }: { org: Any; editable: boolean }) {
               <Textarea id="pc-embed" readOnly rows={2} value={embed} className="font-mono text-xs" />
             </Field>
           </div>
+        ) : (
+          <p className="text-sm text-ink-2">O chat do site está desligado. Para ligar ou mudar a mensagem de boas-vindas, fale com a equipe do Jett.</p>
         )}
         <Notice tone="info" title="Antes de divulgar">
           Revise o{" "}
@@ -154,24 +133,6 @@ function PublicChatCard({ org, editable }: { org: Any; editable: boolean }) {
           </a>{" "}
           com a assessoria jurídica da loja, confira o e-mail e o telefone de contato acima e cadastre as respostas da Base de conhecimento. O visitante só vê pedidos depois que a equipe confirmar a identidade dele.
         </Notice>
-        {editable && (
-          <div className="flex justify-end gap-2">
-            {pc.enabled ? (
-              <>
-                <Button variant="secondary" disabled={pending} onClick={() => save(true)}>
-                  Salvar mensagem
-                </Button>
-                <Button variant="danger" disabled={pending} onClick={() => save(false)}>
-                  Desativar chat
-                </Button>
-              </>
-            ) : (
-              <Button disabled={pending} onClick={() => save(true)}>
-                Ativar chat do site
-              </Button>
-            )}
-          </div>
-        )}
       </CardBody>
     </Card>
   );

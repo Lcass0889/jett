@@ -1,7 +1,6 @@
 import { Suspense } from "react";
 import { pageSession } from "@/server/page";
 import { RealShell } from "@/components/shell/RealShell";
-import { aiModeLabel } from "@/server/ai/provider";
 import { ROLE_LABEL } from "@/lib/constants";
 import { mailMode } from "@/server/mail/adapter";
 import { billingBanner, getSubscription } from "@/server/billing/service";
@@ -14,7 +13,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const sub = await getSubscription(s.orgId);
   const billing = { status: b.status, trialDaysLeft: b.trialDaysLeft, graceEndsAt: b.graceEndsAt?.toISOString() ?? null, locked: b.locked, cancelAt: sub.cancelAtPeriodEnd && sub.periodEnd ? sub.periodEnd.toISOString() : null };
   return (
-    <RealShell user={{ name: s.userName, roleLabel: ROLE_LABEL[s.role], role: s.role }} orgName={s.orgName} dataMode={s.dataMode} aiMode={aiModeLabel()} mailSimulated={s.isDemo || mailMode() === "SIMULATION"} billing={billing}>
+    <RealShell user={{ name: s.userName, roleLabel: ROLE_LABEL[s.role], role: s.role }} orgName={s.orgName} dataMode={s.dataMode} aiMode="IA do Jett" mailSimulated={s.isDemo || mailMode() === "SIMULATION"} billing={billing}>
       <Suspense fallback={<p className="text-sm text-ink-3">Carregando…</p>}>{children}</Suspense>
     </RealShell>
   );

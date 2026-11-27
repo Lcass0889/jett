@@ -3,6 +3,7 @@ import { body } from "@/server/http";
 import { adminRoute } from "@/server/admin/http";
 import { forbidden } from "@/server/errors";
 import { platformCommand, runPlatformCommand } from "@/server/billing/platform";
+import { adminSetChat, testPlatformAi, testPlatformMail } from "@/server/admin/services";
 import { adminCreateStore, adminResetStoreOwnerPassword, changeAdminPassword, createAdminUser, savePlatformSettings, setAdminActive } from "@/server/admin/service";
 
 const own = z.discriminatedUnion("type", [
@@ -11,6 +12,9 @@ const own = z.discriminatedUnion("type", [
   z.object({ type: z.literal("saveSettings"), settings: z.unknown() }),
   z.object({ type: z.literal("createAdmin"), admin: z.unknown() }),
   z.object({ type: z.literal("setAdminActive"), id: z.string(), active: z.boolean() }),
+  z.object({ type: z.literal("testAi") }),
+  z.object({ type: z.literal("testMail") }),
+  z.object({ type: z.literal("setChat"), orgId: z.string(), chat: z.unknown() }),
   z.object({ type: z.literal("changePassword"), current: z.string().min(1, "Informe a senha atual").max(200), next: z.string().min(1).max(200) }),
 ]);
 
@@ -35,6 +39,12 @@ export const POST = adminRoute(async ({ req, admin }) => {
       case "setAdminActive":
         await setAdminActive(admin, c.id, c.active);
         return { ok: true, message: c.active ? "Acesso reativado." : "Acesso desativado." };
+      case "testAi":
+        return { ok: true, message: await testPlatformAi() };
+      case "testMail":
+        return { ok: true, message: await testPlatformMail(admin.email) };
+      case "setChat":
+        return { ok: true, message: await adminSetChat(admin.email, c.orgId, c.chat) };
       case "changePassword":
         await changeAdminPassword(admin, c.current, c.next);
         return { ok: true, message: "Senha trocada. Entre de novo com a senha nova." };

@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { ArrowLeft, Copy, KeyRound } from "lucide-react";
-import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, Field, Input, KeyValue, Modal, Notice, PageHeader, Table, Td, Th, Tr, useToast } from "@/components/ui";
+import { useState, useSyncExternalStore } from "react";
+import { ArrowLeft, Copy, KeyRound, MessageCircle } from "lucide-react";
+import { Badge, Button, Card, CardBody, CardHeader, Checkbox, ConfirmDialog, Field, Input, KeyValue, Modal, Notice, PageHeader, Table, Td, Th, Tr, useToast } from "@/components/ui";
 import { formatBRL } from "@/lib/money";
 import { DEFAULT_PLAN, METHOD_LABEL, monthlyValueOf, priceOf, type Cycle, type PayMethod, type PlanId, planOf } from "@/lib/plans";
 import { useAdminEnv } from "../../../_components/env";
@@ -13,6 +13,7 @@ import { nextStep } from "../StoresView";
 export type StoreInvoice = { id: string; number: string; description: string; amountCents: number; status: string; dueDate: string; paidAt: string | null; confirmedBy: string | null; method: string };
 export type StoreDetailData = {
   org: { id: string; name: string; slug: string; createdAt: string; dataMode: string };
+  chat: { enabled: boolean; greeting: string; autoRegister: boolean };
   sub: { plan: PlanId; cycle: Cycle; status: string; periodStart: string | null; periodEnd: string | null; trialEndsAt: string | null; cancelAtPeriodEnd: boolean; cancelReason: string | null; method: string | null; billingEmail: string | null; billingDocument: string | null; internalNote: string | null; nextPlan: PlanId | null; nextCycle: Cycle | null };
   invoices: StoreInvoice[];
   members: { name: string; email: string; role: string; active: boolean; since: string }[];
@@ -22,6 +23,7 @@ export type StoreDetailData = {
   receivedCents: number;
 };
 
+const noSubscribe = () => () => {};
 const ROLE: Record<string, string> = { ADMIN: "Administrador", GESTOR: "Gestor", OPERADOR: "Operador" };
 
 export function StoreView({ d }: { d: StoreDetailData }) {
@@ -185,6 +187,8 @@ export function StoreView({ d }: { d: StoreDetailData }) {
         </CardBody>
       </Card>
 
+      <ChatCard orgId={d.org.id} slug={d.org.slug} chat={d.chat} />
+
       <Card>
         <CardHeader title="Faturas" />
         {d.invoices.length === 0 ? (
@@ -312,5 +316,60 @@ export function StoreView({ d }: { d: StoreDetailData }) {
         </Modal>
       )}
     </div>
+  );
+}
+
+/** Chat do site da loja: ligado e ajustado pela equipe do Jett (a loja só vê o link e o código para o site). */
+function ChatCard({ orgId, slug, chat }: { orgId: string; slug: string; chat: StoreDetailData["chat"] }) {
+  const { cmd, pending } = useAdminCmd();
+  const { demo } = useAdminEnv();
+  const toast = useToast();
+  const [greeting, setGreeting] = useState(chat.greeting);
+  const set = (patch: Partial<StoreDetailData["chat"]>) => cmd({ type: "setChat", orgId, chat: patch });
+  const origin = useSyncExternalStore(noSubscribe, () => window.location.origin, () => "");
+  const url = `${demo ? "" : origin}/chat/${slug}`;
+  return (
+    <Card>
+      <CardHeader
+        title="Chat do site"
+        subtitle="Página em que os clientes da loja conversam com a assistente. A loja vê o link e o código para colocar no site dela, mas não mexe aqui."
+        icon={<MessageCircle className="size-4" />}
+        actions={<Badge tone={chat.enabled ? "success" : "neutral"}>{chat.enabled ? "Ligado" : "Desligado"}</Badge>}
+      />
+      <CardBody className="space-y-4">
+        <Field label="Mensagem de boas-vindas (opcional)" htmlFor="ch-greet" hint="Em branco: a assistente se apresenta com o nome da loja.">
+          <div className="flex gap-2">
+            <Input id="ch-greet" value={greeting} maxLength={300} onChange={(e) => setGreeting(e.target.value)} />
+            <Button variant="secondary" disabled={pending || greeting === chat.greeting} onClick={() => set({ greeting })}>
+              Salvar
+            </Button>
+          </div>
+        </Field>
+        <Checkbox
+          label="Cadastrar clientes automaticamente"
+          hint="Quem informar e-mail ou telefone no chat entra em Clientes da loja. Pedidos só aparecem depois que a equipe da loja confirmar a identidade."
+          checked={chat.autoRegister}
+          onChange={(v) => !pending && set({ autoRegister: v })}
+        />
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-canvas px-3 py-2 text-sm">
+          <span className="text-ink-3">Link:</span>
+          <code className="min-w-0 break-all font-mono text-ink">{url}</code>
+          <Button size="sm" variant="ghost" icon={<Copy className="size-3.5" />} onClick={() => navigator.clipboard?.writeText(url).then(() => toast("Link copiado.", "success"))}>
+            Copiar
+          </Button>
+        </div>
+        <div className="flex justify-end">
+          {chat.enabled ? (
+            <Button variant="danger" disabled={pending} onClick={() => set({ enabled: false })}>
+              Desligar chat
+            </Button>
+          ) : (
+            <Button disabled={pending} onClick={() => set({ enabled: true })}>
+              Ligar chat do site
+            </Button>
+          )}
+        </div>
+      </CardBody>
+    </Card>
   );
 }

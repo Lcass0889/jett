@@ -43,5 +43,6 @@ export const ACTION_LABEL: Record<string, string> = {
   "plataforma.cortesia": "Cortesia (equipe)",
   "plataforma.acesso_temporario": "Acesso temporário (equipe)",
   "plataforma.suspender": "Suspensa (equipe)",
+  "plataforma.chat": "Chat do site alterado (equipe)",
   "auth.login": "Entrou no sistema",
 };

@@ -49,7 +49,7 @@ export type MReal = {
   chatSessions: MChatSession[];
   ai: { provider: "DEMO" | "ANTHROPIC" | "OPENAI"; model: string; keyStatus: "AUSENTE" | "CONFIGURADA"; monthlyLimitCents: number; usedCents: number; customerChatEnabled: boolean; lastTest: MTest | null };
   mail: { provider: "SIMULACAO" | "RESEND" | "SMTP"; fromName: string; fromEmail: string; replyTo: string; domain: string; dns: MDns[]; keyStatus: "AUSENTE" | "CONFIGURADA"; dailyLimit: number; sentToday: number; lastTest: MTest | null };
-  chat: { enabled: boolean; slug: string; greeting: string };
+  chat: { enabled: boolean; slug: string; greeting: string; autoRegister?: boolean };
   privacy: { controllerName: string; dpoName: string; dpoEmail: string; retentionMonths: number; policyVersion: string; policyUpdatedAt: string; published: boolean };
 };
 
@@ -345,6 +345,13 @@ export function mailIsLive(r: MReal) {
   return r.mail.provider !== "SIMULACAO" && r.mail.keyStatus === "CONFIGURADA" && r.mail.dns.every((d) => d.status === "VERIFICADO") && !!r.mail.lastTest?.ok;
 }
 
+/** Painel de administração do Jett: liga/ajusta o chat do site da loja (a loja não mexe nisso). */
+export function adminSaveChat(s: MockState, patch: { enabled?: boolean; greeting?: string; autoRegister?: boolean }) {
+  const c = real(s).chat;
+  Object.assign(c, patch);
+  audit(s, "integracao.chat", "Chat do site", `${c.enabled ? "Ligado" : "Desligado"} pela equipe do Jett`, "SYSTEM");
+}
+
 export function saveChat(s: MockState, patch: Partial<MReal["chat"]>) {
   assertCan(s, "settings:write", "Gestores e administradores configuram o chat.");
   const c = real(s).chat;
@@ -573,9 +580,9 @@ export function goLiveChecklist(s: MockState): GoLiveItem[] {
   return [
     { key: "equipe", title: "Convidar a equipe", detail: acceptedInvites ? `${acceptedInvites} convite(s) aceito(s). Cada pessoa cria a própria senha.` : "Cada pessoa recebe um convite e cria a própria senha; ninguém usa conta compartilhada.", done: acceptedInvites > 0, who: "SISTEMA", href: `${B}/configuracoes?tab=usuarios` },
     { key: "privacidade", title: "Publicar a política de privacidade", detail: r.privacy.published ? `Versão ${r.privacy.policyVersion} publicada.` : "Nome do encarregado (LGPD), e-mail de contato e prazo de guarda dos dados.", done: r.privacy.published, who: "SISTEMA", href: `${B}/configuracoes?tab=privacidade` },
-    { key: "ia", title: "Conectar a IA real", detail: aiIsLive(r) ? `${(AI_MODELS[r.ai.provider].find((m) => m.value === r.ai.model)?.label ?? r.ai.model).split(" — ")[0]} conectado, com limite de gasto mensal.` : "Escolher o provedor e o modelo, definir limite de gasto e testar a conexão.", done: aiIsLive(r), who: "SISTEMA", href: `${B}/configuracoes?tab=integracoes` },
-    { key: "email", title: "Ligar o envio de e-mail", detail: mailIsLive(r) ? `Enviando como ${r.mail.fromEmail}.` : "Provedor de envio, domínio verificado (SPF, DKIM, DMARC) e e-mail de teste.", done: mailIsLive(r), who: "SISTEMA", href: `${B}/configuracoes?tab=integracoes` },
-    { key: "chat", title: "Abrir o chat para clientes", detail: r.chat.enabled ? `Ativo em /chat/${r.chat.slug}.` : "Endereço público do chat e código para colocar no seu site.", done: r.chat.enabled, who: "SISTEMA", href: `${B}/configuracoes?tab=integracoes` },
+    { key: "ia", title: "IA no atendimento", detail: "Incluída no plano: a equipe do Jett deixa ligada e cuida da parte técnica.", done: true, who: "SISTEMA", href: `${B}/configuracoes?tab=integracoes` },
+    { key: "email", title: "Envio de e-mail", detail: "Incluído no plano: confirmações, pós-venda e campanhas saem prontos, sem configurar nada.", done: true, who: "SISTEMA", href: `${B}/configuracoes?tab=integracoes` },
+    { key: "chat", title: "Abrir o chat para clientes", detail: r.chat.enabled ? `Ativo em /chat/${r.chat.slug}. Link e código para o site em Integrações.` : "A equipe do Jett liga o chat do site e você recebe o link e o código para o seu site.", done: r.chat.enabled, who: "SISTEMA", href: `${B}/configuracoes?tab=integracoes` },
     { key: "hospedagem", title: "Hospedar com HTTPS e backup", detail: "Hospedagem, banco de dados e domínio contratados. As chaves de IA e e-mail ficam no servidor, nunca no navegador.", done: false, who: "VOCE" },
     { key: "dados", title: "Trocar os dados fictícios pelos reais", detail: "Produtos, saldos e clientes importados por planilha (CSV), no lugar dos dados de demonstração.", done: false, who: "VOCE", href: `${B}/inventario?tab=produtos` },
   ];

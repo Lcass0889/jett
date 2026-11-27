@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
-import { FlaskConical, KeyRound, LogOut, Sparkles, Workflow } from "lucide-react";
+import { FlaskConical, KeyRound, LogOut, Workflow } from "lucide-react";
 import Link from "next/link";
 import { cx } from "@/components/ui";
 import { AppShell, type SearchResult, type ShellNotification } from "./AppShell";
@@ -174,9 +174,6 @@ function Inner({ user, orgName, dataMode, aiMode, billing, children }: { user: U
                   Dados demonstrativos
                 </Badge>
               )}
-              <Badge tone="purple" icon={<Sparkles className="size-3.5" />} className="hidden 2xl:inline-flex">
-                {aiMode.startsWith("IA simulada") ? "IA simulada" : "IA via provedor"}
-              </Badge>
             </span>
           }
           notifications={notifications}
@@ -197,7 +194,7 @@ function Inner({ user, orgName, dataMode, aiMode, billing, children }: { user: U
           }
           assistant={(open, close) => (
             <AssistantDrawer open={open} onClose={close}>
-              <AssistantPanel className="flex-1" messages={messages} onSend={(t) => send(t)} loading={loading} suggestions={STAFF_SUGGESTIONS} modeLabel={`${aiMode} — dados consultados com as permissões do seu perfil.`} />
+              <AssistantPanel className="flex-1" messages={messages} onSend={(t) => send(t)} loading={loading} suggestions={STAFF_SUGGESTIONS} modeLabel="Dados consultados com as permissões do seu perfil." />
             </AssistantDrawer>
           )}
         >

@@ -12,7 +12,6 @@ import { formatDate, formatDateTime } from "@/lib/dates";
 import { INTENT_LABEL, normalize } from "@/lib/ai-intents";
 import { AGENTS, type AgentId } from "@/lib/agents";
 import { api, useAction } from "@/lib/api";
-import { useAssistant } from "@/components/shell/RealShell";
 import { useArrivals } from "@/components/use-arrivals";
 
 type Any = any; // dados serializados do servidor
@@ -63,7 +62,6 @@ export function AtendimentoView({ tab, list, conv, customers, novaOpen }: { tab:
   }, [router]);
   const [q, setQ] = useState("");
   const { run, pending } = useAction();
-  const { modeLabel } = useAssistant();
   const items = useMemo(() => {
     const n = normalize(q);
     return (list.items as Any[]).filter((c) => !n || normalize(`${c.subject ?? ""} ${nameOf(c)} ${c.messages?.[0]?.content ?? ""}`).includes(n));
@@ -75,7 +73,7 @@ export function AtendimentoView({ tab, list, conv, customers, novaOpen }: { tab:
     <div className="mx-auto max-w-[1500px]">
       <PageHeader
         title="Atendimento inteligente"
-        subtitle={`A IA responde o que é simples e passa para a equipe o que precisa de uma pessoa. Nesta versão, WhatsApp e e-mail são registros locais, sem integração real (${modeLabel.toLowerCase()}).`}
+        subtitle="A IA responde o que é simples e passa para a equipe o que precisa de uma pessoa."
         actions={
           <Button icon={<MessageSquarePlus className="size-4" />} onClick={() => setQuery({ nova: "1" })}>
             Nova conversa

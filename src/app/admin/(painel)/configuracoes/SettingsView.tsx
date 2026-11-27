@@ -1,18 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { Copy, UserPlus } from "lucide-react";
+import { Bot, Copy, Mail, Send, UserPlus, Zap } from "lucide-react";
 import { Badge, Button, Card, CardBody, CardHeader, Field, Input, Modal, Notice, PageHeader, Table, Td, Th, Tr, useToast } from "@/components/ui";
 import { formatBRL } from "@/lib/money";
 import { PLAN_IDS, priceOf, type Plan, type PlanId } from "@/lib/plans";
 import { ChangePassword } from "../../_components/ChangePassword";
 import { fmtDateTime, useAdminCmd } from "../../_components/shared";
+import { useAdminEnv } from "../../_components/env";
 
 export type SettingsData = {
   settings: { pixKey: string; pixHolder: string; contact: string };
   admins: { id: string; name: string; email: string; active: boolean; lastLoginAt: string | null }[];
   mode: string;
   plans: Record<PlanId, Plan>;
+  services: { ai: { live: boolean; provider: string; model: string; keyFound: boolean }; mail: { live: boolean; host: string | null; from: string | null } };
 };
 
 export function SettingsView({ d, meId }: { d: SettingsData; meId: string }) {
@@ -56,6 +58,8 @@ export function SettingsView({ d, meId }: { d: SettingsData; meId: string }) {
           </form>
         </CardBody>
       </Card>
+
+      <ServicesCard sv={d.services} />
 
       <Card>
         <CardHeader title="Plano" subtitle="Plano único, mensal. Preço e limites atuais. Para mudar, peça ao Claude: eles ficam no código (src/lib/plans.ts) e valem para o site e para o sistema." />
@@ -187,5 +191,64 @@ export function SettingsView({ d, meId }: { d: SettingsData; meId: string }) {
         </Modal>
       )}
     </div>
+  );
+}
+
+/** IA e e-mail: valem para todas as lojas (já vêm no plano). A loja não vê nem altera nada disso. */
+function ServicesCard({ sv }: { sv: SettingsData["services"] }) {
+  const { cmd, pending } = useAdminCmd();
+  const { demo } = useAdminEnv();
+  const where = demo ? "no servidor da hospedagem" : "na Vercel → Settings → Environment Variables (depois, um novo deploy)";
+  return (
+    <Card>
+      <CardHeader title="IA e e-mail" subtitle="Incluídos no plano e iguais para todas as lojas. As lojas não veem nem mexem nesta parte." />
+      <CardBody>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div className="space-y-3 rounded-xl border border-line-2 p-4">
+            <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">
+              <Bot className="size-4" /> IA no atendimento
+              <Badge tone={sv.ai.live ? "success" : "warning"}>{sv.ai.live ? "Ligada" : "Modo demonstração"}</Badge>
+            </p>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+              <dt className="text-ink-3">Provedor</dt>
+              <dd className="text-ink">{sv.ai.provider}</dd>
+              <dt className="text-ink-3">Modelo</dt>
+              <dd className="break-all text-ink">{sv.ai.model || "—"}</dd>
+              <dt className="text-ink-3">Chave</dt>
+              <dd>{sv.ai.keyFound ? <Badge tone="success">Encontrada no servidor</Badge> : <Badge tone="warning">Não encontrada</Badge>}</dd>
+            </dl>
+            {!sv.ai.live && <p className="text-[13px] text-ink-2">Sem a IA ligada, as lojas recebem respostas prontas do sistema e as conversas difíceis vão para a equipe delas.</p>}
+            <Button size="sm" variant="secondary" icon={<Zap className="size-4" />} disabled={pending} onClick={() => cmd({ type: "testAi" })}>
+              Testar a IA
+            </Button>
+          </div>
+          <div className="space-y-3 rounded-xl border border-line-2 p-4">
+            <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">
+              <Mail className="size-4" /> Envio de e-mail
+              <Badge tone={sv.mail.live ? "success" : "warning"}>{sv.mail.live ? "Enviando de verdade" : "Simulação"}</Badge>
+            </p>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+              <dt className="text-ink-3">Servidor</dt>
+              <dd className="break-all text-ink">{sv.mail.host ?? "—"}</dd>
+              <dt className="text-ink-3">Remetente</dt>
+              <dd className="break-all text-ink">{sv.mail.from ?? "—"}</dd>
+            </dl>
+            <p className="text-[13px] text-ink-2">Usado nos e-mails das lojas (confirmações, campanhas) e nas cobranças do Jett.</p>
+            <Button size="sm" variant="secondary" icon={<Send className="size-4" />} disabled={pending} onClick={() => cmd({ type: "testMail" })}>
+              Enviar e-mail de teste para mim
+            </Button>
+          </div>
+        </div>
+        <p className="mt-4 text-xs text-ink-3">
+          Chaves e senhas ficam guardadas {where} e nunca aparecem nesta tela.
+          {!demo && (
+            <>
+              {" "}
+              Variáveis: <code>AI_MODE</code>, <code>AI_PROVIDER</code>, <code>AI_MODEL</code>, <code>AI_API_KEY</code>; <code>MAIL_MODE</code>, <code>SMTP_HOST</code>, <code>SMTP_USER</code>, <code>SMTP_PASS</code>, <code>MAIL_FROM</code>.
+            </>
+          )}
+        </p>
+      </CardBody>
+    </Card>
   );
 }

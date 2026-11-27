@@ -4,6 +4,7 @@
  * Mostra assinatura, uso e equipe das lojas; nunca os dados dos clientes delas.
  */
 import { z } from "zod";
+import { chatOf, platformServices } from "./services";
 import { prisma } from "../db";
 import { AppError, badRequest, conflict, notFound } from "../errors";
 import { hashPassword, verifyPassword } from "../auth/session-core";
@@ -127,6 +128,7 @@ export async function adminStoreDetail(id: string) {
   ]);
   return {
     org: { id: org.id, name: org.name, slug: org.slug, createdAt: org.createdAt, dataMode: dataModeOf(org.settings) },
+    chat: chatOf(org.settings),
     sub,
     invoices,
     members: members.map((m) => ({ name: m.user.name, email: m.user.email, role: m.role, active: m.active && m.user.active, since: m.createdAt })),
@@ -187,7 +189,7 @@ export async function adminSettings() {
     getPlatformSettings(),
     prisma.adminUser.findMany({ orderBy: { createdAt: "asc" }, select: { id: true, name: true, email: true, active: true, lastLoginAt: true, createdAt: true } }),
   ]);
-  return { settings, admins, mode: billingMode(), plans: PLANS };
+  return { settings, admins, mode: billingMode(), plans: PLANS, services: platformServices() };
 }
 
 export { savePlatformSettings };
