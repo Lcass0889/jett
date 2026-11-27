@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
-import { Building2, FlaskConical, KeyRound, LogOut, Sparkles, Workflow } from "lucide-react";
+import { FlaskConical, KeyRound, LogOut, Sparkles, Workflow } from "lucide-react";
 import Link from "next/link";
 import { cx } from "@/components/ui";
 import { AppShell, type SearchResult, type ShellNotification } from "./AppShell";
@@ -16,8 +16,6 @@ import type { NavEntry, NavSubitem } from "./AppShell";
 
 /** Agentes da loja: aparece logo depois do Atendimento. */
 const EXTRA_NAV: NavEntry[] = [{ href: "/agentes", label: "Agentes", icon: Workflow, after: "/atendimento" }];
-/** Painel da plataforma: só para a equipe do Jett (PLATFORM_ADMIN_EMAILS). */
-const PLATFORM_NAV: NavEntry = { href: "/plataforma", label: "Plataforma", icon: Building2, after: "/configuracoes" };
 
 export type ShellBilling = { status: string; trialDaysLeft: number | null; graceEndsAt: string | null; locked: boolean; cancelAt: string | null };
 
@@ -33,11 +31,11 @@ export const useCurrentUser = () => useContext(UCtx)!;
 const MailCtx = createContext<boolean>(true);
 export const useMailSimulated = () => useContext(MailCtx);
 
-export function RealShell({ user, orgName, dataMode, aiMode, mailSimulated = true, billing, platformAdmin, children }: { user: UserCtx; orgName: string; dataMode: string; aiMode: string; mailSimulated?: boolean; billing?: ShellBilling; platformAdmin?: boolean; children: ReactNode }) {
+export function RealShell({ user, orgName, dataMode, aiMode, mailSimulated = true, billing, children }: { user: UserCtx; orgName: string; dataMode: string; aiMode: string; mailSimulated?: boolean; billing?: ShellBilling; children: ReactNode }) {
   return (
     <ToastProvider>
       <MailCtx.Provider value={mailSimulated}>
-        <Inner user={user} orgName={orgName} dataMode={dataMode} aiMode={aiMode} billing={billing} platformAdmin={platformAdmin}>
+        <Inner user={user} orgName={orgName} dataMode={dataMode} aiMode={aiMode} billing={billing}>
           {children}
         </Inner>
       </MailCtx.Provider>
@@ -45,7 +43,7 @@ export function RealShell({ user, orgName, dataMode, aiMode, mailSimulated = tru
   );
 }
 
-function Inner({ user, orgName, dataMode, aiMode, billing, platformAdmin, children }: { user: UserCtx; orgName: string; dataMode: string; aiMode: string; billing?: ShellBilling; platformAdmin?: boolean; children: ReactNode }) {
+function Inner({ user, orgName, dataMode, aiMode, billing, children }: { user: UserCtx; orgName: string; dataMode: string; aiMode: string; billing?: ShellBilling; children: ReactNode }) {
   const pathname = usePathname();
   const mailSim = useMailSimulated();
   const [notifications, setNotifications] = useState<ShellNotification[]>([]);
@@ -162,7 +160,7 @@ function Inner({ user, orgName, dataMode, aiMode, billing, platformAdmin, childr
           shortLabels
           autoCollapse
           navSubitems={navSubitems}
-          extraNav={platformAdmin ? [...EXTRA_NAV, PLATFORM_NAV] : EXTRA_NAV}
+          extraNav={EXTRA_NAV}
           banner={billing ? <BillingBanner b={billing} admin={user.role === "ADMIN"} /> : undefined}
           orgName={orgName}
           userName={user.name}

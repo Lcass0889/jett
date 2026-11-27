@@ -16,13 +16,14 @@ import {
   subscribe,
   syncSubscription,
 } from "@/server/billing/service";
-import { platformOverview, runPlatformCommand } from "@/server/billing/platform";
+import { runPlatformCommand } from "@/server/billing/platform";
+import { adminCreateStore, adminOverview, adminStoreDetail, adminStores, changeAdminPassword, createAdminUser, setAdminActive } from "@/server/admin/service";
+import { billingPix, savePlatformSettings } from "@/server/admin/settings";
 import { startSignup, verifySignup } from "@/server/services/signup";
 import { requestPasswordReset, resetPassword } from "@/server/services/password-reset";
 import { runAgentCommand } from "@/server/agents/config";
 import { createLabConversation } from "@/server/agents/lab";
 import { PLANS, priceOf } from "@/lib/plans";
-import type { SessionInfo } from "@/server/auth/session";
 import { makeOrg, type OrgFx } from "./helpers";
 
 const DAY = 86_400_000;
@@ -196,30 +197,79 @@ describe("Esqueci minha senha", () => {
   });
 });
 
-describe("Painel da plataforma", () => {
-  it("só a equipe do Jett entra; ativa loja do beta como paga e confirma Pix", async () => {
-    const fx = await makeOrg("Beta");
-    const me = await prisma.user.findUniqueOrThrow({ where: { id: fx.gestor.userId! } });
-    const session = { ...fx.gestor, userEmail: me.email } as SessionInfo;
-    await expect(platformOverview(session)).rejects.toThrow(/equipe do Jett/);
-    process.env.PLATFORM_ADMIN_EMAILS = `outra@x.test, ${me.email.toUpperCase()}`;
-    const r = await runPlatformCommand(session, { type: "activatePaid", orgId: fx.org.id, plan: "PROFISSIONAL", cycle: "MENSAL", note: "cliente do beta" });
+describe("Painel de administração (/admin)", () => {
+  it("ações da equipe: ativar loja do beta como paga, confirmar Pix, acesso temporário, cortesia e suspensão", async () => {
+    const fx = await makeOrg("Beta", { paid: false });
+    const actor = { email: "equipe@jett.test" };
+    const r = await runPlatformCommand(actor, { type: "activatePaid", orgId: fx.org.id, plan: "PROFISSIONAL", cycle: "MENSAL", note: "cliente do beta" });
     expect(r.message).toContain("ativa");
-    const s = await sub(fx);
-    expect(s.status).toBe("ATIVA");
-    const [paid] = await invoices(fx);
-    expect(paid).toMatchObject({ status: "PAGA", amountCents: PLANS.PROFISSIONAL.monthlyCents });
-    expect(paid.confirmedBy).toContain(me.email);
+    expect((await sub(fx)).status).toBe("ATIVA");
+    const paid = (await invoices(fx)).find((i) => i.status === "PAGA")!;
+    expect(paid).toMatchObject({ amountCents: PLANS.PROFISSIONAL.monthlyCents });
+    expect(paid.confirmedBy).toContain(actor.email);
 
     const open = await prisma.invoice.create({ data: { organizationId: fx.org.id, number: `T2-${Date.now()}`, description: "renovação", amountCents: 29900, method: "PIX", dueDate: ahead(3) } });
-    await runPlatformCommand(session, { type: "confirmInvoice", invoiceId: open.id });
+    await runPlatformCommand(actor, { type: "confirmInvoice", invoiceId: open.id });
     expect((await prisma.invoice.findUniqueOrThrow({ where: { id: open.id } })).status).toBe("PAGA");
 
-    await runPlatformCommand(session, { type: "extendTrial", orgId: fx.org.id, days: 7 });
+    await runPlatformCommand(actor, { type: "extendTrial", orgId: fx.org.id, days: 7 });
     expect((await sub(fx)).status).toBe("TESTE");
     await setSub(fx, { trialEndsAt: ago(1) });
     expect((await syncSubscription(fx.org.id)).status).toBe("SUSPENSA");
-    const view = await platformOverview(session);
-    expect(view.rows.some((x) => x.id === fx.org.id)).toBe(true);
+
+    await runPlatformCommand(actor, { type: "courtesy", orgId: fx.org.id, until: null });
+    expect(await sub(fx)).toMatchObject({ status: "CORTESIA", periodEnd: null });
+    await expect(assertWritable(fx.org.id)).resolves.toBeUndefined();
+    await runPlatformCommand(actor, { type: "suspend", orgId: fx.org.id, reason: "teste" });
+    await expect(assertWritable(fx.org.id)).rejects.toMatchObject({ status: 402 });
+
+    const detail = await adminStoreDetail(fx.org.id);
+    expect(detail.events.some((e) => e.action === "plataforma.suspender")).toBe(true);
+    expect(detail.members.length).toBe(3);
+  });
+
+  it("criar loja pelo painel: aguardando pagamento, já paga (beta) ou cortesia; senha temporária uma vez", async () => {
+    const admin = { adminId: "x", name: "Equipe", email: "equipe@jett.test", mustChangePassword: false };
+    const stamp = Date.now();
+    const pend = await adminCreateStore(admin, { name: `Loja Pendente ${stamp}`, adminName: "Ana Dona", adminEmail: `pend-${stamp}@loja.test`, plan: "ESSENCIAL", cycle: "ANUAL", access: "PENDENTE" });
+    expect(pend.tempPassword).toBeTruthy();
+    const ps = await prisma.subscription.findUniqueOrThrow({ where: { organizationId: pend.orgId } });
+    expect(ps).toMatchObject({ status: "PENDENTE", plan: "ESSENCIAL", cycle: "ANUAL" });
+    const pinv = await prisma.invoice.findMany({ where: { organizationId: pend.orgId, status: "ABERTA" } });
+    expect(pinv).toHaveLength(1);
+    expect(pinv[0].amountCents).toBe(priceOf("ESSENCIAL", "ANUAL"));
+
+    const beta = await adminCreateStore(admin, { name: `Loja Beta ${stamp}`, adminName: "Bia Beta", adminEmail: `beta-${stamp}@loja.test`, plan: "PROFISSIONAL", cycle: "MENSAL", access: "PAGA", amountCents: 19900, note: "beta" });
+    expect((await prisma.subscription.findUniqueOrThrow({ where: { organizationId: beta.orgId } })).status).toBe("ATIVA");
+    expect((await prisma.invoice.findFirstOrThrow({ where: { organizationId: beta.orgId, status: "PAGA" } })).amountCents).toBe(19900);
+
+    const free = await adminCreateStore(admin, { name: `Loja Cortesia ${stamp}`, adminName: "Caio", adminEmail: `cort-${stamp}@loja.test`, plan: "COMPLETO", cycle: "MENSAL", access: "CORTESIA" });
+    expect((await prisma.subscription.findUniqueOrThrow({ where: { organizationId: free.orgId } })).status).toBe("CORTESIA");
+    expect(await prisma.invoice.count({ where: { organizationId: free.orgId } })).toBe(0);
+
+    // a loja criada pelo painel é REAL e aparece na lista e na visão geral
+    const list = await adminStores({ q: `Loja Beta ${stamp}` });
+    expect(list.map((x) => x.id)).toEqual([beta.orgId]);
+    const ov = await adminOverview();
+    expect(ov.counts.paying).toBeGreaterThanOrEqual(1);
+    expect(ov.pendingInvoices.some((i) => i.orgId === pend.orgId)).toBe(true);
+  });
+
+  it("configurações: Pix salvo no painel vale para as faturas; equipe do painel e troca de senha", async () => {
+    await savePlatformSettings("equipe@jett.test", { pixKey: "12.345.678/0001-90", pixHolder: "Jett Tecnologia", contact: "(11) 90000-0000" });
+    expect(await billingPix()).toEqual({ key: "12.345.678/0001-90", holder: "Jett Tecnologia", contact: "(11) 90000-0000" });
+
+    const stamp = Date.now();
+    const a = await createAdminUser({ name: "Primeira", email: `adm1-${stamp}@jett.test` });
+    await expect(createAdminUser({ name: "Repetida", email: `adm1-${stamp}@jett.test` })).rejects.toThrow(/Já existe/);
+    const row = await prisma.adminUser.findUniqueOrThrow({ where: { email: a.email } });
+    expect(row.mustChangePassword).toBe(true);
+    const me = { adminId: row.id, name: row.name, email: row.email, mustChangePassword: true };
+    await expect(changeAdminPassword(me, "errada", "novaSenhaAdm2026")).rejects.toThrow(/incorreta/);
+    await changeAdminPassword(me, a.tempPassword, "novaSenhaAdm2026");
+    const after = await prisma.adminUser.findUniqueOrThrow({ where: { id: row.id } });
+    expect(await verifyPassword("novaSenhaAdm2026", after.passwordHash)).toBe(true);
+    expect(after.mustChangePassword).toBe(false);
+    await expect(setAdminActive(me, row.id, false)).rejects.toThrow(/próprio acesso/);
   });
 });

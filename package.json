@@ -20,6 +20,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "org:create": "tsx scripts/create-org.ts",
+    "admin:create": "tsx scripts/create-admin.ts",
     "demo:build": "node scripts/build-demo.mjs"
   },
   "dependencies": {

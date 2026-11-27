@@ -39,12 +39,11 @@ BILLING_MODE=manual
 BILLING_PIX_KEY=<sua chave Pix>
 BILLING_PIX_HOLDER=<nome do titular>
 BILLING_CONTACT=<WhatsApp ou e-mail de cobrança>
-PLATFORM_ADMIN_EMAILS=<seu e-mail de acesso ao sistema>
 ```
 
 - A senha do banco vai **só** nessas variáveis (nunca no código).
 - **Sem `MAIL_MODE=smtp` o cadastro pelo site fica fechado em produção** (o código de confirmação precisa chegar por e-mail).
-- `PLATFORM_ADMIN_EMAILS`: quem acessa o **Painel da plataforma** (`/plataforma`).
+- Chave Pix, titular e contato de cobrança são configurados no painel `/admin` (Configurações); as variáveis `BILLING_PIX_*` só servem de valor inicial.
 
 ## 3. Publicar
 
@@ -67,15 +66,21 @@ O Jett conecta direto no banco e não usa essa API; aberta, ela deixaria qualque
 **Alternativa com Docker** (Railway, Render, VPS): use o `Dockerfile`; ele aplica o esquema pela `DIRECT_URL` ao iniciar.
 Não precisa de disco persistente (os dados ficam no Supabase).
 
-## 4. Primeiro acesso e as lojas do beta
+## 4. Painel de administração (/admin) e as lojas do beta
 
-1. **Sua conta de administradora da plataforma:** crie a loja de vocês mesmas (ou use a primeira loja do beta) com
-   `npm run org:create -- --nome "Jett" --slug jett --admin-nome "Seu Nome" --admin-email voce@seudominio.com.br --cortesia`
-   (liberada sem cobrança; mostra uma senha temporária uma vez) e coloque esse e-mail em `PLATFORM_ADMIN_EMAILS`.
-2. **Lojas do beta (já pagaram):** crie cada uma com `npm run org:create` (ou peça para se cadastrarem em `/planos`).
-   Depois, em **Plataforma → Gerenciar → Ativar como paga**, escolha o plano e o valor que elas pagaram.
-   O sistema registra a fatura como paga e abre o período a partir daquele dia.
-3. **Lojas novas:** entram por `/planos` → "Assinar" → código no e-mail → a conta nasce **aguardando pagamento**, com a fatura e a sua chave Pix na tela (e por e-mail). Você recebe um aviso, confere o Pix e clica em **Confirmar pagamento** em `/plataforma`: a loja é liberada na hora.
+O painel do dono do Jett fica em **`/admin`**, com login próprio (separado das lojas):
+visão geral (receita, lojas, pagamentos), lojas, pagamentos e configurações.
+
+1. **Primeiro acesso (uma vez):** `npm run admin:create -- --nome "Seu Nome" --email voce@exemplo.com`
+   com o `.env.supabase` carregado (`set -a; . ./.env.supabase; set +a`). Mostra uma senha temporária uma vez;
+   no primeiro acesso a `/admin/entrar` o painel pede uma senha nova. Outras pessoas: **Configurações → Adicionar pessoa**.
+2. **Chave Pix:** em **Configurações → Recebimento por Pix** (vale na hora para as faturas; não precisa mexer na Vercel).
+3. **Lojas do beta (já pagaram):** **Lojas → Nova loja**, situação "Já pagou", plano e valor recebido.
+   O sistema cria a loja, o acesso do responsável (senha temporária mostrada uma vez) e a fatura paga.
+4. **Lojas novas:** entram por `/planos` → "Assinar" → código no e-mail → a conta nasce **aguardando pagamento**,
+   com a fatura e a sua chave Pix. Você recebe um aviso, confere o Pix e clica em **Confirmar pagamento**
+   (Visão geral ou Pagamentos): a loja é liberada na hora.
+5. **Sua própria loja (se usar o Jett na sua empresa):** **Lojas → Nova loja**, situação "Cortesia".
 
 Nunca rode `npm run db:seed`/`db:reset` em produção (o seed de demonstração é bloqueado em produção).
 
@@ -84,8 +89,8 @@ Nunca rode `npm run db:seed`/`db:reset` em produção (o seed de demonstração 
 | Momento | O que acontece |
 |---|---|
 | Cadastro | a conta nasce **aguardando pagamento** com a 1ª fatura (vence em 3 dias). Nada funciona até o pagamento. |
-| Loja paga o Pix (1ª fatura ou renovação) | você confere no banco e clica **Confirmar pagamento** em `/plataforma`. A loja recebe aviso. |
-| Exceção | em `/plataforma` você pode dar **acesso temporário** (alguns dias) ou **cortesia** (sem cobrança) a uma loja. |
+| Loja paga o Pix (1ª fatura ou renovação) | você confere no banco e clica **Confirmar pagamento** em `/admin`. A loja recebe aviso. |
+| Exceção | em `/admin` você pode dar **acesso temporário** (alguns dias) ou **cortesia** (sem cobrança) a uma loja. |
 | Fatura vence sem pagamento | "pagamento atrasado" com 7 dias de tolerância; depois, só consulta até o pagamento. |
 | Renovação | no fim de cada período o sistema gera a fatura seguinte (vence em 3 dias). |
 | Subir de plano | vale na hora; fatura só da diferença proporcional. |
@@ -106,7 +111,7 @@ provedor (Asaas, Mercado Pago, Pagar.me, Stripe). A troca fica em `src/server/bi
 | **Prazos da cobrança (diário)** | já agendado na Vercel (`vercel.json`). Em outra hospedagem: `curl -X POST -H "Authorization: Bearer $CRON_SECRET" https://SEU-ENDERECO/api/cron/billing` às 8h. Os prazos também são aplicados quando a loja usa o sistema. |
 | **E-mails agendados das lojas** | na Vercel grátis, uma vez por dia (o plano grátis só permite rotinas diárias); no Pro ou em outra hospedagem, a cada 5 min: `.../api/cron/mail`. Os agendados também saem quando alguém abre o MailX. |
 | **Backup diário** | Supabase Pro faz sozinho. Além disso (ou no plano grátis): `DIRECT_URL=... sh scripts/backup-db.sh ./backups 14` e guarde a pasta fora do computador. Teste restaurar de vez em quando. |
-| **Pagamentos** | abra `/plataforma` todo dia útil: "Pagamentos a confirmar". |
+| **Pagamentos** | abra `/admin` todo dia útil: "Pagamentos a confirmar". |
 | **Atualizar o sistema** | nova versão do código → a hospedagem reconstrói a imagem; o esquema é aplicado na subida. Faça um backup antes. |
 | **Custo da IA** | acompanhe no console da Anthropic; ajuste `AI_DAILY_LIMIT`. |
 
@@ -117,7 +122,7 @@ provedor (Asaas, Mercado Pago, Pagar.me, Stripe). A troca fica em `src/server/bi
 - Cadastro pelo site com código de 6 números por e-mail (15 min, 5 tentativas), armadilha para robôs e limite por rede e por e-mail.
 - Permissões por papel verificadas no servidor; cada loja só vê os próprios dados. Só o administrador da loja mexe no plano e na cobrança.
 - Conta suspensa ou cancelada: o servidor recusa qualquer alteração (só consulta) e o chat do site da loja fica fechado.
-- O Painel da plataforma só abre para os e-mails de `PLATFORM_ADMIN_EMAILS` e não mostra dados dos clientes das lojas.
+- O painel `/admin` tem login, senha e sessão próprios (8 h, cookie `SameSite=Strict`), limite de tentativas e troca obrigatória da senha temporária; não mostra dados dos clientes das lojas.
 - Requisições que alteram dados vindas de outros sites são recusadas; HTTPS obrigatório (HSTS) em produção; mockup e contas de demonstração escondidos em produção.
 - Chat público, IA e e-mail: mesmas proteções do piloto (aviso de IA, consentimento, verificação por código, nada sai sem aprovação).
 

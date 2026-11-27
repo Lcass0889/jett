@@ -17,7 +17,7 @@ import { orgSettingsSchema } from "./settings";
 import { CYCLES, PLANS, PLAN_IDS } from "@/lib/plans";
 import { issueFirstInvoice } from "../billing/service";
 import { sendBillingMail } from "../billing/mail";
-import { platformAdmins } from "../billing/mode";
+import { platformNotifyEmails } from "../admin/settings";
 import { billingMode } from "../billing/mode";
 
 const CODE_TTL_MS = 15 * 60_000;
@@ -67,7 +67,7 @@ export async function startSignup(raw: unknown, ip: string) {
   return { id: req.id, email: i.email, devCode: realMail ? undefined : code };
 }
 
-function slugify(name: string) {
+export function slugify(name: string) {
   const s = name
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
@@ -79,7 +79,7 @@ function slugify(name: string) {
   return s.length >= 3 ? s : `loja-${s || "nova"}`;
 }
 
-async function freeSlug(base: string) {
+export async function freeSlug(base: string) {
   for (let n = 1; n < 50; n++) {
     const slug = n === 1 ? base : `${base}-${n}`;
     if (!(await prisma.organization.findUnique({ where: { slug } }))) return slug;
@@ -121,7 +121,7 @@ export async function verifySignup(rawId: unknown, rawCode: unknown, ip: string)
   try {
     await sendBillingMail(result.orgId, "FATURA_NOVA");
     const mail = getMailAdapter();
-    for (const to of platformAdmins())
+    for (const to of await platformNotifyEmails())
       await mail.send({ to, subject: `Nova loja no Jett: ${p.company}`, body: `${p.company} (${r.email}) criou a conta no plano ${PLANS[p.plan].name} ${p.cycle === "ANUAL" ? "anual" : "mensal"} e está aguardando o pagamento.\n\nConfira o Pix e confirme em ${process.env.APP_URL ?? ""}/plataforma`, fromName: "Jett" });
   } catch (e) {
     console.error("[cadastro] aviso não enviado", e);

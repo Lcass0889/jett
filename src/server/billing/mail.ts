@@ -5,7 +5,8 @@
 import { prisma } from "../db";
 import { getMailAdapter } from "../mail/adapter";
 import { GRACE_DAYS } from "@/lib/plans";
-import { manualPix, billingMode } from "./mode";
+import { billingMode } from "./mode";
+import { billingPix } from "../admin/settings";
 
 type Event = "TESTE_ACABANDO" | "TESTE_FIM" | "FATURA_NOVA" | "ATRASADA" | "SUSPENSA" | "CANCELADA";
 
@@ -25,7 +26,7 @@ export async function sendBillingMail(orgId: string, ev: Event, extra: { ate?: D
   const to = await recipients(orgId);
   if (!to.length) return;
   const link = `${process.env.APP_URL ?? ""}/configuracoes?tab=plano`;
-  const pix = billingMode() === "manual" ? manualPix() : null;
+  const pix = billingMode() === "manual" ? await billingPix() : null;
   const open = await prisma.invoice.findFirst({ where: { organizationId: orgId, status: { in: ["ABERTA", "VENCIDA"] } }, orderBy: { dueDate: "asc" } });
   const payLine = open
     ? `\n\nFatura ${open.number}: ${money(open.amountCents)}, vencimento ${fmt(open.dueDate)}.${pix ? `\nPague por Pix para a chave ${pix.key} (${pix.holder}). A confirmação é feita pela nossa equipe em até 1 dia útil.` : ""}`

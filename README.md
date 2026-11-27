@@ -166,7 +166,7 @@ O Jett é vendido por assinatura para várias lojas. Guia de produção: [`docs/
 
 - **Público:** `/planos` (página de venda), `/cadastro` (loja nova com código por e-mail; nasce aguardando o 1º pagamento — não há conta grátis), `/termos`, `/esqueci-senha` e `/redefinir-senha`.
 - **Loja:** Configurações → **Plano e cobrança** (assinar, forma de pagamento, Pix, faturas, troca de plano, cancelamento). O aviso de pagamento pendente/atraso aparece no topo.
-- **Equipe do Jett:** `/plataforma` (e-mails em `PLATFORM_ADMIN_EMAILS`): receita, lojas, confirmar Pix, ativar loja do beta como paga, acesso temporário, cortesia.
+- **Equipe do Jett:** painel **`/admin`** com login próprio (`npm run admin:create` para a primeira pessoa): visão geral (receita, lojas, pagamentos a confirmar), lojas (criar, ativar como paga, cortesia, acesso temporário, suspender, nova senha do responsável), pagamentos e configurações (chave Pix editável, equipe do painel). Código em `src/server/admin/` e `src/app/admin/`.
 - **Regras:** conta nova aguarda o 1º pagamento (o servidor recusa alterações e o chat da loja fecha até o Pix ser confirmado); fatura vencida → 7 dias de tolerância; subir de plano na hora (diferença proporcional), descer na renovação; cancelar no fim do período.
 - **Planos e limites:** `src/lib/plans.ts` (mesma fonte para o sistema e a demonstração). Pessoas na equipe têm limite fixo; IA e e-mails só mostram uso. Essencial = assistente único, sem agentes separados nem laboratório.
 - **Código:** `src/server/billing/` (`service.ts` prazos e faturas, `platform.ts` painel, `mode.ts` manual/simulação, `mail.ts` avisos); bloqueio de escrita em `route()` (`src/server/http.ts`, opção `allowLocked`); agendador `POST /api/cron/billing`.

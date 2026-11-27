@@ -29,7 +29,8 @@ import {
   type PlanId,
   type SubStatus,
 } from "@/lib/plans";
-import { availableMethods, billingMode, manualPix } from "./mode";
+import { availableMethods, billingMode } from "./mode";
+import { billingPix } from "../admin/settings";
 import { sendBillingMail } from "./mail";
 import type { Subscription, Invoice } from "@prisma/client";
 
@@ -282,7 +283,7 @@ export async function billingPage(ctx: Ctx) {
     banner,
     mode: billingMode(),
     methods: availableMethods(),
-    pix: billingMode() === "manual" ? manualPix() : null,
+    pix: billingMode() === "manual" ? await billingPix() : null,
     canManage: ctx.role === "ADMIN",
   };
 }

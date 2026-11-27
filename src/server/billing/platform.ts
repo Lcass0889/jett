@@ -1,73 +1,37 @@
 /**
- * Painel da plataforma: a equipe do Jett (e-mails em PLATFORM_ADMIN_EMAILS) vê as lojas que assinam,
- * confirma pagamentos recebidos por Pix, ativa lojas que pagaram por fora (ex.: clientes do beta),
- * estende testes e dá cortesia. Não mostra dados dos clientes das lojas, só assinatura e uso.
+ * Ações da equipe do Jett sobre a assinatura das lojas (usadas pelo painel /admin):
+ * confirmar Pix, ativar loja que pagou por fora (ex.: beta), trocar plano, cortesia, acesso temporário,
+ * suspender e anotar. Quem chama já verificou o login do painel (src/server/admin/auth.ts).
  */
 import { z } from "zod";
 import { prisma } from "../db";
 import { audit } from "../audit/audit";
-import { forbidden, notFound, badRequest } from "../errors";
-import type { SessionInfo } from "../auth/session";
-import { PLANS, isPlanId, monthlyValueOf, priceOf, type Cycle, type PlanId } from "@/lib/plans";
-import { isPlatformAdmin } from "./mode";
-import { addDaysTo, addMonthsTo, getSubscription, markInvoicePaid, syncSubscription, usageOf, fmtBillingDate } from "./service";
+import { notFound, badRequest } from "../errors";
+import { PLANS, isPlanId, priceOf, type PlanId } from "@/lib/plans";
+import { addDaysTo, addMonthsTo, getSubscription, issueFirstInvoice, markInvoicePaid, syncSubscription, fmtBillingDate } from "./service";
 
-export function assertPlatformAdmin(s: Pick<SessionInfo, "userEmail">) {
-  if (!isPlatformAdmin(s.userEmail)) throw forbidden("Área restrita à equipe do Jett.");
-}
-
-export async function platformOverview(session: SessionInfo) {
-  assertPlatformAdmin(session);
-  const orgs = await prisma.organization.findMany({ orderBy: { createdAt: "asc" }, include: { memberships: { where: { role: "ADMIN", active: true }, include: { user: true }, take: 1 } } });
-  const rows = [];
-  for (const o of orgs) {
-    let dataMode = "DEMO";
-    try {
-      dataMode = JSON.parse(o.settings)?.dataMode ?? "DEMO";
-    } catch {}
-    const sub = await syncSubscription(o.id);
-    const [usage, invoices, lastSession] = await Promise.all([
-      usageOf(o.id),
-      prisma.invoice.findMany({ where: { organizationId: o.id }, orderBy: { issuedAt: "desc" }, take: 12 }),
-      prisma.session.findFirst({ where: { organizationId: o.id }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
-    ]);
-    rows.push({
-      id: o.id,
-      name: o.name,
-      slug: o.slug,
-      dataMode,
-      createdAt: o.createdAt,
-      owner: o.memberships[0] ? { name: o.memberships[0].user.name, email: o.memberships[0].user.email } : null,
-      subscription: sub,
-      usage,
-      invoices,
-      lastAccess: lastSession?.createdAt ?? null,
-    });
-  }
-  // receita só de lojas reais (as organizações de demonstração não pagam)
-  const paying = rows.filter((r) => r.dataMode === "REAL" && (r.subscription.status === "ATIVA" || r.subscription.status === "ATRASADA"));
-  const mrrCents = paying.reduce((a, r) => a + monthlyValueOf(r.subscription.plan as PlanId, r.subscription.cycle as Cycle), 0);
-  const pendingInvoices = rows.flatMap((r) => r.invoices.filter((i) => i.status === "ABERTA" || i.status === "VENCIDA").map((i) => ({ ...i, orgName: r.name })));
-  return { rows, mrrCents, pendingInvoices };
-}
+export type PlatformActor = { email: string };
 
 export const platformCommand = z.discriminatedUnion("type", [
+  /** acesso temporário sem pagamento (exceção) */
   z.object({ type: z.literal("extendTrial"), orgId: z.string(), days: z.number().int().min(1).max(90) }),
   z.object({ type: z.literal("setPlan"), orgId: z.string(), plan: z.string(), cycle: z.enum(["MENSAL", "ANUAL"]) }),
   /** loja que já pagou por fora (ex.: beta): ativa o período e registra a fatura como paga */
   z.object({ type: z.literal("activatePaid"), orgId: z.string(), plan: z.string(), cycle: z.enum(["MENSAL", "ANUAL"]), amountCents: z.number().int().min(0).max(10_000_000).optional(), note: z.string().max(200).optional() }),
-  z.object({ type: z.literal("courtesy"), orgId: z.string(), until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), note: z.string().max(200).optional() }),
+  /** cortesia: sem cobrança até a data (ou sem data de fim) */
+  z.object({ type: z.literal("courtesy"), orgId: z.string(), until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), note: z.string().max(200).optional() }),
+  z.object({ type: z.literal("suspend"), orgId: z.string(), reason: z.string().max(200).optional() }),
   z.object({ type: z.literal("confirmInvoice"), invoiceId: z.string() }),
   z.object({ type: z.literal("cancelInvoice"), invoiceId: z.string() }),
   z.object({ type: z.literal("note"), orgId: z.string(), note: z.string().max(500) }),
 ]);
 export type PlatformCommand = z.infer<typeof platformCommand>;
 
-export async function runPlatformCommand(session: SessionInfo, raw: unknown) {
-  assertPlatformAdmin(session);
+const actorFor = (orgId: string) => ({ orgId, userId: null, actorType: "SYSTEM" as const });
+
+export async function runPlatformCommand(actor: PlatformActor, raw: unknown) {
   const cmd = platformCommand.parse(raw);
-  const who = session.userEmail;
-  const actorFor = (orgId: string) => ({ orgId, userId: session.userId, actorType: "USER" as const });
+  const who = actor.email;
 
   if (cmd.type === "confirmInvoice") {
     const inv = await prisma.invoice.findUnique({ where: { id: cmd.invoiceId } });
@@ -95,12 +59,17 @@ export async function runPlatformCommand(session: SessionInfo, raw: unknown) {
       const base = s.status === "TESTE" && s.trialEndsAt && s.trialEndsAt > now ? s.trialEndsAt : now;
       const until = addDaysTo(base, cmd.days);
       await prisma.subscription.update({ where: { id: s.id }, data: { status: "TESTE", trialEndsAt: until, trialReminderSentAt: null, suspendedAt: null } });
-      await audit(prisma, actorFor(org.id), "plataforma.estender_teste", "Subscription", s.id, { dias: cmd.days, plataforma: who });
-      return { ok: true, message: `Teste da ${org.name} vai até ${fmtBillingDate(until)}.` };
+      await audit(prisma, actorFor(org.id), "plataforma.acesso_temporario", "Subscription", s.id, { dias: cmd.days, plataforma: who });
+      return { ok: true, message: `${org.name}: acesso temporário até ${fmtBillingDate(until)}.` };
     }
     case "setPlan": {
       if (!isPlanId(cmd.plan)) throw badRequest("Plano inválido.");
-      await prisma.subscription.update({ where: { id: s.id }, data: { plan: cmd.plan, cycle: cmd.cycle, nextPlan: null, nextCycle: null } });
+      const updated = await prisma.subscription.update({ where: { id: s.id }, data: { plan: cmd.plan, cycle: cmd.cycle, nextPlan: null, nextCycle: null } });
+      // ainda aguardando o 1º pagamento: a fatura em aberto passa a ser a do plano novo
+      if (s.status === "PENDENTE") {
+        await prisma.invoice.updateMany({ where: { organizationId: org.id, status: { in: ["ABERTA", "VENCIDA"] } }, data: { status: "CANCELADA" } });
+        await issueFirstInvoice(prisma, updated);
+      }
       await audit(prisma, actorFor(org.id), "plataforma.plano", "Subscription", s.id, { plano: cmd.plan, ciclo: cmd.cycle, plataforma: who });
       return { ok: true, message: `${org.name}: plano ${PLANS[cmd.plan].name}.` };
     }
@@ -138,11 +107,17 @@ export async function runPlatformCommand(session: SessionInfo, raw: unknown) {
       return { ok: true, message: `${org.name} ativa no ${PLANS[plan].name} até ${fmtBillingDate(end)}.` };
     }
     case "courtesy": {
-      const until = new Date(`${cmd.until}T23:59:59-03:00`);
-      if (until <= now) throw badRequest("Escolha uma data futura.");
-      await prisma.subscription.update({ where: { id: s.id }, data: { status: "CORTESIA", periodStart: now, periodEnd: until, suspendedAt: null, internalNote: cmd.note ?? s.internalNote } });
+      const until = cmd.until ? new Date(`${cmd.until}T23:59:59-03:00`) : null;
+      if (until && until <= now) throw badRequest("Escolha uma data futura.");
+      await prisma.subscription.update({ where: { id: s.id }, data: { status: "CORTESIA", periodStart: now, periodEnd: until, suspendedAt: null, cancelAtPeriodEnd: false, internalNote: cmd.note ?? s.internalNote } });
+      await prisma.invoice.updateMany({ where: { organizationId: org.id, status: { in: ["ABERTA", "VENCIDA"] } }, data: { status: "CANCELADA" } });
       await audit(prisma, actorFor(org.id), "plataforma.cortesia", "Subscription", s.id, { ate: cmd.until, plataforma: who });
-      return { ok: true, message: `${org.name} em cortesia até ${fmtBillingDate(until)}.` };
+      return { ok: true, message: `${org.name} em cortesia${until ? ` até ${fmtBillingDate(until)}` : " sem data de fim"}.` };
+    }
+    case "suspend": {
+      await prisma.subscription.update({ where: { id: s.id }, data: { status: "SUSPENSA", suspendedAt: now, internalNote: cmd.reason ? `Suspensa: ${cmd.reason}` : s.internalNote } });
+      await audit(prisma, actorFor(org.id), "plataforma.suspender", "Subscription", s.id, { motivo: cmd.reason ?? null, plataforma: who });
+      return { ok: true, message: `${org.name} suspensa (só consulta).` };
     }
     case "note": {
       await prisma.subscription.update({ where: { id: s.id }, data: { internalNote: cmd.note || null } });

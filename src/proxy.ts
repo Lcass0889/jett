@@ -27,6 +27,15 @@ export function proxy(req: NextRequest) {
     return NextResponse.next();
   }
 
+  // painel de administração do Jett: login e cookie próprios (a validação real ocorre no servidor)
+  if (pathname === "/admin" || pathname.startsWith("/admin/")) {
+    if (pathname === "/admin/entrar" || req.cookies.get("jett_admin")) return NextResponse.next();
+    const url = req.nextUrl.clone();
+    url.pathname = "/admin/entrar";
+    url.search = "";
+    return NextResponse.redirect(url);
+  }
+
   if (pathname.startsWith("/mockup")) {
     if (!MOCKUP_ENABLED) return new NextResponse("Não encontrado", { status: 404 });
     return NextResponse.next();

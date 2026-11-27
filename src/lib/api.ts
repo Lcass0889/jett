@@ -24,7 +24,8 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
   } catch {}
   if (!r.ok) {
     const d = data as { error?: string; code?: string } | null;
-    if (r.status === 401 && typeof window !== "undefined") window.location.href = "/login";
+    // sessão expirada: volta para o login certo (painel de administração ou sistema da loja); o próprio login não redireciona
+    if (r.status === 401 && typeof window !== "undefined" && !path.includes("/auth/login")) window.location.href = path.startsWith("/api/admin") ? "/admin/entrar" : "/login";
     throw new ApiError(r.status, d?.error ?? "Falha na operação.", d?.code);
   }
   return data as T;

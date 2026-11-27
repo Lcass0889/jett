@@ -972,3 +972,37 @@ model PasswordReset {
 
   @@index([userId, createdAt])
 }
+
+// ---------------------------------------------------------------- painel de administração do Jett (/admin)
+
+/// Pessoas da equipe do Jett. Separadas dos usuários das lojas: login, senha e sessão próprios.
+model AdminUser {
+  id                 String         @id @default(cuid())
+  name               String
+  email              String         @unique
+  passwordHash       String
+  active             Boolean        @default(true)
+  mustChangePassword Boolean        @default(false)
+  lastLoginAt        DateTime?
+  createdAt          DateTime       @default(now())
+  sessions           AdminSession[]
+}
+
+model AdminSession {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  adminId   String
+  expiresAt DateTime
+  createdAt DateTime  @default(now())
+  admin     AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+}
+
+/// Configurações da plataforma editáveis no painel (ex.: chave Pix que recebe as assinaturas).
+model PlatformSetting {
+  key       String   @id
+  value     String
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+}
