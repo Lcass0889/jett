@@ -15,6 +15,7 @@ prisma/*.db-shm
 .DS_Store
 prisma/stress.db*
 .next-preview/
+.next-loja/
 .next-build/
 .next-final
 .env.supabase

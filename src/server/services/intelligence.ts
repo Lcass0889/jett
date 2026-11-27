@@ -291,6 +291,9 @@ export async function recomputeProductsSafe(orgId: string, productIds: string[])
   } catch (e) {
     console.error("[inteligencia] falha ao recalcular produtos", e);
   }
+  // Todo caminho que muda estoque passa por aqui: avisa a loja virtual conectada (nunca lança erro).
+  const { queueStorePushSafe } = await import("../stores/engine");
+  await queueStorePushSafe(orgId, productIds);
 }
 
 const running = new Map<string, Promise<unknown>>();

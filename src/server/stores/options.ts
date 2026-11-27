@@ -1,0 +1,34 @@
+import { z } from "zod";
+
+/** O que é trocado com a loja. Tudo ligado por padrão; a equipe desliga o que não quiser. */
+export const storeOptionsSchema = z.object({
+  catalog: z.boolean().default(true), // produtos e preços
+  stock: z.boolean().default(true),
+  stockSource: z.enum(["JETT", "LOJA"]).default("JETT"), // quem vale quando os saldos diferem
+  orders: z.boolean().default(true),
+  customers: z.boolean().default(true),
+  fulfillment: z.boolean().default(true),
+  cancellations: z.boolean().default(true),
+  carts: z.boolean().default(true),
+  chat: z.boolean().default(true),
+});
+export type StoreOptions = z.infer<typeof storeOptionsSchema>;
+
+export function parseOptions(raw: string | null | undefined): StoreOptions {
+  try {
+    return storeOptionsSchema.parse(raw ? JSON.parse(raw) : {});
+  } catch {
+    return storeOptionsSchema.parse({});
+  }
+}
+
+export const STORE_OPTION_LABEL: Record<Exclude<keyof StoreOptions, "stockSource">, string> = {
+  catalog: "Produtos e preços",
+  stock: "Estoque",
+  orders: "Pedidos",
+  customers: "Clientes",
+  fulfillment: "Status de entrega",
+  cancellations: "Cancelamentos",
+  carts: "Carrinhos abandonados",
+  chat: "Chat do site na loja",
+};

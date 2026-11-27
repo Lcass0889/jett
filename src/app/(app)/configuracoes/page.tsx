@@ -12,7 +12,7 @@ import { ConfigView } from "./_components/ConfigView";
 
 export const metadata = { title: "Configurações" };
 
-const TABS = ["empresa", "regras", "conhecimento", "aprovacoes", "usuarios", "privacidade", "parametros", "auditoria", "plano"];
+const TABS = ["empresa", "loja", "regras", "conhecimento", "aprovacoes", "usuarios", "privacidade", "parametros", "auditoria", "plano"];
 
 export default async function ConfigPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const s = await pageSession();
@@ -42,7 +42,9 @@ export default async function ConfigPage({ searchParams }: { searchParams: Promi
         users: can(s.role, "users:manage"),
         audit: can(s.role, "audit:read"),
         privacy: can(s.role, "privacy:manage"),
+        inventory: can(s.role, "inventory:write"),
       }}
+      storeNotice={{ ok: sp.conectada === "1", error: sp.erro?.slice(0, 300), fromSignup: sp.inicio === "1" }}
       matrix={Object.entries(PERMISSIONS).map(([k, roles]) => [k, [...roles]] as [string, string[]])}
       filters={{ aprov: sp.aprov ?? "pendentes", origem: sp.origem ?? "", q: sp.q ?? "", page: Number(sp.page ?? 1) || 1 }}
     />

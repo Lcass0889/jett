@@ -106,7 +106,7 @@ export type StoreOptionKey = Exclude<keyof StoreOptions, "stockSource">;
 export const DEFAULT_STORE_OPTIONS: StoreOptions = { catalog: true, stock: true, stockSource: "JETT", orders: true, customers: true, fulfillment: true, cancellations: true, carts: true, chat: true };
 
 export const STORE_OPTION_INFO: { key: StoreOptionKey; label: string; desc: string; where: string }[] = [
-  { key: "catalog", label: "Produtos e preços", desc: "Produtos da loja entram no Jett, ligados pelo SKU. Preço alterado de um lado é copiado para o outro.", where: "Estoque" },
+  { key: "catalog", label: "Produtos", desc: "Produtos da loja entram no Jett, ligados pelo SKU. Os que só existem na loja são criados aqui com o preço da loja.", where: "Estoque" },
   { key: "stock", label: "Estoque", desc: "Cada venda, compra recebida, devolução ou ajuste atualiza o saldo na loja na hora, para não vender o que acabou.", where: "Estoque" },
   { key: "orders", label: "Pedidos", desc: "Cada pedido pago na loja entra em Vendas: baixa o estoque, registra o recebimento e prepara o e-mail de confirmação.", where: "Vendas" },
   { key: "customers", label: "Clientes", desc: "Quem compra ou se cadastra na loja entra em Clientes. Se o e-mail já existe, junta no mesmo cadastro.", where: "Clientes" },

@@ -1020,3 +1020,103 @@ model PlatformSetting {
   updatedBy String?
   updatedAt DateTime @updatedAt
 }
+
+// ---------------------------------------------------------------- loja virtual (Nuvemshop, Shopify, WooCommerce...)
+
+/// Conexão da empresa com a loja virtual dela. Uma por organização. Credenciais cifradas (AES-256-GCM, STORE_CREDENTIALS_KEY).
+model StoreConnection {
+  id              String    @id @default(cuid())
+  organizationId  String    @unique
+  platform        String // NUVEMSHOP | SHOPIFY | TRAY | LOJA_INTEGRADA | WOOCOMMERCE | VTEX | API | SIMULACAO
+  status          String    @default("CONECTADA") // CONECTADA | PAUSADA | ERRO
+  storeUrl        String
+  storeName       String?
+  externalStoreId String?
+  credentials     String // JSON cifrado; nunca sai do servidor
+  credentialHint  String? // final da chave, só para a equipe saber qual foi usada
+  webhookSecret   String // cifrado (segredo desta conexão para webhooks/API própria)
+  apiTokenHash    String?   @unique // API própria: hash do token que o site usa
+  options         String    @default("{}") // o que sincronizar (JSON validado no serviço)
+  importState     String    @default("{}") // progresso da importação inicial (cursores)
+  importedAt      DateTime? // importação inicial concluída
+  lastSyncAt      DateTime?
+  lastOrderSyncAt DateTime?
+  lastCartSyncAt  DateTime?
+  lastError       String?
+  errorCount      Int       @default(0)
+  connectedById   String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  products  StoreProductLink[]
+  customers StoreCustomerLink[]
+  orders    StoreOrderLink[]
+  events    StoreSyncEvent[]
+
+  @@index([platform, externalStoreId])
+}
+
+/// Produto do Jett ↔ produto/variação na loja. `externalKey` = "<id do produto>:<id da variação ou vazio>".
+model StoreProductLink {
+  id                   String          @id @default(cuid())
+  organizationId       String
+  connectionId         String
+  productId            String
+  externalId           String
+  externalVariantId    String?
+  externalKey          String
+  lastPushedQty        Int?
+  lastPushedPriceCents Int?
+  pushPending          Boolean         @default(false)
+  createdAt            DateTime        @default(now())
+  connection           StoreConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@unique([connectionId, externalKey])
+  @@unique([connectionId, productId])
+  @@index([organizationId, pushPending])
+}
+
+model StoreCustomerLink {
+  id             String          @id @default(cuid())
+  organizationId String
+  connectionId   String
+  customerId     String
+  externalId     String
+  createdAt      DateTime        @default(now())
+  connection     StoreConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@unique([connectionId, externalId])
+  @@index([organizationId, customerId])
+}
+
+/// Pedido da loja ↔ venda do Jett. Sem estoque no Jett, a venda fica em rascunho para a equipe resolver.
+model StoreOrderLink {
+  id               String          @id @default(cuid())
+  organizationId   String
+  connectionId     String
+  orderId          String          @unique
+  externalId       String
+  externalNumber   String
+  lastFulfillment  String? // último status de entrega enviado para a loja
+  createdAt        DateTime        @default(now())
+  connection       StoreConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@unique([connectionId, externalId])
+}
+
+/// Histórico do que foi trocado com a loja (mostrado em Configurações). `dedupKey` evita repetir o mesmo evento.
+model StoreSyncEvent {
+  id             String          @id @default(cuid())
+  organizationId String
+  connectionId   String
+  kind           String // CONEXAO | CATALOGO | ESTOQUE | PEDIDO | CLIENTE | ENTREGA | CANCELAMENTO | CARRINHO | CHAT | ERRO
+  ok             Boolean         @default(true)
+  detail         String
+  href           String?
+  dedupKey       String?
+  createdAt      DateTime        @default(now())
+  connection     StoreConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@unique([connectionId, dedupKey])
+  @@index([connectionId, createdAt])
+}

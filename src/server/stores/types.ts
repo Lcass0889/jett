@@ -31,6 +31,8 @@ export type StoreConn = {
   webhookUrl: string;
   /** Segredo aleatório desta conexão (para plataformas em que o Jett escolhe o segredo do webhook, ex.: WooCommerce). */
   webhookSecret: string;
+  /** Guarda credenciais renovadas (ex.: refresh token da Tray). Também atualiza `credentials` em memória. */
+  persistCredentials(next: StoreCredentials): Promise<void>;
 };
 
 export type ExtProduct = {

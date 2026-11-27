@@ -8,6 +8,7 @@ import { useNavRouter } from "@/components/shell/nav-progress";
 import { BookOpen, Building2, Check, Lock, MessageCircleQuestion, Pencil, Plus, Save, ShieldCheck, SlidersHorizontal, Users, X } from "lucide-react";
 import { Badge, Button, ButtonLink, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Input, Modal, Notice, PageHeader, Pagination, Select, Table, Tabs, Td, Textarea, Th, Tr, useToast, type Tone } from "@/components/ui";
 import { BillingTab } from "./BillingTab";
+import { StoreTab } from "./StoreTab";
 import { APPROVAL_STATE_LABEL, APPROVAL_TYPE_LABEL, PRIVACY_STATUS_LABEL, PRIVACY_TYPE_LABEL, ROLES, ROLE_LABEL, type Role } from "@/lib/constants";
 import { DEFAULT_RULES } from "@/lib/rules";
 import { formatBRL, parseBRL } from "@/lib/money";
@@ -15,7 +16,7 @@ import { formatDate, formatDateTime, isDateKey } from "@/lib/dates";
 import { api, useAction } from "@/lib/api";
 
 type Any = any; // dados serializados do servidor
-type Perms = { settings: boolean; rules: boolean; knowledge: boolean; approvals: boolean; users: boolean; audit: boolean; privacy: boolean };
+type Perms = { settings: boolean; rules: boolean; knowledge: boolean; approvals: boolean; users: boolean; audit: boolean; privacy: boolean; inventory: boolean };
 
 function useNav() {
   const router = useNavRouter();
@@ -39,7 +40,7 @@ function ReadOnlyNotice({ text }: { text: string }) {
   );
 }
 
-export function ConfigView({ tab, org, data, role, perms, matrix, filters }: { tab: string; org: Any; data: Any; role: Role; perms: Perms; matrix: [string, string[]][]; filters: { aprov: string; origem: string; q: string; page: number } }) {
+export function ConfigView({ tab, org, data, role, perms, matrix, filters, storeNotice }: { tab: string; org: Any; data: Any; role: Role; perms: Perms; matrix: [string, string[]][]; filters: { aprov: string; origem: string; q: string; page: number }; storeNotice: { ok: boolean; error?: string; fromSignup: boolean } }) {
   const nav = useNav();
   return (
     <div className="mx-auto max-w-[1300px]">
@@ -53,6 +54,7 @@ export function ConfigView({ tab, org, data, role, perms, matrix, filters }: { t
         onChange={(k) => nav({ tab: k === "empresa" ? null : k }, true)}
         items={[
           { key: "empresa", label: "Empresa" },
+          { key: "loja", label: "Loja virtual" },
           { key: "regras", label: "Regras da IA" },
           { key: "conhecimento", label: "Base de conhecimento" },
           { key: "aprovacoes", label: "Aprovações" },
@@ -64,6 +66,7 @@ export function ConfigView({ tab, org, data, role, perms, matrix, filters }: { t
         ]}
       />
       {tab === "empresa" && <CompanyTab org={org} editable={perms.settings} />}
+      {tab === "loja" && <StoreTab editable={perms.settings} canPublish={perms.inventory} fromSignup={storeNotice.fromSignup} notice={storeNotice} />}
       {tab === "regras" && <RulesTab rules={data.rules} isAdmin={perms.rules} role={role} />}
       {tab === "conhecimento" && <KnowledgeTab rows={data.knowledge} gaps={data.gaps ?? []} editable={perms.knowledge} />}
       {tab === "aprovacoes" && <ApprovalsTab rows={data.approvals} reviewer={perms.approvals} filter={filters.aprov} onFilter={(v) => nav({ aprov: v === "pendentes" ? null : v })} />}

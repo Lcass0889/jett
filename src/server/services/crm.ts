@@ -112,6 +112,13 @@ export const allowedFulfillment = (from: string) => NEXT[from] ?? [];
 /** Atualiza status de entrega. Repetir o mesmo status é no-op; concluir cria no máximo 1 tarefa e 1 rascunho de satisfação. */
 export async function updateFulfillment(ctx: Ctx, orderId: string, to: (typeof FULFILLMENT)[number], note?: string) {
   assertCan(ctx, "crm:write");
+  const res = await updateFulfillmentTx(ctx, orderId, to, note);
+  // pedido que veio da loja virtual: a loja avisa o cliente (nunca lança erro)
+  if (!res.already) await (await import("../stores/engine")).pushFulfillmentSafe(ctx.orgId, orderId, to);
+  return res;
+}
+
+function updateFulfillmentTx(ctx: Ctx, orderId: string, to: (typeof FULFILLMENT)[number], note?: string) {
   return prisma.$transaction(async (tx) => {
     const o = await tx.order.findFirst({ where: { id: orderId, organizationId: ctx.orgId }, include: { customer: true } });
     if (!o) throw notFound("Pedido");

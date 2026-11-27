@@ -3,6 +3,7 @@
   "regions": ["gru1"],
   "crons": [
     { "path": "/api/cron/billing", "schedule": "0 11 * * *" },
-    { "path": "/api/cron/mail", "schedule": "0 12 * * *" }
+    { "path": "/api/cron/mail", "schedule": "0 12 * * *" },
+    { "path": "/api/cron/lojas", "schedule": "0 13 * * *" }
   ]
 }

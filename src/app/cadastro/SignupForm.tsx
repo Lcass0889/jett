@@ -39,7 +39,8 @@ export function SignupForm() {
     setLoading(true);
     try {
       await api("/api/public/signup/verify", { body: { id: pending.id, code } });
-      window.location.href = "/configuracoes?tab=plano";
+      // passo opcional do cadastro: conectar a loja virtual; de lá a pessoa segue para o pagamento
+      window.location.href = "/configuracoes?tab=loja&inicio=1";
     } catch (err) {
       setError(err instanceof Error ? err.message : "Código incorreto.");
       setLoading(false);

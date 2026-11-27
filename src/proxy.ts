@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PAGES = ["/login", "/chat/", "/privacidade/", "/descadastro/", "/favicon", "/planos", "/termos", "/cadastro", "/esqueci-senha", "/redefinir-senha", "/jett-icon.svg"]; // páginas sem login
+const PUBLIC_PAGES = ["/login", "/chat/", "/privacidade/", "/descadastro/", "/favicon", "/planos", "/termos", "/cadastro", "/esqueci-senha", "/redefinir-senha", "/jett-icon.svg", "/jett-chat.js"]; // páginas sem login (jett-chat.js: botão do chat colado na loja virtual)
 const MOCKUP_ENABLED = process.env.NODE_ENV !== "production" || process.env.ENABLE_MOCKUP === "true";
 
 /**
