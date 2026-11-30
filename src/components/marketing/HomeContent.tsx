@@ -1644,7 +1644,7 @@ function Close({ links }: { links: HomeLinks }) {
       <img src="/home/envios.jpg" alt="" width={1600} height={1194} loading="lazy" decoding="async" className="home-close-photo absolute inset-0 -z-20 h-full w-full object-cover" />
       <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_center,rgba(255,255,255,0.94)_0%,rgba(255,255,255,0.86)_45%,rgba(255,255,255,0.55)_100%)]" />
       <div className={`${WRAP} flex min-h-[80svh] flex-col items-center justify-center py-24 text-center`}>
-        <JettMark className="h-12 w-auto text-brand" />
+        <JettMark className="h-12 w-auto text-[#2e9cde]" />
         <h2 id="fim-title" className="mt-6 max-w-3xl text-[38px] font-bold leading-[1.05] tracking-[-0.025em] text-sidebar sm:text-[56px]">
           Sua loja atendendo, vendendo e repondo no mesmo lugar.
         </h2>
