@@ -98,18 +98,21 @@ function Header({ links }: { links: HomeLinks }) {
 
 /* ───────────────────────── vídeo de fundo ───────────────────────── */
 
+type Frames = { dir: string; count: number; fps: number };
+
 /**
  * Vídeo decorativo que começa sozinho ao abrir ou recarregar a página, sem som, em loop e sem controles.
  *
  * - O <video> vai pronto no HTML do servidor (o React não grava `muted` no HTML, e sem ele o navegador
  *   não faz o autoplay ao carregar): o vídeo começa assim que a página abre, antes do JavaScript.
- * - O vídeo só aparece quando os quadros estão andando de verdade e some se for pausado. Até lá fica a
- *   foto do primeiro quadro com um movimento lento, então nunca aparece o vídeo escurecido com o botão
- *   de play do navegador.
- * - Alguns navegadores bloqueiam qualquer vídeo automático (ex.: Safari no Modo de Pouca Energia). Aí o
- *   vídeo começa no primeiro clique, toque ou tecla na página, que é quando o navegador libera.
+ * - O vídeo só aparece quando os quadros estão andando de verdade e some se for pausado; até lá fica a
+ *   foto do primeiro quadro. Nunca aparece o vídeo escurecido com o botão de play do navegador.
+ * - Quando o navegador bloqueia todo vídeo automático (Safari no Modo de Pouca Energia bloqueia até o
+ *   vídeo mudo e o MP4 como imagem), entra a reserva: os quadros do mesmo vídeo em JPEG (public/home/quadros),
+ *   desenhados numa <canvas> com transição suave entre um e outro. Isso o navegador não bloqueia.
+ *   Os quadros só são baixados nesse caso. O vídeo de verdade assume se for liberado (ex.: depois de um clique).
  */
-function AutoVideo({ src, poster, className }: { src: string; poster: string; className?: string }) {
+function AutoVideo({ src, poster, frames, className }: { src: string; poster: string; frames: Frames; className?: string }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = box.current;
@@ -117,23 +120,126 @@ function AutoVideo({ src, poster, className }: { src: string; poster: string; cl
     if (!el || !v) return;
     v.muted = true;
     v.defaultMuted = true;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let last = -1;
+    let stopFlip: (() => void) | null = null;
+
     const setLive = (on: boolean) => {
       v.classList.toggle("is-playing", on);
       el.classList.toggle("is-live", on);
+      if (on && stopFlip) stopFlip(); // o vídeo de verdade assumiu: a reserva sai
     };
+
+    /** Reserva: quadros JPEG numa canvas, a ~30 quadros de tela por segundo, misturando cada quadro com o próximo. */
+    const startFlip = () => {
+      if (stopFlip || reduce || el.classList.contains("is-live")) return;
+      const canvas = document.createElement("canvas");
+      canvas.className = "home-video-anim";
+      canvas.setAttribute("aria-hidden", "true");
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      const imgs: HTMLImageElement[] = [];
+      let alive = true;
+      let raf = 0;
+      let t0 = 0;
+      let lastDraw = 0;
+      let onScreen = true;
+      const draw = (now: number) => {
+        raf = 0;
+        if (!alive || !onScreen) return;
+        raf = requestAnimationFrame(draw);
+        if (now - lastDraw < 33) return; // ~30 por segundo basta e poupa bateria
+        lastDraw = now;
+        if (!t0) t0 = now;
+        const n = imgs.length;
+        const pos = ((now - t0) / 1000) * frames.fps;
+        const i = Math.floor(pos) % n;
+        ctx.globalAlpha = 1;
+        ctx.drawImage(imgs[i], 0, 0, canvas.width, canvas.height);
+        if (n > 1) {
+          ctx.globalAlpha = pos - Math.floor(pos);
+          ctx.drawImage(imgs[(i + 1) % n], 0, 0, canvas.width, canvas.height);
+        }
+      };
+      const run = () => {
+        if (alive && onScreen && !raf && imgs.length) raf = requestAnimationFrame(draw);
+      };
+      const io = new IntersectionObserver(([e]) => {
+        onScreen = e.isIntersecting;
+        run();
+      });
+      io.observe(el);
+      // carrega todos (em ordem, 3 por vez) e só então anima, para o loop não pular
+      const urls = Array.from({ length: frames.count }, (_, i) => `${frames.dir}/${String(i).padStart(3, "0")}.jpg`);
+      const loaded: (HTMLImageElement | null)[] = new Array(urls.length).fill(null);
+      let next = 0;
+      let done = 0;
+      const finish = () => {
+        if (!alive) return;
+        imgs.push(...loaded.filter((x): x is HTMLImageElement => !!x));
+        if (!imgs.length) return;
+        canvas.width = imgs[0].naturalWidth;
+        canvas.height = imgs[0].naturalHeight;
+        ctx.drawImage(imgs[0], 0, 0, canvas.width, canvas.height); // primeiro quadro já na tela
+        el.insertBefore(canvas, v);
+        window.setTimeout(() => alive && el.classList.add("has-anim"), 30);
+        run();
+      };
+      const loadNext = () => {
+        if (!alive || next >= urls.length) return;
+        const k = next++;
+        const im = new Image();
+        im.decoding = "async";
+        im.onload = () => {
+          loaded[k] = im;
+          if (++done === urls.length) finish();
+          else loadNext();
+        };
+        im.onerror = () => {
+          if (++done === urls.length) finish();
+          else loadNext();
+        };
+        im.src = urls[k];
+      };
+      loadNext();
+      loadNext();
+      loadNext();
+      stopFlip = () => {
+        alive = false;
+        if (raf) cancelAnimationFrame(raf);
+        io.disconnect();
+        canvas.remove();
+        el.classList.remove("has-anim");
+        stopFlip = null;
+      };
+    };
+
     // só conta como "tocando" quando o tempo do vídeo avança (o Safari pode marcar play e bloquear logo depois)
     const onTime = () => {
       if (!v.paused && v.currentTime !== last && v.currentTime > 0) setLive(true);
       last = v.currentTime;
     };
-    const onStop = () => setLive(false);
-    const play = () => {
-      if (v.paused) void v.play().catch(() => {});
+    // se o vídeo não estiver andando, usa a reserva. Não dá para confiar em `paused` nem em erro: no Modo de
+    // Pouca Energia o Safari deixa o vídeo "tocando" sem avançar e sem erro
+    let pending = 0;
+    const flipSoon = (ms: number) => {
+      window.clearTimeout(pending);
+      pending = window.setTimeout(() => {
+        if (!el.classList.contains("is-live")) startFlip();
+      }, ms);
     };
+    const onStop = () => {
+      setLive(false);
+      flipSoon(1500);
+    };
+    const play = () => {
+      if (v.paused) void v.play().catch(startFlip);
+    };
+    flipSoon(2500);
     v.addEventListener("timeupdate", onTime);
     v.addEventListener("pause", onStop);
     v.addEventListener("emptied", onStop);
+    v.addEventListener("error", startFlip);
     v.addEventListener("canplay", play);
     play();
     const onVisible = () => document.visibilityState === "visible" && play();
@@ -141,14 +247,17 @@ function AutoVideo({ src, poster, className }: { src: string; poster: string; cl
     const gestures = ["pointerdown", "keydown", "touchend"] as const;
     gestures.forEach((g) => window.addEventListener(g, play, { passive: true }));
     return () => {
+      window.clearTimeout(pending);
+      stopFlip?.();
       v.removeEventListener("timeupdate", onTime);
       v.removeEventListener("pause", onStop);
       v.removeEventListener("emptied", onStop);
+      v.removeEventListener("error", startFlip);
       v.removeEventListener("canplay", play);
       document.removeEventListener("visibilitychange", onVisible);
       gestures.forEach((g) => window.removeEventListener(g, play));
     };
-  }, []);
+  }, [frames.count, frames.dir, frames.fps]);
   const attr = (x: string) => x.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
   const html =
     `<div class="home-video-still" style="background-image:url(&quot;${attr(poster)}&quot;)"></div>` +
@@ -199,7 +308,7 @@ function Hero({ links }: { links: HomeLinks }) {
   return (
     <section ref={root} id="topo" aria-labelledby="hero-title" className="relative isolate flex min-h-[100svh] flex-col overflow-hidden bg-[linear-gradient(180deg,#9fd3f3_0%,#cfeafa_55%,#f5f8fb_100%)] pt-16">
       {/* Céu com rastro de avião (Higgsfield · MAGI-2). O pôster é o primeiro quadro, para nunca ficar um fundo vazio. */}
-      <AutoVideo className="absolute inset-0 -z-20 h-full w-full" src="/home/ceu.mp4" poster="/home/ceu.jpg" />
+      <AutoVideo className="absolute inset-0 -z-20 h-full w-full" src="/home/ceu.mp4" poster="/home/ceu.jpg" frames={{ dir: "/home/quadros/ceu", count: 48, fps: 6 }} />
       <div className="absolute inset-0 -z-10 bg-[linear-gradient(90deg,rgba(255,255,255,0.88)_0%,rgba(255,255,255,0.6)_38%,rgba(255,255,255,0.08)_70%)] max-lg:bg-[linear-gradient(180deg,rgba(255,255,255,0.85)_0%,rgba(255,255,255,0.55)_55%,rgba(245,248,251,0.95)_100%)]" />
       <div className="absolute inset-x-0 bottom-0 -z-10 h-40 bg-gradient-to-b from-transparent to-canvas" />
 
@@ -455,7 +564,7 @@ function InStore() {
       <div className={`${WRAP} grid items-center gap-12 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:gap-16`}>
         <div className="home-photo overflow-hidden rounded-3xl bg-[#e8eef4]">
           {/* Dona de loja embalando um pedido (Higgsfield · MAGI-2). Ilustrativo. */}
-          <AutoVideo className="relative aspect-[4/3] h-full w-full" src="/home/loja.mp4" poster="/home/loja.jpg" />
+          <AutoVideo className="relative aspect-[4/3] h-full w-full" src="/home/loja.mp4" poster="/home/loja.jpg" frames={{ dir: "/home/quadros/loja", count: 48, fps: 6 }} />
         </div>
         <div>
           <h2 id="loja-title" className="home-h2">
@@ -820,7 +929,9 @@ const HOME_CSS = `
 /* vídeos decorativos: nunca mostrar os controles nativos (ex.: o botão de play do Safari) */
 .home-video-box { overflow: hidden; }
 .home-video-still { position: absolute; inset: 0; background-size: cover; background-position: center; animation: home-still 24s ease-in-out infinite alternate; will-change: transform; }
-.home-video-box.is-live .home-video-still { animation-play-state: paused; }
+.home-video-box.is-live .home-video-still, .home-video-box.has-anim .home-video-still { animation-play-state: paused; }
+.home-video-anim { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; opacity: 0; transition: opacity .6s ease; }
+.home-video-box.has-anim .home-video-anim { opacity: 1; }
 @keyframes home-still { from { transform: scale(1) translate3d(0, 0, 0); } to { transform: scale(1.08) translate3d(-2%, -1%, 0); } }
 .home-video { position: absolute; inset: 0; pointer-events: none; display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .6s ease; }
 .home-video.is-playing { opacity: 1; }
@@ -837,7 +948,7 @@ const HOME_CSS = `
   .home { scroll-behavior: auto; }
   .home *, .home *::before, .home *::after { animation: none !important; transition: none !important; }
   .home-pulse { display: none; }
-  .home video { display: none; }
+  .home video, .home .home-video-anim { display: none; }
   .home-photo { background: url(/home/loja.jpg) center/cover; aspect-ratio: 4/3; }
   #topo { background: url(/home/ceu.jpg) center/cover; }
 }
