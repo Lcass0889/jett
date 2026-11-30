@@ -1339,11 +1339,11 @@ function SyncMap() {
           );
         })}
         <g transform={`translate(${cx - 38},${cy - 38})`}>
-          <rect width="76" height="76" rx="20" fill="#0e2a47" />
-          <rect width="76" height="76" rx="20" fill="none" stroke="#2e9cde" strokeOpacity="0.35" strokeWidth="6" className="home-ring" />
+          <rect width="76" height="76" rx="20" fill="#2e9cde" />
+          <rect width="76" height="76" rx="20" fill="none" stroke="#2e9cde" strokeOpacity="0.4" strokeWidth="6" className="home-ring" />
         </g>
       </svg>
-      <JettMark className="pointer-events-none absolute left-1/2 top-1/2 h-[9%] w-auto -translate-x-1/2 -translate-y-1/2 text-brand" />
+      <JettMark className="pointer-events-none absolute left-1/2 top-1/2 h-[9%] w-auto -translate-x-1/2 -translate-y-1/2 text-white" />
     </div>
   );
 }
