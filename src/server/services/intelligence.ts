@@ -294,6 +294,9 @@ export async function recomputeProductsSafe(orgId: string, productIds: string[])
   // Todo caminho que muda estoque passa por aqui: avisa a loja virtual conectada (nunca lança erro).
   const { queueStorePushSafe } = await import("../stores/engine");
   await queueStorePushSafe(orgId, productIds);
+  // estoque inteligente: aviso na hora só para o urgente, uma vez por produto (nunca lança erro)
+  const { checkUrgentSafe } = await import("./smart-stock");
+  await checkUrgentSafe(orgId, productIds);
 }
 
 const running = new Map<string, Promise<unknown>>();

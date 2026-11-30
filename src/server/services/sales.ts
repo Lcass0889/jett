@@ -7,7 +7,7 @@ import { AppError, badRequest, conflict, forbidden, notFound } from "../errors";
 import { allocateProportional } from "@/lib/money";
 import { CHANNELS, PAYMENT_METHODS, type Role } from "@/lib/constants";
 import { isDateKey, keyToDate } from "@/lib/dates";
-import { consumeFifo, defaultWarehouseId, assertWarehouse, notifyIfLowStock, restoreToLot } from "./inventory";
+import { consumeFifo, defaultWarehouseId, assertWarehouse, restoreToLot } from "./inventory";
 import { recomputeProductsSafe } from "./intelligence";
 import { maxDiscountPct } from "./settings";
 import { requestApproval } from "./approvals";
@@ -186,7 +186,6 @@ export async function confirmOrderTx(tx: Tx, ctx: Ctx, orderId: string, at: Date
         });
       }
       productIds.push(it.productId);
-      await notifyIfLowStock(tx, ctx.orgId, it.productId);
     }
     await tx.fulfillmentEvent.create({ data: { organizationId: ctx.orgId, orderId: order.id, fromStatus: null, toStatus: order.fulfillmentStatus, note: "Pedido confirmado", actorId: ctx.userId, createdAt: at } });
     // eventos integrados (idempotentes por chave)

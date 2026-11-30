@@ -15,6 +15,14 @@ export const inventorySettingsSchema = z.object({
   dueSoonDays: z.number().int().min(0).max(365).default(15),
 });
 
+/** Estoque inteligente: folga, quanto cada compra cobre, tempo de chegada sem histórico e início do modo aprendizado. */
+export const smartStockSettingsSchema = z.object({
+  safetyDays: z.number().int().min(1).max(60).default(7),
+  buyForDays: z.number().int().min(7).max(120).default(30),
+  defaultLeadDays: z.number().int().min(1).max(90).default(7),
+  startedOn: z.string().nullable().default(null),
+});
+
 export const crmSettingsSchema = z.object({
   newCustomerDays: z.number().int().min(1).default(30),
   recurringMinOrders: z.number().int().min(2).default(2),
@@ -46,6 +54,7 @@ export const orgSettingsSchema = z.object({
   company: companySettingsSchema.prefault({}),
   publicChat: publicChatSettingsSchema.prefault({}),
   inventory: inventorySettingsSchema.prefault({}),
+  smartStock: smartStockSettingsSchema.prefault({}),
   crm: crmSettingsSchema.prefault({}),
   // agentes da loja: validado à parte (src/lib/agents.ts) para um bloco inválido não derrubar as outras configurações
   agents: z.unknown().optional(),

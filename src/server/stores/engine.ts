@@ -16,7 +16,7 @@ import { audit, notify } from "../audit/audit";
 import { AppError, badRequest, conflict, notFound } from "../errors";
 import { allocateProportional, formatBRL } from "@/lib/money";
 import { FULFILLMENT_LABEL } from "@/lib/constants";
-import { addLot, consumeFifo, defaultWarehouseId, notifyIfLowStock } from "../services/inventory";
+import { addLot, consumeFifo, defaultWarehouseId } from "../services/inventory";
 import { confirmOrderTx, cancelOrder, nextNumber } from "../services/sales";
 import { createEmailDraftTx } from "../services/mailx";
 import { getOrg } from "../services/settings";
@@ -330,7 +330,6 @@ async function setJettBalance(L: Loaded, productId: string, sku: string, delta: 
       const takes = await consumeFifo(tx, L.ctx, { productId, warehouseId: null, quantity: -delta, productLabel: sku });
       for (const t of takes)
         await tx.inventoryMovement.create({ data: { organizationId: L.row.organizationId, productId, lotId: t.lotId, warehouseId: t.warehouseId, type: "ADJUSTMENT_OUT", quantityDelta: -t.quantity, reason, actorId: null } });
-      await notifyIfLowStock(tx, L.row.organizationId, productId);
     }
     await audit(tx, L.ctx, "estoque.ajustar", "Product", productId, { delta, motivo: reason });
   });

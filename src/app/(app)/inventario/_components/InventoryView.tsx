@@ -8,7 +8,7 @@ import { PageHeader, Tabs } from "@/components/ui";
 const KEEP = ["deposito", "categoria", "fornecedor"];
 
 /** Cabeçalho e abas do módulo único Inventário inteligente (sem segundo item de menu). */
-export function InventoryHeader({ tab, counts, costs }: { tab: string; counts: { lowStock: number; queue: number; overdue: number }; costs: boolean }) {
+export function InventoryHeader({ tab, counts, costs }: { tab: string; counts: { lowStock: number; queue: number; overdue: number; avisos: number }; costs: boolean }) {
   const router = useNavRouter();
   const sp = useSearchParams();
   const go = (k: string) => {
@@ -32,6 +32,7 @@ export function InventoryHeader({ tab, counts, costs }: { tab: string; counts: {
         active={tab}
         onChange={go}
         items={[
+          { key: "avisos", label: "Avisos de estoque", count: counts.avisos || undefined },
           { key: "visao", label: "Visão geral" },
           { key: "produtos", label: "Produtos", count: counts.lowStock || undefined },
           { key: "movimentacoes", label: "Movimentações" },

@@ -18,6 +18,8 @@ import { PurchasesTab } from "./_components/PurchasesTab";
 import { StagnantTab } from "./_components/StagnantTab";
 import { DueTab } from "./_components/DueTab";
 import { TurnoverTab } from "./_components/TurnoverTab";
+import { SmartTab } from "./_components/SmartTab";
+import { smartStockCount, smartStockPage } from "@/server/services/smart-stock";
 
 export const metadata = { title: "Inventário inteligente" };
 
@@ -29,12 +31,14 @@ export default async function InventarioPage({ searchParams }: { searchParams: P
   const sp = await searchParams;
   const costs = can(s.role, "inventory:costs");
   const canWrite = can(s.role, "inventory:write");
-  const tab = sp.tab ?? (costs ? "visao" : "produtos");
-  const counts = await inventoryTabCounts(s, costs);
+  const tab = sp.tab ?? "avisos";
+  const smart = tab === "avisos" ? await smartStockPage(s) : null;
+  const counts = { ...(await inventoryTabCounts(s, costs)), avisos: smart ? smart.groups.count : await smartStockCount(s.orgId) };
   await trackUsage(prisma, s.orgId, s.userId, "inventario", `aba:${tab}`);
 
   let body: React.ReactNode;
   if (COST_TABS.has(tab) && !costs) body = <CostsNotice />;
+  else if (smart) body = <SmartTab data={plain(smart)} perms={{ write: canWrite, costs, settings: can(s.role, "settings:write"), orders: can(s.role, "orders:write") }} />;
   else if (tab === "produtos") {
     const [data, warehouses] = await Promise.all([
       listProducts(s, { q: sp.q, category: sp.categoria, status: sp.status, active: sp.ativos ?? "ativos", page: num(sp.pagina), pageSize: 15 }),

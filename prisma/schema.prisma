@@ -863,6 +863,25 @@ model ProductMetric {
   @@index([organizationId, warehouseKey, priorityGroup])
 }
 
+/// Estoque inteligente: anotações do lojista por produto (conferência, "já comprei", adiado, silenciado)
+/// e controle do aviso imediato (sai uma vez por episódio). O Jett nunca fala com fornecedor.
+model StockWatch {
+  id             String    @id @default(cuid())
+  organizationId String
+  productId      String
+  countedAt      DateTime? // última conferência (contagem às cegas)
+  notifiedStatus String? // situação já avisada na hora neste episódio
+  snoozedUntil   String? // AAAA-MM-DD: sem aviso até esta data (inclusive)
+  muted          Boolean   @default(false)
+  orderedQty     Int? // "Já comprei": anotação só do lojista
+  orderedEta     String? // AAAA-MM-DD
+  orderedAt      DateTime?
+  orderedBy      String?
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([organizationId, productId])
+}
+
 /// Pedidos de titulares de dados (LGPD art. 18): registrados pelo formulário público ou pela equipe.
 model PrivacyRequest {
   id             String    @id @default(cuid())

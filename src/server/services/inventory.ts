@@ -2,7 +2,7 @@ import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma, type Db, type Tx } from "../db";
 import { assertCan, type Ctx } from "../context";
-import { audit, notify } from "../audit/audit";
+import { audit } from "../audit/audit";
 import { AppError, badRequest, conflict, notFound } from "../errors";
 import { recomputeProductsSafe } from "./intelligence";
 
@@ -343,20 +343,6 @@ export async function restoreToLot(tx: Tx, lotId: string, productId: string, qua
   await tx.product.update({ where: { id: productId }, data: { quantity: { increment: quantity } } });
 }
 
-async function notifyIfLowStock(tx: Tx, orgId: string, productId: string) {
-  const p = await tx.product.findUnique({ where: { id: productId } });
-  if (p && p.tracksStock && p.active && p.quantity <= p.minQuantity) {
-    await notify(tx, orgId, {
-      type: "ESTOQUE_BAIXO",
-      title: `${p.quantity <= 0 ? "Sem estoque" : "Estoque baixo"}: ${p.sku}`,
-      body: `${p.name} — saldo ${p.quantity}, mínimo ${p.minQuantity}.`,
-      entityType: "Product",
-      entityId: p.id,
-      href: `/inventario/sku/${p.id}`,
-    });
-  }
-}
-export { notifyIfLowStock };
 
 // ---------------------------------------------------------------------------
 // Ajustes e transferências
@@ -421,7 +407,6 @@ export async function adjustStock(ctx: Ctx, raw: z.input<typeof adjustInput>) {
           },
         });
       }
-      await notifyIfLowStock(tx, ctx.orgId, product.id);
     }
     await audit(tx, ctx, "estoque.ajustar", "Product", product.id, { delta: input.delta, motivo: input.reason, deposito: input.warehouseId });
   });

@@ -9,6 +9,7 @@ import { getReferenceDate } from "./settings";
 import { ensureMetricsFresh } from "./intelligence";
 import { agingBuckets, computeInventoryCards, type LotMetricRow } from "@/lib/stock-engine";
 import { PRIORITY_GROUP_LABEL } from "@/lib/constants";
+import { smartStockSummary } from "./smart-stock";
 
 export type Period = { from: DateKey; to: DateKey };
 export function periodFromPreset(today: DateKey, preset: string): Period {
@@ -182,12 +183,12 @@ export async function todayBoard(ctx: Ctx, ref: DateKey, openGaps: number) {
   const to = endOfDay(ref, ctx.tz);
   const costs = can(ctx.role, "inventory:costs");
   if (costs) await ensureMetricsFresh(ctx.orgId);
-  const [orders, convs, waiting, out, low, lots, overdue] = await Promise.all([
+  const [orders, convs, waiting, smart, lots, overdue] = await Promise.all([
     prisma.order.aggregate({ where: { organizationId: ctx.orgId, status: "CONFIRMED", confirmedAt: { gte: from, lte: to } }, _count: { _all: true }, _sum: { totalCents: true } }),
     prisma.conversation.count({ where: { organizationId: ctx.orgId, channel: { not: LAB_CHANNEL }, createdAt: { gte: from, lte: to } } }),
     prisma.conversation.findMany({ where: { organizationId: ctx.orgId, channel: { not: LAB_CHANNEL }, status: "WAITING_HUMAN" }, orderBy: { updatedAt: "asc" }, take: 5, select: { id: true, subject: true, handoffReason: true, customer: { select: { name: true } } } }),
-    prisma.product.findMany({ where: { organizationId: ctx.orgId, active: true, tracksStock: true, quantity: { lte: 0 } }, orderBy: { name: "asc" }, take: 5, select: { id: true, name: true, minQuantity: true } }),
-    prisma.$queryRaw<{ id: string; name: string; quantity: number; minQuantity: number }[]>`SELECT id, name, quantity, "minQuantity" FROM "Product" WHERE "organizationId"=${ctx.orgId} AND active=true AND "tracksStock"=true AND quantity>0 AND quantity<="minQuantity" ORDER BY quantity ASC LIMIT 5`,
+    // estoque inteligente: o que acabou, o que comprar agora e o saldo para conferir (pelo ritmo de venda, não só pelo mínimo)
+    can(ctx.role, "inventory:read") ? smartStockSummary(ctx).catch(() => null) : null,
     costs ? prisma.lotMetric.findMany({ where: { organizationId: ctx.orgId, priorityGroup: { lte: 3 } }, orderBy: [{ priorityGroup: "asc" }, { capitalCents: "desc" }], take: 4 }) : [],
     prisma.followUpTask.count({ where: { organizationId: ctx.orgId, status: "ABERTA", dueAt: { lt: new Date() } } }),
   ]);
@@ -195,10 +196,13 @@ export async function todayBoard(ctx: Ctx, ref: DateKey, openGaps: number) {
   const items: TodayItem[] = [];
   for (const c of waiting) items.push({ tone: "info", title: `${c.customer?.name ?? "Cliente"} espera resposta`, short: c.subject ?? c.handoffReason ?? "", href: `/atendimento?c=${c.id}` });
   if (openGaps) items.push({ tone: "info", title: plural(openGaps, "pergunta ficou", "perguntas ficaram") + " sem resposta da IA", short: "cadastre a resposta na base", href: "/configuracoes?tab=conhecimento" });
-  for (const p of out) items.push({ tone: "danger", title: `${p.name} acabou`, short: `mínimo de ${p.minQuantity} un.`, href: `/inventario/sku/${p.id}` });
+  for (const p of smart?.out ?? []) items.push({ tone: "danger", title: `${p.name} acabou`, short: "veja a sugestão de compra", href: `/inventario?tab=avisos&p=${p.id}` });
+  for (const p of smart?.now ?? []) items.push({ tone: "danger", title: `Comprar ${p.name}`, short: p.rangeText ?? "no ponto de compra", href: `/inventario?tab=avisos&p=${p.id}` });
+  for (const p of smart?.check ?? []) items.push({ tone: "warning", title: `Confira ${p.name} na prateleira`, short: "o saldo pode não bater", href: `/inventario?tab=avisos&p=${p.id}` });
   for (const l of lots)
     items.push({ tone: "warning", title: names.get(l.productId) ?? l.sku, short: l.priorityGroup === 1 ? `${brl(l.capitalCents ?? 0)} pagos e parados há ${l.ageDays ?? "?"} dias` : PRIORITY_GROUP_LABEL[l.priorityGroup!].toLowerCase(), href: `/inventario/sku/${l.productId}?lote=${l.lotId}` });
-  for (const p of low) items.push({ tone: "warning", title: `${p.name} está acabando`, short: `restam ${Number(p.quantity)} un.`, href: `/inventario/sku/${p.id}` });
+  if (smart?.week) items.push({ tone: "warning", title: plural(smart.week, "produto para comprar", "produtos para comprar") + " esta semana", short: "ainda dá tempo", href: "/inventario?tab=avisos" });
+  if (smart?.stuck) items.push({ tone: "warning", title: plural(smart.stuck, "produto empacado", "produtos empacados"), short: "sem vender no tempo combinado", href: "/inventario?tab=avisos&ver=empacados" });
   if (overdue) items.push({ tone: "warning", title: plural(overdue, "retorno a cliente atrasado", "retornos a clientes atrasados"), short: "tarefas de pós-venda", href: "/crm?tab=tarefas" });
   return { ordersToday: orders._count._all, centsToday: orders._sum.totalCents ?? 0, convsToday: convs, items };
 }

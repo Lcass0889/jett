@@ -164,18 +164,11 @@ describe("Agentes no sistema real", () => {
     expect(await prisma.conversation.count({ where: { organizationId: fx.org.id, channel: "LABORATORIO" } })).toBe(0);
   });
 
-  it("Fornecedores: venda que leva ao estoque mínimo gera um rascunho de reposição (uma vez)", async () => {
+  it("não existe agente de fornecedores: venda que leva ao estoque mínimo não cria nada para fornecedor", async () => {
     const p = await product(fx, "GARRAFA-1L", { name: "Garrafa térmica 1L", min: 5, price: 8990 });
     await receive(fx, p.id, 7, 4000, 10);
-    const sell = (qty: number) => createAndConfirmOrder(fx.oper, { items: [{ productId: p.id, quantity: qty, unitPriceCents: 8990 }], channel: "LOJA_FISICA", paymentMethod: "PIX" } as never, { confirm: true, receiveNow: false });
-    await sell(2);
-    let drafts = await pending("RASCUNHO_FORNECEDOR", p.id);
-    expect(drafts).toHaveLength(1);
-    expect(JSON.parse(drafts[0].payload).text).toContain("GARRAFA-1L");
-    await sell(1);
-    drafts = await pending("RASCUNHO_FORNECEDOR", p.id);
-    expect(drafts).toHaveLength(1);
-    const r = await reviewApproval(fx.gestor, drafts[0].id, true);
-    expect(r.result).toMatch(/nada foi enviado/);
+    await createAndConfirmOrder(fx.oper, { items: [{ productId: p.id, quantity: 3, unitPriceCents: 8990 }], channel: "LOJA_FISICA", paymentMethod: "PIX" } as never, { confirm: true, receiveNow: false });
+    expect(await prisma.approvalRequest.count({ where: { organizationId: fx.org.id, actionType: "RASCUNHO_FORNECEDOR" } })).toBe(0);
+    expect(Object.keys((await getAgents(fx.org.id)).config)).toEqual(["ATENDIMENTO", "VENDAS", "POS_VENDA"]);
   });
 });
