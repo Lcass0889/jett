@@ -9,10 +9,10 @@
  */
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
-import { ArrowRight, Bot, Check, Clock3, Pause, Play, Send, ShieldCheck, UserRound } from "lucide-react";
+import { ArrowRight, Bot, Check, Clock3, Send, ShieldCheck, UserRound } from "lucide-react";
 import { JettMark, JettWordmark } from "@/components/brand/JettLogo";
 import { formatBRL } from "@/lib/money";
 import { PLAN } from "@/lib/plans";
@@ -96,13 +96,63 @@ function Header({ links }: { links: HomeLinks }) {
   );
 }
 
+/* ───────────────────────── vídeo de fundo ───────────────────────── */
+
+/**
+ * Vídeo decorativo que começa sozinho, sem som e em loop, sem nenhum controle na tela.
+ * O React não grava o atributo `muted` no HTML, e sem ele o navegador bloqueia o autoplay (o vídeo abria
+ * parado, com o botão de play do navegador). Aqui o vídeo é marcado como mudo antes de pedir o play; se o
+ * navegador ainda segurar (economia de bateria), tenta de novo quando a aba volta a ficar visível ou no
+ * primeiro toque na página. Enquanto não roda, aparece o pôster (o primeiro quadro).
+ */
+function AutoVideo({ src, poster, className }: { src: string; poster: string; className?: string }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    v.muted = true;
+    v.defaultMuted = true;
+    v.setAttribute("muted", "");
+    const play = () => {
+      if (v.paused) void v.play().catch(() => {});
+    };
+    play();
+    v.addEventListener("canplay", play);
+    const onVisible = () => document.visibilityState === "visible" && play();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pointerdown", play, { once: true });
+    window.addEventListener("touchstart", play, { once: true, passive: true });
+    return () => {
+      v.removeEventListener("canplay", play);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pointerdown", play);
+      window.removeEventListener("touchstart", play);
+    };
+  }, []);
+  return (
+    <video
+      ref={ref}
+      className={`home-video ${className ?? ""}`}
+      src={src}
+      poster={poster}
+      autoPlay
+      muted
+      loop
+      playsInline
+      preload="auto"
+      disablePictureInPicture
+      disableRemotePlayback
+      controls={false}
+      tabIndex={-1}
+      aria-hidden
+    />
+  );
+}
+
 /* ───────────────────────── abertura ───────────────────────── */
 
 function Hero({ links }: { links: HomeLinks }) {
   const root = useRef<HTMLElement>(null);
-  const tl = useRef<gsap.core.Timeline | null>(null);
-  const video = useRef<HTMLVideoElement>(null);
-  const [paused, setPaused] = useState(false);
 
   useGSAP(
     () => {
@@ -124,31 +174,16 @@ function Hero({ links }: { links: HomeLinks }) {
           .to(q("[data-step='source']"), { opacity: 1, y: 0, duration: 0.35, stagger: 0.18, ease: "power2.out" }, "+=0.25")
           .to(q("[data-step='done']"), { opacity: 1, y: 0, duration: 0.35 }, "+=0.3")
           .to(q("[data-step]"), { opacity: 0, duration: 0.4 }, "+=3.4");
-        tl.current = t;
-        return () => {
-          tl.current = null;
-        };
+        return () => t.kill();
       });
     },
     { scope: root },
   );
 
-  function toggle() {
-    const next = !paused;
-    setPaused(next);
-    if (next) {
-      tl.current?.pause();
-      video.current?.pause();
-    } else {
-      tl.current?.resume();
-      void video.current?.play();
-    }
-  }
-
   return (
     <section ref={root} id="topo" aria-labelledby="hero-title" className="relative isolate flex min-h-[100svh] flex-col overflow-hidden bg-[linear-gradient(180deg,#9fd3f3_0%,#cfeafa_55%,#f5f8fb_100%)] pt-16">
       {/* Céu com rastro de avião (Higgsfield · MAGI-2). O pôster é o primeiro quadro, para nunca ficar um fundo vazio. */}
-      <video ref={video} className="absolute inset-0 -z-20 h-full w-full object-cover" src="/home/ceu.mp4" poster="/home/ceu.jpg" autoPlay muted loop playsInline aria-hidden />
+      <AutoVideo className="absolute inset-0 -z-20 h-full w-full object-cover" src="/home/ceu.mp4" poster="/home/ceu.jpg" />
       <div className="absolute inset-0 -z-10 bg-[linear-gradient(90deg,rgba(255,255,255,0.88)_0%,rgba(255,255,255,0.6)_38%,rgba(255,255,255,0.08)_70%)] max-lg:bg-[linear-gradient(180deg,rgba(255,255,255,0.85)_0%,rgba(255,255,255,0.55)_55%,rgba(245,248,251,0.95)_100%)]" />
       <div className="absolute inset-x-0 bottom-0 -z-10 h-40 bg-gradient-to-b from-transparent to-canvas" />
 
@@ -179,15 +214,6 @@ function Hero({ links }: { links: HomeLinks }) {
         </div>
       </div>
 
-      <button
-        type="button"
-        onClick={toggle}
-        className="absolute bottom-5 right-4 z-10 inline-flex size-11 items-center justify-center rounded-full border border-white/70 bg-white/75 text-ink-2 backdrop-blur transition hover:bg-white hover:text-ink focus-visible:outline-2 focus-visible:outline-brand sm:right-6 lg:right-8"
-        aria-label={paused ? "Continuar animação" : "Pausar animação"}
-        aria-pressed={paused}
-      >
-        {paused ? <Play className="size-4" aria-hidden /> : <Pause className="size-4" aria-hidden />}
-      </button>
     </section>
   );
 }
@@ -413,7 +439,7 @@ function InStore() {
       <div className={`${WRAP} grid items-center gap-12 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:gap-16`}>
         <div className="home-photo overflow-hidden rounded-3xl bg-[#e8eef4]">
           {/* Dona de loja embalando um pedido (Higgsfield · MAGI-2). Ilustrativo. */}
-          <video className="aspect-[4/3] h-full w-full object-cover" src="/home/loja.mp4" poster="/home/loja.jpg" autoPlay muted loop playsInline aria-hidden />
+          <AutoVideo className="aspect-[4/3] h-full w-full object-cover" src="/home/loja.mp4" poster="/home/loja.jpg" />
         </div>
         <div>
           <h2 id="loja-title" className="home-h2">
@@ -774,6 +800,13 @@ const HOME_CSS = `
 .home-dots i:nth-child(2) { animation-delay: .15s; }
 .home-dots i:nth-child(3) { animation-delay: .3s; }
 @keyframes home-dot { 0%, 80%, 100% { opacity: .3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-2px); } }
+
+/* vídeos decorativos: nunca mostrar os controles nativos (ex.: o botão de play do Safari) */
+.home-video { pointer-events: none; }
+.home-video::-webkit-media-controls,
+.home-video::-webkit-media-controls-panel,
+.home-video::-webkit-media-controls-overlay-play-button,
+.home-video::-webkit-media-controls-start-playback-button { display: none !important; -webkit-appearance: none; }
 
 /* anel do Jett no mapa */
 .home-ring { transform-origin: 38px 38px; animation: home-ring 3s ease-out infinite; }
