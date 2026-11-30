@@ -64,7 +64,7 @@ const WRAP = "mx-auto w-full max-w-[1200px] px-4 sm:px-6 lg:px-8";
 
 /* Botões: um par só no site inteiro. Sobem 1px no hover e afundam no clique. */
 const BTN = "inline-flex h-12 items-center justify-center gap-2 rounded-xl px-6 text-[15px] font-bold transition-[transform,background-color,box-shadow] duration-150 ease-out hover:-translate-y-px active:translate-y-0 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2";
-const BTN_MAIN = `${BTN} bg-brand text-sidebar shadow-[0_6px_18px_-6px_rgba(46,156,222,0.65)] hover:bg-[#45a9e4] hover:shadow-[0_10px_24px_-8px_rgba(46,156,222,0.7)] focus-visible:outline-sidebar`;
+const BTN_MAIN = `${BTN} bg-[#1b78b5] text-white shadow-[0_6px_18px_-6px_rgba(27,120,181,0.6)] hover:bg-[#2186c7] hover:shadow-[0_10px_24px_-8px_rgba(27,120,181,0.65)] focus-visible:outline-sidebar`;
 const BTN_SOFT = `${BTN} border border-line bg-surface text-ink hover:border-[#c9d6e3] hover:bg-white focus-visible:outline-brand`;
 
 export function HomeContent({ links }: { links: HomeLinks }) {
@@ -348,8 +348,8 @@ function Hero({ links }: { links: HomeLinks }) {
 
       <div className={`${WRAP} grid flex-1 items-center gap-10 py-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] lg:gap-14 lg:py-0`}>
         <div className="max-w-xl">
-          <p data-enter className="inline-flex items-center gap-2 rounded-full border border-white/80 bg-white/70 px-3 py-1 text-[13px] font-semibold text-brand-700 backdrop-blur">
-            <span className="size-1.5 rounded-full bg-brand" aria-hidden /> Para lojas online e lojas de rua
+          <p data-enter className="inline-flex items-center gap-2 rounded-full border border-white/80 bg-white/70 px-3 py-1 text-[13px] font-semibold text-[#1b78b5] backdrop-blur">
+            <span className="size-1.5 rounded-full bg-[#1b78b5]" aria-hidden /> Para lojas online e lojas de rua
           </p>
           <h1 id="hero-title" data-enter className="mt-5 text-[40px] font-bold leading-[1.05] tracking-[-0.025em] text-sidebar sm:text-[54px] lg:text-[60px]">
             Atendimento com IA, vendas e estoque da sua loja.
@@ -401,7 +401,7 @@ function ChatFrame() {
         <ul className="hidden border-r border-line-2 bg-[#fbfcfe] py-2 sm:block" aria-label="Conversas">
           {contacts.map((c) => (
             <li key={c.name} className={`mx-2 flex items-start gap-2.5 rounded-lg px-2.5 py-2.5 ${c.active ? "bg-brand-50" : ""}`}>
-              <span className={`grid size-8 shrink-0 place-items-center rounded-full text-xs font-bold ${c.active ? "bg-brand text-sidebar" : "bg-line-2 text-ink-2"}`} aria-hidden>
+              <span className={`grid size-8 shrink-0 place-items-center rounded-full text-xs font-bold ${c.active ? "bg-[#1b78b5] text-white" : "bg-line-2 text-ink-2"}`} aria-hidden>
                 {c.name.slice(0, 1)}
               </span>
               <span className="min-w-0 flex-1">
@@ -422,7 +422,7 @@ function ChatFrame() {
               <p className="truncate text-sm font-bold text-ink">Marina Alves</p>
               <p className="text-xs text-ink-3">Chat do site · cliente desde março</p>
             </div>
-            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-brand-50 px-2.5 py-1 text-[11px] font-bold text-brand-700">
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-brand-50 px-2.5 py-1 text-[11px] font-bold text-[#1b78b5]">
               <Bot className="size-3.5" aria-hidden /> IA responde sozinha
             </span>
           </div>
@@ -441,7 +441,7 @@ function ChatFrame() {
               IA Jett consultando a loja
             </div>
 
-            <div data-step="answer" className="max-w-[88%] self-end rounded-2xl rounded-br-md bg-sidebar px-3.5 py-2.5 text-[13.5px] leading-snug text-white shadow-sm">
+            <div data-step="answer" className="max-w-[88%] self-end rounded-2xl rounded-br-md bg-[#1b78b5] px-3.5 py-2.5 text-[13.5px] leading-snug text-white shadow-sm">
               Tem sim, Marina: 3 unidades no M. Para Campinas o prazo é de 2 dias úteis, então chega na quinta se o pedido sair hoje. Quer o link para finalizar?
             </div>
             <div className="flex flex-wrap justify-end gap-1.5">
@@ -459,7 +459,7 @@ function ChatFrame() {
 
           <div className="flex items-center gap-2 border-t border-line-2 px-4 py-3">
             <span className="flex-1 truncate rounded-lg border border-line bg-white px-3 py-2 text-xs text-ink-3">Escreva para a cliente ou deixe a IA responder…</span>
-            <span className="grid size-8 place-items-center rounded-lg bg-brand text-sidebar" aria-hidden>
+            <span className="grid size-8 place-items-center rounded-lg bg-[#1b78b5] text-white" aria-hidden>
               <Send className="size-4" />
             </span>
           </div>
@@ -514,11 +514,11 @@ function Modes() {
                   aria-checked={on}
                   onClick={() => setMode(m.id)}
                   className={`group flex items-start gap-3.5 rounded-xl border px-4 py-3.5 text-left transition-[border-color,background-color,transform,box-shadow] duration-150 hover:-translate-y-px focus-visible:outline-2 focus-visible:outline-brand ${
-                    on ? "border-brand bg-white shadow-[0_8px_24px_-14px_rgba(14,42,71,0.35)]" : "border-line bg-white/60 hover:border-[#c9d6e3] hover:bg-white"
+                    on ? "border-[#1b78b5] bg-white shadow-[0_8px_24px_-14px_rgba(14,42,71,0.35)]" : "border-line bg-white/60 hover:border-[#c9d6e3] hover:bg-white"
                   }`}
                 >
-                  <span className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border-2 ${on ? "border-brand" : "border-line"}`} aria-hidden>
-                    <span className={`size-2.5 rounded-full bg-brand transition-transform duration-150 ${on ? "scale-100" : "scale-0"}`} />
+                  <span className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border-2 ${on ? "border-[#1b78b5]" : "border-line"}`} aria-hidden>
+                    <span className={`size-2.5 rounded-full bg-[#1b78b5] transition-transform duration-150 ${on ? "scale-100" : "scale-0"}`} />
                   </span>
                   <span>
                     <span className="block text-[15px] font-bold text-ink">{m.label}</span>
@@ -549,19 +549,19 @@ function ModePreview({ mode, label }: { mode: ModeId; label: string }) {
 
       <div key={mode} className="home-swap mt-4">
         {mode === "sozinha" && (
-          <div className="rounded-2xl rounded-br-md bg-sidebar px-4 py-3 text-sm leading-relaxed text-white">
+          <div className="rounded-2xl rounded-br-md bg-[#1b78b5] px-4 py-3 text-sm leading-relaxed text-white">
             Consegue sim! O vestido midi tem 2 unidades no M. Enviei o código de troca para o seu e-mail; é só postar em até 7 dias.
-            <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-[#9fd4f2]">
+            <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-white/85">
               <Check className="size-3.5" aria-hidden /> Enviado pela IA agora
             </p>
           </div>
         )}
         {mode === "rascunho" && (
-          <div className="rounded-2xl border border-dashed border-brand bg-brand-50 px-4 py-3 text-sm leading-relaxed text-ink">
-            <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-brand-700">Rascunho da IA</p>
+          <div className="rounded-2xl border border-dashed border-[#1b78b5] bg-brand-50 px-4 py-3 text-sm leading-relaxed text-ink">
+            <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-[#1b78b5]">Rascunho da IA</p>
             Consegue sim! O vestido midi tem 2 unidades no M. Vou te mandar o código de troca por e-mail; é só postar em até 7 dias.
             <div className="mt-3 flex flex-wrap gap-2">
-              <span className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand px-3 text-xs font-bold text-sidebar">
+              <span className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1b78b5] px-3 text-xs font-bold text-white">
                 <Check className="size-3.5" aria-hidden /> Aprovar e enviar
               </span>
               <span className="inline-flex h-9 items-center rounded-lg border border-line bg-white px-3 text-xs font-bold text-ink">Editar</span>
@@ -611,7 +611,7 @@ function Overview() {
             <li key={n} className="bg-white">
               <a href={href} className="home-pillar group flex h-full gap-4 p-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand sm:flex-col sm:gap-3 sm:p-6">
                 <span className="flex shrink-0 items-center justify-between">
-                  <span className="grid size-10 place-items-center rounded-xl bg-brand-50 text-brand-700 transition-colors duration-200 group-hover:bg-brand group-hover:text-sidebar" aria-hidden>
+                  <span className="grid size-10 place-items-center rounded-xl bg-brand-50 text-[#1b78b5] transition-colors duration-200 group-hover:bg-[#1b78b5] group-hover:text-white" aria-hidden>
                     <Icon className="size-5" />
                   </span>
                   <span className="font-figures text-xs font-bold text-ink-3 max-sm:hidden">{n}</span>
@@ -619,7 +619,7 @@ function Overview() {
                 <span className="flex min-w-0 flex-1 flex-col gap-1 sm:gap-3">
                   <span className="text-[16px] font-bold text-ink sm:mt-2">{title}</span>
                   <span className="text-sm leading-relaxed text-ink-2">{text}</span>
-                  <span className="mt-auto inline-flex items-center gap-1 pt-2 text-[13px] font-bold text-brand-700 max-sm:hidden">
+                  <span className="mt-auto inline-flex items-center gap-1 pt-2 text-[13px] font-bold text-[#1b78b5] max-sm:hidden">
                     Ver como funciona <ArrowRight className="size-3.5 transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden />
                   </span>
                 </span>
@@ -658,7 +658,7 @@ function InStore() {
           <ul className="mt-8 grid gap-5">
             {facts.map(([t, d]) => (
               <li key={t} className="flex gap-3.5">
-                <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-700" aria-hidden>
+                <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-brand-50 text-[#1b78b5]" aria-hidden>
                   <Check className="size-4" />
                 </span>
                 <span>
@@ -679,7 +679,7 @@ function InStore() {
 
 /** Aviso flutuante sobre fotos e vídeos, no estilo das notificações do sistema. */
 function Toast({ icon, title, text, className, tone = "brand" }: { icon: React.ReactNode; title: string; text: string; className?: string; tone?: "brand" | "ok" | "warn" }) {
-  const dot = { brand: "bg-brand text-sidebar", ok: "bg-[#e8f6ee] text-ok", warn: "bg-warn-50 text-warn" }[tone];
+  const dot = { brand: "bg-[#1b78b5] text-white", ok: "bg-[#e8f6ee] text-ok", warn: "bg-warn-50 text-warn" }[tone];
   return (
     <div className={`home-toast flex max-w-[calc(100%-2rem)] items-center gap-3 rounded-2xl border border-white/80 bg-white/95 py-3 pl-3 pr-4 shadow-[0_18px_40px_-18px_rgba(14,42,71,0.45)] backdrop-blur ${className ?? ""}`}>
       <span className={`grid size-9 shrink-0 place-items-center rounded-xl ${dot}`}>{icon}</span>
@@ -725,8 +725,8 @@ function Tabs<T extends string>({ value, onChange, items, label }: { value: T; o
             className={`relative inline-flex h-11 shrink-0 items-center gap-1.5 px-3 text-[13px] font-bold transition-colors duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand ${on ? "text-ink" : "text-ink-3 hover:text-ink"}`}
           >
             {t.label}
-            {t.count != null && <span className={`rounded-full px-1.5 text-[11px] ${on ? "bg-brand text-sidebar" : "bg-canvas text-ink-2"}`}>{t.count}</span>}
-            <span className={`absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-brand transition-transform duration-200 ${on ? "scale-x-100" : "scale-x-0"}`} aria-hidden />
+            {t.count != null && <span className={`rounded-full px-1.5 text-[11px] ${on ? "bg-[#1b78b5] text-white" : "bg-canvas text-ink-2"}`}>{t.count}</span>}
+            <span className={`absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-[#1b78b5] transition-transform duration-200 ${on ? "scale-x-100" : "scale-x-0"}`} aria-hidden />
           </button>
         );
       })}
@@ -792,7 +792,7 @@ const ORDERS: Order[] = [
 
 const TONE_CHIP = {
   ok: "bg-[#e8f6ee] text-ok",
-  brand: "bg-brand-50 text-brand-700",
+  brand: "bg-brand-50 text-[#1b78b5]",
   warn: "bg-warn-50 text-warn",
   muted: "bg-canvas text-ink-2",
 };
@@ -828,7 +828,7 @@ function Sales() {
             <ul className="mt-7 grid gap-2.5 text-[15px] text-ink-2">
               {["Pedido da loja virtual chega sozinho, com pagamento e envio", "Venda de balcão registrada em poucos toques", "Orçamento vira pedido com um clique quando o cliente aceita"].map((t) => (
                 <li key={t} className="flex gap-2.5">
-                  <Check className="mt-0.5 size-4 shrink-0 text-brand-700" aria-hidden />
+                  <Check className="mt-0.5 size-4 shrink-0 text-[#1b78b5]" aria-hidden />
                   {t}
                 </li>
               ))}
@@ -848,7 +848,7 @@ function Sales() {
         <ul className="mt-10 grid gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
           {facts.map(({ Icon, t, d }) => (
             <li key={t} className="flex gap-3.5">
-              <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-line bg-white text-brand-700" aria-hidden>
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-line bg-white text-[#1b78b5]" aria-hidden>
                 <Icon className="size-4" />
               </span>
               <span>
@@ -886,13 +886,13 @@ function SalesFrame() {
           <p className="text-xs font-semibold text-ink-3">Por canal</p>
           <div className="mt-2.5 flex h-2.5 overflow-hidden rounded-full bg-line-2" aria-hidden>
             {CHANNELS_SPLIT.map((c, i) => (
-              <span key={c.label} className="h-full" style={{ width: `${c.pct}%`, background: ["#0e2a47", "#2e9cde", "#8fcdf0", "#c9d6e3"][i] }} />
+              <span key={c.label} className="h-full" style={{ width: `${c.pct}%`, background: ["#1b78b5", "#5fb3e6", "#a8d6f2", "#d6e4ee"][i] }} />
             ))}
           </div>
           <ul className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-semibold text-ink-2">
             {CHANNELS_SPLIT.map((c, i) => (
               <li key={c.label} className="inline-flex items-center gap-1.5">
-                <span className="size-2 rounded-full" style={{ background: ["#0e2a47", "#2e9cde", "#8fcdf0", "#c9d6e3"][i] }} aria-hidden />
+                <span className="size-2 rounded-full" style={{ background: ["#1b78b5", "#5fb3e6", "#a8d6f2", "#d6e4ee"][i] }} aria-hidden />
                 {c.label} {c.pct}%
               </li>
             ))}
@@ -958,8 +958,8 @@ function SalesFrame() {
                   const last = i === order.steps.length - 1;
                   return (
                     <li key={s.label} className="relative flex gap-3 pb-3 last:pb-0">
-                      {!last && <span className={`absolute left-[9px] top-5 h-[calc(100%-12px)] w-0.5 ${done && order.steps[i + 1]?.at ? "bg-brand" : "bg-line"}`} aria-hidden />}
-                      <span className={`relative mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border-2 ${done ? "border-brand bg-brand text-sidebar" : "border-line bg-white"}`} aria-hidden>
+                      {!last && <span className={`absolute left-[9px] top-5 h-[calc(100%-12px)] w-0.5 ${done && order.steps[i + 1]?.at ? "bg-[#1b78b5]" : "bg-line"}`} aria-hidden />}
+                      <span className={`relative mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border-2 ${done ? "border-[#1b78b5] bg-[#1b78b5] text-white" : "border-line bg-white"}`} aria-hidden>
                         {done && <Check className="size-3" strokeWidth={3} />}
                       </span>
                       <span className="flex flex-1 items-baseline justify-between gap-3 text-[13px]">
@@ -971,7 +971,7 @@ function SalesFrame() {
                 })}
               </ol>
               <p className="mt-4 flex items-start gap-2 rounded-lg border border-line-2 bg-white px-3 py-2 text-xs leading-snug text-ink-2">
-                <Boxes className="mt-px size-3.5 shrink-0 text-brand-700" aria-hidden />
+                <Boxes className="mt-px size-3.5 shrink-0 text-[#1b78b5]" aria-hidden />
                 {order.stock}
               </p>
             </div>
@@ -1007,12 +1007,12 @@ function SalesFrame() {
                 <span className="shrink-0 text-[11px] text-ink-3">há 2 h</span>
               </div>
               <p className="mt-1 text-xs text-ink-3">Vestido midi floral M · {formatBRL(21990)} · virou oportunidade no funil</p>
-              <div className="mt-3 rounded-lg border border-dashed border-brand bg-brand-50 px-3 py-2.5 text-[13px] leading-snug text-ink">
-                <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-brand-700">Lembrete escrito pela IA</p>
+              <div className="mt-3 rounded-lg border border-dashed border-[#1b78b5] bg-brand-50 px-3 py-2.5 text-[13px] leading-snug text-ink">
+                <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[#1b78b5]">Lembrete escrito pela IA</p>
                 Oi, Juliana! O vestido midi floral que você escolheu ainda está separado no M. Se quiser, é só voltar pelo link e finalizar.
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
-                <span className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-xs font-bold text-sidebar">
+                <span className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#1b78b5] px-3 text-xs font-bold text-white">
                   <Send className="size-3.5" aria-hidden /> Aprovar e enviar
                 </span>
                 <span className="inline-flex h-8 items-center rounded-lg border border-line px-3 text-xs font-bold text-ink">Editar</span>
@@ -1073,7 +1073,7 @@ function Stock() {
         <ul className="mt-10 grid gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
           {facts.map(({ Icon, t, d }) => (
             <li key={t} className="flex gap-3.5">
-              <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-line bg-canvas text-brand-700" aria-hidden>
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-line bg-canvas text-[#1b78b5]" aria-hidden>
                 <Icon className="size-4" />
               </span>
               <span>
@@ -1114,7 +1114,7 @@ function ReorderMath() {
         <span className={op} aria-hidden>
           =
         </span>
-        <span className="rounded-xl bg-sidebar px-3 py-2 text-white">
+        <span className="rounded-xl bg-[#1b78b5] px-3 py-2 text-white">
           <span className="block font-figures text-lg font-bold leading-none">15 peças</span>
           <span className="mt-1 block text-[11px] text-white/70">hora de comprar</span>
         </span>
@@ -1215,7 +1215,7 @@ function StockFrame() {
               </div>
               <p className="mt-3 text-[13px] leading-relaxed text-ink-2">Ela vendia 1 a cada 2 dias e não vende há 18. Pode ter acabado sem registro ou estar fora da prateleira. Vale contar antes de comprar mais.</p>
               <div className="mt-3 flex flex-wrap gap-2">
-                <span className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-xs font-bold text-sidebar">
+                <span className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#1b78b5] px-3 text-xs font-bold text-white">
                   <ClipboardCheck className="size-3.5" aria-hidden /> Contar agora
                 </span>
                 <span className="inline-flex h-8 items-center rounded-lg border border-line px-3 text-xs font-bold text-ink">Vendi / saiu do estoque</span>
@@ -1280,7 +1280,7 @@ function Integrations() {
           <ol className="mt-10 grid gap-6">
             {steps.map(([t, d], i) => (
               <li key={t} className="grid grid-cols-[40px_minmax(0,1fr)] gap-4">
-                <span className="grid size-10 place-items-center rounded-full border-2 border-brand bg-white font-figures text-sm font-bold text-sidebar">{i + 1}</span>
+                <span className="grid size-10 place-items-center rounded-full border-2 border-[#1b78b5] bg-white font-figures text-sm font-bold text-[#1b78b5]">{i + 1}</span>
                 <span className="pt-1.5">
                   <span className="block font-bold text-ink">{t}</span>
                   <span className="mt-1 block text-[15px] leading-relaxed text-ink-2">{d}</span>
@@ -1317,10 +1317,10 @@ function SyncMap() {
           return (
             <g key={n.name}>
               <path d={d} stroke="#cfe3f1" strokeWidth="1.5" fill="none" />
-              <circle r="3.5" fill="#2e9cde" className="home-pulse">
+              <circle r="3.5" fill="#1b78b5" className="home-pulse">
                 <animateMotion dur={`${2.6 + (i % 3) * 0.45}s`} repeatCount="indefinite" path={d} begin={`${i * 0.35}s`} />
               </circle>
-              <circle r="3" fill="#0e2a47" className="home-pulse">
+              <circle r="3" fill="#5fb3e6" className="home-pulse">
                 <animateMotion dur={`${3 + (i % 2) * 0.5}s`} repeatCount="indefinite" path={`M${n.x},${n.y} L${cx},${cy}`} begin={`${1.2 + i * 0.3}s`} />
               </circle>
             </g>
@@ -1339,8 +1339,8 @@ function SyncMap() {
           );
         })}
         <g transform={`translate(${cx - 38},${cy - 38})`}>
-          <rect width="76" height="76" rx="20" fill="#2e9cde" />
-          <rect width="76" height="76" rx="20" fill="none" stroke="#2e9cde" strokeOpacity="0.4" strokeWidth="6" className="home-ring" />
+          <rect width="76" height="76" rx="20" fill="#1b78b5" />
+          <rect width="76" height="76" rx="20" fill="none" stroke="#1b78b5" strokeOpacity="0.4" strokeWidth="6" className="home-ring" />
         </g>
       </svg>
       <JettMark className="pointer-events-none absolute left-1/2 top-1/2 h-[9%] w-auto -translate-x-1/2 -translate-y-1/2 text-white" />
@@ -1371,7 +1371,7 @@ function SyncFeed() {
         <ul className="divide-y divide-line-2" aria-label="Últimas sincronizações" aria-live="off">
           {shown.map((e, i) => (
             <li key={`${e.t}-${head}-${i}`} className={`flex items-center gap-3 px-4 py-3 sm:px-5 ${i === 0 ? "home-feed-in" : ""}`}>
-              <span className={`grid size-8 shrink-0 place-items-center rounded-lg ${i === 0 ? "bg-brand text-sidebar" : "bg-canvas text-ink-2"}`} aria-hidden>
+              <span className={`grid size-8 shrink-0 place-items-center rounded-lg ${i === 0 ? "bg-[#1b78b5] text-white" : "bg-canvas text-ink-2"}`} aria-hidden>
                 <e.Icon className="size-4" />
               </span>
               <span className="min-w-0 flex-1">
@@ -1426,10 +1426,10 @@ function Agents() {
                     aria-checked={on}
                     onClick={() => setId(g.id)}
                     className={`flex items-center gap-4 rounded-xl border px-4 py-3 text-left transition-[border-color,background-color,transform,box-shadow] duration-150 hover:-translate-y-px focus-visible:outline-2 focus-visible:outline-brand ${
-                      on ? "border-brand bg-white shadow-[0_8px_24px_-14px_rgba(14,42,71,0.35)]" : "border-line bg-canvas/60 hover:border-[#c9d6e3] hover:bg-white"
+                      on ? "border-[#1b78b5] bg-white shadow-[0_8px_24px_-14px_rgba(14,42,71,0.35)]" : "border-line bg-canvas/60 hover:border-[#c9d6e3] hover:bg-white"
                     }`}
                   >
-                    <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${on ? "bg-sidebar text-brand" : "bg-white text-ink-2"}`} aria-hidden>
+                    <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${on ? "bg-[#1b78b5] text-white" : "bg-white text-ink-2"}`} aria-hidden>
                       <Bot className="size-5" />
                     </span>
                     <span className="min-w-0 flex-1">
@@ -1468,7 +1468,7 @@ function Agents() {
                     <span className="text-xs text-ink-3">de {a.talks} conversas</span>
                   </p>
                   <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-white">
-                    <span className="home-bar block h-full rounded-full bg-brand" style={{ width: `${a.solved}%` }} />
+                    <span className="home-bar block h-full rounded-full bg-[#1b78b5]" style={{ width: `${a.solved}%` }} />
                   </span>
                 </div>
               </div>
@@ -1478,7 +1478,7 @@ function Agents() {
                 </p>
                 <div className="mt-3 grid gap-2 text-[13px]">
                   <p className="max-w-[85%] rounded-2xl rounded-bl-md bg-canvas px-3 py-2 text-ink">{LAB[a.id].q}</p>
-                  <p className="max-w-[90%] self-end justify-self-end rounded-2xl rounded-br-md bg-sidebar px-3 py-2 text-white">{LAB[a.id].r}</p>
+                  <p className="max-w-[90%] self-end justify-self-end rounded-2xl rounded-br-md bg-[#1b78b5] px-3 py-2 text-white">{LAB[a.id].r}</p>
                 </div>
                 <p className="mt-2.5 inline-flex items-center gap-1.5 text-[11px] font-bold text-ok">
                   <Check className="size-3.5" aria-hidden /> {LAB[a.id].ok}
@@ -1496,10 +1496,10 @@ function Agents() {
           <ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {AUTOMATIONS.map(({ Icon, t, d, on }) => (
               <li key={t} className="home-card relative flex gap-3.5 rounded-2xl border border-line bg-white p-4 sm:flex-col sm:gap-3">
-                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700" aria-hidden>
+                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-[#1b78b5]" aria-hidden>
                   <Icon className="size-4" />
                 </span>
-                <span className={`absolute right-4 top-4 h-5 w-9 rounded-full ${on ? "bg-brand" : "bg-line"}`} aria-label={on ? "Ligada" : "Desligada"} role="img">
+                <span className={`absolute right-4 top-4 h-5 w-9 rounded-full ${on ? "bg-[#1b78b5]" : "bg-line"}`} aria-label={on ? "Ligada" : "Desligada"} role="img">
                   <span className={`absolute top-0.5 size-4 rounded-full bg-white shadow-sm ${on ? "left-[18px]" : "left-0.5"}`} />
                 </span>
                 <span className="pr-12 sm:pr-0">
@@ -1564,7 +1564,7 @@ function Pricing({ links }: { links: HomeLinks }) {
         <div className="home-card rounded-3xl bg-white p-6 text-ink shadow-[0_30px_80px_-30px_rgba(0,0,0,0.5)] sm:p-8">
           <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line-2 pb-6">
             <div>
-              <p className="text-sm font-bold text-brand-700">Plano Jett</p>
+              <p className="text-sm font-bold text-[#1b78b5]">Plano Jett</p>
               <p className="mt-2 flex items-baseline gap-1.5">
                 <span className="font-figures text-5xl font-bold tracking-tight text-sidebar">{price}</span>
                 <span className="text-ink-3">/mês</span>
@@ -1578,14 +1578,14 @@ function Pricing({ links }: { links: HomeLinks }) {
           <ul className="mt-6 grid gap-x-6 gap-y-3 text-[15px] text-ink-2 sm:grid-cols-2">
             {included.map((t) => (
               <li key={t} className="flex gap-2.5">
-                <Check className="mt-0.5 size-4 shrink-0 text-brand-700" aria-hidden />
+                <Check className="mt-0.5 size-4 shrink-0 text-[#1b78b5]" aria-hidden />
                 {t}
               </li>
             ))}
           </ul>
           <p className="mt-6 text-sm text-ink-3">
             Suporte por e-mail e WhatsApp, em até 1 dia útil.{" "}
-            <Link href={links.plans} className="home-link font-bold text-brand-700">
+            <Link href={links.plans} className="home-link font-bold text-[#1b78b5]">
               Ver detalhes do plano
             </Link>
           </p>
@@ -1644,7 +1644,7 @@ function Close({ links }: { links: HomeLinks }) {
       <img src="/home/envios.jpg" alt="" width={1600} height={1194} loading="lazy" decoding="async" className="home-close-photo absolute inset-0 -z-20 h-full w-full object-cover" />
       <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_center,rgba(255,255,255,0.94)_0%,rgba(255,255,255,0.86)_45%,rgba(255,255,255,0.55)_100%)]" />
       <div className={`${WRAP} flex min-h-[80svh] flex-col items-center justify-center py-24 text-center`}>
-        <JettMark className="h-12 w-auto text-[#2e9cde]" />
+        <JettMark className="h-12 w-auto text-[#1b78b5]" />
         <h2 id="fim-title" className="mt-6 max-w-3xl text-[38px] font-bold leading-[1.05] tracking-[-0.025em] text-sidebar sm:text-[56px]">
           Sua loja atendendo, vendendo e repondo no mesmo lugar.
         </h2>
@@ -1701,8 +1701,8 @@ const HOME_CSS = `
 .home-h2 { font-size: clamp(32px, 4vw, 46px); line-height: 1.08; letter-spacing: -0.022em; font-weight: 700; color: var(--color-sidebar); text-wrap: balance; }
 .home-lead { margin-top: 1.25rem; max-width: 34rem; font-size: 17px; line-height: 1.65; color: var(--color-ink-2); text-wrap: pretty; }
 .home h1 { text-wrap: balance; }
-.home-kicker { font-size: 13px; font-weight: 700; letter-spacing: .02em; color: var(--color-brand-700); display: inline-flex; align-items: center; gap: .5rem; }
-.home-kicker::before { content: ""; width: 18px; height: 2px; border-radius: 2px; background: var(--color-brand); }
+.home-kicker { font-size: 13px; font-weight: 700; letter-spacing: .02em; color: #1b78b5; display: inline-flex; align-items: center; gap: .5rem; }
+.home-kicker::before { content: ""; width: 18px; height: 2px; border-radius: 2px; background: #1b78b5; }
 
 /* visão geral: o bloco inteiro clica, fundo clareia */
 .home-pillar { transition: background-color .2s ease; }
@@ -1741,7 +1741,7 @@ const HOME_CSS = `
 
 /* digitando */
 .home-dots { display: inline-flex; gap: 3px; }
-.home-dots i { width: 5px; height: 5px; border-radius: 9999px; background: var(--jett-sky); animation: home-dot 1s infinite ease-in-out; }
+.home-dots i { width: 5px; height: 5px; border-radius: 9999px; background: #1b78b5; animation: home-dot 1s infinite ease-in-out; }
 .home-dots i:nth-child(2) { animation-delay: .15s; }
 .home-dots i:nth-child(3) { animation-delay: .3s; }
 @keyframes home-dot { 0%, 80%, 100% { opacity: .3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-2px); } }
