@@ -101,51 +101,63 @@ function Header({ links }: { links: HomeLinks }) {
 /**
  * Vídeo decorativo que começa sozinho ao abrir ou recarregar a página, sem som, em loop e sem controles.
  *
- * - O React não grava o atributo `muted` no HTML do servidor; sem ele o navegador não faz o autoplay ao
- *   carregar. Por isso o <video> vai pronto no HTML (com muted/autoplay/playsinline): o vídeo começa assim
- *   que a página abre, antes mesmo do JavaScript.
- * - O vídeo fica invisível até estar rodando de verdade; atrás dele aparece o pôster (o primeiro quadro).
- *   Assim o botão de play do navegador (Safari) nunca aparece, nem quando o navegador segura o autoplay
- *   (ex.: economia de bateria). Nesse caso tenta de novo ao voltar para a aba ou no primeiro toque.
+ * - O <video> vai pronto no HTML do servidor (o React não grava `muted` no HTML, e sem ele o navegador
+ *   não faz o autoplay ao carregar): o vídeo começa assim que a página abre, antes do JavaScript.
+ * - O vídeo só aparece quando os quadros estão andando de verdade e some se for pausado. Até lá fica a
+ *   foto do primeiro quadro com um movimento lento, então nunca aparece o vídeo escurecido com o botão
+ *   de play do navegador.
+ * - Alguns navegadores bloqueiam qualquer vídeo automático (ex.: Safari no Modo de Pouca Energia). Aí o
+ *   vídeo começa no primeiro clique, toque ou tecla na página, que é quando o navegador libera.
  */
 function AutoVideo({ src, poster, className }: { src: string; poster: string; className?: string }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const v = box.current?.querySelector("video");
-    if (!v) return;
+    const el = box.current;
+    const v = el?.querySelector("video");
+    if (!el || !v) return;
     v.muted = true;
     v.defaultMuted = true;
-    const show = () => v.classList.add("is-playing");
-    const play = () => {
-      if (v.paused) void v.play().then(show, () => {});
-      else show();
+    let last = -1;
+    const setLive = (on: boolean) => {
+      v.classList.toggle("is-playing", on);
+      el.classList.toggle("is-live", on);
     };
-    if (!v.paused && v.currentTime > 0) show();
-    v.addEventListener("playing", show);
+    // só conta como "tocando" quando o tempo do vídeo avança (o Safari pode marcar play e bloquear logo depois)
+    const onTime = () => {
+      if (!v.paused && v.currentTime !== last && v.currentTime > 0) setLive(true);
+      last = v.currentTime;
+    };
+    const onStop = () => setLive(false);
+    const play = () => {
+      if (v.paused) void v.play().catch(() => {});
+    };
+    v.addEventListener("timeupdate", onTime);
+    v.addEventListener("pause", onStop);
+    v.addEventListener("emptied", onStop);
     v.addEventListener("canplay", play);
     play();
     const onVisible = () => document.visibilityState === "visible" && play();
     document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("pointerdown", play, { once: true });
-    window.addEventListener("touchstart", play, { once: true, passive: true });
-    window.addEventListener("scroll", play, { once: true, passive: true });
+    const gestures = ["pointerdown", "keydown", "touchend"] as const;
+    gestures.forEach((g) => window.addEventListener(g, play, { passive: true }));
     return () => {
-      v.removeEventListener("playing", show);
+      v.removeEventListener("timeupdate", onTime);
+      v.removeEventListener("pause", onStop);
+      v.removeEventListener("emptied", onStop);
       v.removeEventListener("canplay", play);
       document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("pointerdown", play);
-      window.removeEventListener("touchstart", play);
-      window.removeEventListener("scroll", play);
+      gestures.forEach((g) => window.removeEventListener(g, play));
     };
   }, []);
   const attr = (x: string) => x.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-  const html = `<video class="home-video" src="${attr(src)}" autoplay muted loop playsinline webkit-playsinline preload="auto" disablepictureinpicture disableremoteplayback tabindex="-1" aria-hidden="true"></video>`;
+  const html =
+    `<div class="home-video-still" style="background-image:url(&quot;${attr(poster)}&quot;)"></div>` +
+    `<video class="home-video" src="${attr(src)}" autoplay muted loop playsinline webkit-playsinline preload="auto" disablepictureinpicture disableremoteplayback tabindex="-1" aria-hidden="true"></video>`;
   return (
     <div
       ref={box}
       aria-hidden
       className={`home-video-box ${className ?? ""}`}
-      style={{ backgroundImage: `url(${poster})` }}
       // o HTML fica igual no servidor e no navegador; o React não mexe no vídeo depois
       dangerouslySetInnerHTML={{ __html: html }}
       suppressHydrationWarning
@@ -443,7 +455,7 @@ function InStore() {
       <div className={`${WRAP} grid items-center gap-12 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:gap-16`}>
         <div className="home-photo overflow-hidden rounded-3xl bg-[#e8eef4]">
           {/* Dona de loja embalando um pedido (Higgsfield · MAGI-2). Ilustrativo. */}
-          <AutoVideo className="aspect-[4/3] h-full w-full" src="/home/loja.mp4" poster="/home/loja.jpg" />
+          <AutoVideo className="relative aspect-[4/3] h-full w-full" src="/home/loja.mp4" poster="/home/loja.jpg" />
         </div>
         <div>
           <h2 id="loja-title" className="home-h2">
@@ -806,8 +818,11 @@ const HOME_CSS = `
 @keyframes home-dot { 0%, 80%, 100% { opacity: .3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-2px); } }
 
 /* vídeos decorativos: nunca mostrar os controles nativos (ex.: o botão de play do Safari) */
-.home-video-box { background-size: cover; background-position: center; overflow: hidden; }
-.home-video { pointer-events: none; display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .5s ease; }
+.home-video-box { overflow: hidden; }
+.home-video-still { position: absolute; inset: 0; background-size: cover; background-position: center; animation: home-still 24s ease-in-out infinite alternate; will-change: transform; }
+.home-video-box.is-live .home-video-still { animation-play-state: paused; }
+@keyframes home-still { from { transform: scale(1) translate3d(0, 0, 0); } to { transform: scale(1.08) translate3d(-2%, -1%, 0); } }
+.home-video { position: absolute; inset: 0; pointer-events: none; display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .6s ease; }
 .home-video.is-playing { opacity: 1; }
 .home-video::-webkit-media-controls,
 .home-video::-webkit-media-controls-panel,
