@@ -108,7 +108,7 @@ function Header({ links }: { links: HomeLinks }) {
     <header className="fixed inset-x-0 top-0 z-40 border-b border-white/50 bg-white/75 backdrop-blur-md">
       <div className={`${WRAP} flex h-16 items-center justify-between gap-4`}>
         <Link href="#topo" aria-label="Jett, início" className="shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-brand">
-          <JettWordmark className="h-9 w-auto text-sidebar" />
+          <JettWordmark className="h-9 w-auto text-[#1b78b5]" />
         </Link>
         <nav aria-label="Seções" className="hidden items-center gap-0.5 lg:flex">
           {nav.map(([label, href]) => (
@@ -1549,15 +1549,15 @@ function Pricing({ links }: { links: HomeLinks }) {
     `${p.emails.toLocaleString("pt-BR")} e-mails por mês`,
   ];
   return (
-    <section id="preco" aria-labelledby="preco-title" className="home-screen scroll-mt-16 bg-sidebar text-white">
+    <section id="preco" aria-labelledby="preco-title" className="home-screen scroll-mt-16 bg-[#1b78b5] text-white">
       <div className={`${WRAP} grid items-center gap-12 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-16`}>
         <div>
           <h2 id="preco-title" className="text-[34px] font-bold leading-[1.1] tracking-[-0.02em] sm:text-[44px]">
             Um plano, com tudo dentro.
           </h2>
-          <p className="mt-5 max-w-md text-[17px] leading-relaxed text-white/75">O preço não muda com o número de produtos, clientes ou pessoas na equipe. Sem taxa de adesão e sem fidelidade.</p>
-          <p className="mt-8 flex items-center gap-2 text-sm text-white/70">
-            <ShieldCheck className="size-4 text-brand" aria-hidden /> Consentimentos e pedidos de exclusão da LGPD registrados no sistema.
+          <p className="mt-5 max-w-md text-[17px] leading-relaxed text-white/90">O preço não muda com o número de produtos, clientes ou pessoas na equipe. Sem taxa de adesão e sem fidelidade.</p>
+          <p className="mt-8 flex items-center gap-2 text-sm text-white/90">
+            <ShieldCheck className="size-4 text-white" aria-hidden /> Consentimentos e pedidos de exclusão da LGPD registrados no sistema.
           </p>
         </div>
 
@@ -1662,7 +1662,7 @@ function Close({ links }: { links: HomeLinks }) {
 
 function Footer({ links }: { links: HomeLinks }) {
   return (
-    <footer className="bg-sidebar text-white/70">
+    <footer className="bg-[#1b78b5] text-white/90">
       <div className={`${WRAP} flex flex-col gap-6 py-10 sm:flex-row sm:items-center sm:justify-between`}>
         <div className="flex items-center gap-4">
           <JettWordmark className="h-8 w-auto text-white" />
@@ -1685,7 +1685,7 @@ function Footer({ links }: { links: HomeLinks }) {
           </Link>
         </nav>
       </div>
-      <p className={`${WRAP} border-t border-white/10 py-5 text-xs text-white/45`}>
+      <p className={`${WRAP} border-t border-white/20 py-5 text-xs text-white/80`}>
         Shopify, WooCommerce, VTEX, Nuvemshop, Tray e Loja Integrada são marcas de seus donos. Fotos e vídeos ilustrativos gerados com IA no Higgsfield.
       </p>
     </footer>
