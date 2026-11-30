@@ -18,6 +18,7 @@ prisma/stress.db*
 .next-loja/
 .next-build/
 .next-final
+.next-perf/
 .env.supabase
 .env.*.local
 

@@ -18,6 +18,7 @@ import { allocateProportional, formatBRL } from "@/lib/money";
 import { FULFILLMENT_LABEL } from "@/lib/constants";
 import { addLot, consumeFifo, defaultWarehouseId } from "../services/inventory";
 import { confirmOrderTx, cancelOrder, nextNumber } from "../services/sales";
+import { allowedFulfillment, registerReturn, updateFulfillment } from "../services/crm";
 import { createEmailDraftTx } from "../services/mailx";
 import { getOrg } from "../services/settings";
 import { isLocked, syncSubscription } from "../billing/service";
@@ -26,8 +27,8 @@ import { hint, randomToken, seal, sealJson, sha256, unseal, unsealJson } from ".
 import { StoreApiError, cleanStoreUrl } from "./http";
 import { parseOptions, storeOptionsSchema, STORE_OPTION_LABEL, type StoreOptions } from "./options";
 import { adapterFor, AUTH_LABEL, isPlatform, PLATFORM_ORDER } from "./registry";
-import { simulateStoreCancel, simulateStoreCart, simulateStoreOrder, simulationAllowed } from "./adapters/simulacao";
-import type { ConnectResult, ExtCart, ExtCustomer, ExtLine, ExtOrder, ExtProduct, IncomingRequest, StoreAdapter, StoreConn, StorePlatform } from "./types";
+import { simulateStoreCancel, simulateStoreCart, simulateStoreOrder, simulateStoreRefund, simulateStoreShipment, simulationAllowed } from "./adapters/simulacao";
+import type { ConnectResult, ExtCart, ExtCustomer, ExtFulfillment, ExtLine, ExtOrder, ExtProduct, IncomingRequest, StoreAdapter, StoreConn, StorePlatform } from "./types";
 
 export const appUrl = () => (process.env.APP_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 const isUnique = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
@@ -253,10 +254,10 @@ function cleanSku(ext: ExtProduct | ExtLine, platform: string, fallbackId: strin
 }
 const keyOf = (externalId: string, variantId: string | null) => `${externalId}:${variantId ?? ""}`;
 
-type ProductResult = { productId: string; created: boolean; linked: boolean; stockChanged: boolean };
+type ProductResult = { productId: string; created: boolean; linked: boolean; stockChanged: boolean; costFilled?: boolean };
 
 /** Liga (ou cria) o produto do Jett correspondente a uma variação da loja. Trata o saldo conforme quem manda no estoque. */
-async function upsertProduct(L: Loaded, ext: ExtProduct, opts: { allowCreate: boolean }): Promise<ProductResult | null> {
+async function upsertProduct(L: Loaded, ext: ExtProduct, opts: { allowCreate: boolean; inactive?: boolean }): Promise<ProductResult | null> {
   const key = keyOf(ext.externalId, ext.externalVariantId);
   const orgId = L.row.organizationId;
   const existingLink = await prisma.storeProductLink.findUnique({ where: { connectionId_externalKey: { connectionId: L.row.id, externalKey: key } } });
@@ -284,11 +285,12 @@ async function upsertProduct(L: Loaded, ext: ExtProduct, opts: { allowCreate: bo
             priceCents: Math.max(0, ext.priceCents),
             tracksStock: ext.stock !== null,
             quantity: 0,
-            active: ext.active,
+            active: opts.inactive ? false : ext.active,
           },
         });
+        const cost = ext.costCents != null && ext.costCents > 0 ? Math.round(ext.costCents) : null;
         if (ext.stock !== null && ext.stock > 0)
-          await addLot(tx, L.ctx, { productId: p.id, warehouseId: await defaultWarehouseId(orgId, tx), quantity: ext.stock, unitCostCents: null, receivedAt: new Date(), sourceType: "IMPORT", sourceRef: `loja:${key}`, reason: "Saldo trazido da loja virtual (custo a informar)", movementType: "IMPORT" });
+          await addLot(tx, L.ctx, { productId: p.id, warehouseId: await defaultWarehouseId(orgId, tx), quantity: ext.stock, unitCostCents: cost, receivedAt: new Date(), sourceType: "IMPORT", sourceRef: `loja:${key}`, reason: cost !== null ? "Saldo e custo trazidos da loja virtual" : "Saldo trazido da loja virtual (custo a informar)", movementType: "IMPORT" });
         await audit(tx, L.ctx, "produto.criar", "Product", p.id, { sku: p.sku, origem: "loja virtual" });
         return p;
       });
@@ -316,7 +318,7 @@ async function upsertProduct(L: Loaded, ext: ExtProduct, opts: { allowCreate: bo
       }
     }
   }
-  return { productId, created, linked, stockChanged };
+  return { productId, created, linked, stockChanged, costFilled: created && ext.costCents != null && ext.costCents > 0 };
 }
 
 /** A loja manda no estoque: iguala o saldo do Jett ao da loja (entrada ou saída de ajuste, com motivo). */
@@ -384,7 +386,8 @@ async function upsertCustomer(L: Loaded, ext: ExtCustomer): Promise<{ id: string
 
 export type IngestResult = "CRIADO" | "RASCUNHO" | "CANCELADO" | "IGNORADO" | "JA_EXISTE";
 
-async function resolveLineProduct(L: Loaded, line: ExtLine): Promise<string> {
+/** `historical`: item de pedido antigo que nem existe mais na loja vira produto inativo (não aparece como "acabou"). */
+async function resolveLineProduct(L: Loaded, line: ExtLine, historical = false): Promise<string> {
   if (line.externalProductId) {
     const link = await prisma.storeProductLink.findUnique({ where: { connectionId_externalKey: { connectionId: L.row.id, externalKey: keyOf(line.externalProductId, line.externalVariantId) } } });
     if (link) return link.productId;
@@ -401,7 +404,7 @@ async function resolveLineProduct(L: Loaded, line: ExtLine): Promise<string> {
     }
   }
   const ext: ExtProduct = { externalId: line.externalProductId ?? `linha-${cleanSku(line, L.row.platform, line.name.slice(0, 20))}`, externalVariantId: line.externalVariantId, sku: line.sku, name: line.name, baseName: null, variant: null, priceCents: line.unitPriceCents, stock: 0, active: true, category: null, description: "" };
-  const r = await upsertProduct(L, ext, { allowCreate: true });
+  const r = await upsertProduct(L, ext, { allowCreate: true, inactive: historical });
   return r!.productId;
 }
 
@@ -410,10 +413,18 @@ export async function ingestOrder(L: Loaded, ext: ExtOrder): Promise<{ result: I
   const link = await prisma.storeOrderLink.findUnique({ where: { connectionId_externalId: { connectionId: L.row.id, externalId: ext.externalId } } });
   if (ext.status === "CANCELLED") {
     if (!link || !L.options.cancellations) return { result: "IGNORADO" };
+    // reembolso total feito item a item (com devoluções): registra as devoluções em vez de cancelar a venda
+    if (ext.refunds?.some((r) => r.lines.length)) {
+      await applyRefunds(L, link.orderId, ext);
+      if (await prisma.returnRecord.count({ where: { orderId: link.orderId } })) return { result: "JA_EXISTE", orderId: link.orderId };
+    }
     return cancelFromStore(L, link.orderId, ext.number);
   }
   if (ext.status !== "PAID") return { result: "IGNORADO" }; // espera o pagamento
-  if (link) return { result: "JA_EXISTE", orderId: link.orderId };
+  if (link) {
+    await applyOrderUpdates(L, link.orderId, ext);
+    return { result: "JA_EXISTE", orderId: link.orderId };
+  }
   if (!ext.lines.length) return { result: "IGNORADO" };
 
   const orgId = L.row.organizationId;
@@ -468,18 +479,30 @@ export async function ingestOrder(L: Loaded, ext: ExtOrder): Promise<{ result: I
 
   let res: { order: { id: string; number: number; totalCents: number }; productIds: string[] };
   let draft = false;
+  let fixes: string[] = [];
   try {
     res = await prisma.$transaction((tx) => write(tx, true));
   } catch (e) {
     if (isUnique(e)) return { result: "JA_EXISTE" };
     if (!(e instanceof AppError && e.code === "ESTOQUE_INSUFICIENTE")) throw e;
+    // A loja já vendeu (a peça saiu de verdade): o saldo do Jett estava errado. Acerta e confirma a venda.
     try {
-      res = await prisma.$transaction((tx) => write(tx, false));
-    } catch (e2) {
-      if (isUnique(e2)) return { result: "JA_EXISTE" };
-      throw e2;
+      res = await prisma.$transaction(async (tx) => {
+        fixes = await coverShortage(tx, L, lines, products, ext.number);
+        return write(tx, true);
+      });
+    } catch (e1) {
+      if (isUnique(e1)) return { result: "JA_EXISTE" };
+      if (!(e1 instanceof AppError && e1.code === "ESTOQUE_INSUFICIENTE")) throw e1;
+      fixes = [];
+      try {
+        res = await prisma.$transaction((tx) => write(tx, false));
+      } catch (e2) {
+        if (isUnique(e2)) return { result: "JA_EXISTE" };
+        throw e2;
+      }
+      draft = true;
     }
-    draft = true;
   }
   const who = ext.customer?.name ?? "comprador sem cadastro";
   const href = `/vendas/${res.order.id}`;
@@ -489,13 +512,232 @@ export async function ingestOrder(L: Loaded, ext: ExtOrder): Promise<{ result: I
   } else {
     await logEvent(L, "PEDIDO", `Pedido #${ext.number} de ${who}${customer?.created ? " (cliente novo)" : ""} — ${ext.lines.map((l) => `${l.quantity}× ${l.sku ?? l.name}`).join(", ")} — ${formatBRL(ext.totalCents)} pago. Virou a venda #${res.order.number}.`, { href });
     await notify(prisma, orgId, { type: "LOJA", title: `Novo pedido da loja virtual #${ext.number}`, body: `${who} — ${formatBRL(res.order.totalCents)}`, entityType: "Order", entityId: res.order.id, href });
+    if (fixes.length) {
+      const fixHref = `/estoque/sku/${lines[0].productId}`;
+      await logEvent(L, "AVISO", `Pedido #${ext.number} vendeu mais do que o Jett tinha em estoque: ${fixes.join("; ")}. A venda entrou mesmo assim e o saldo foi acertado. Vale contar a prateleira desse produto para ver por que estava diferente.`, { ok: false, href: fixHref });
+      await notify(prisma, orgId, { type: "LOJA", title: `Saldo acertado pelo pedido da loja #${ext.number}`, body: `A loja vendeu ${fixes.join("; ")}. Confira a contagem.`, entityType: "Order", entityId: res.order.id, href: fixHref });
+    }
   }
   // a loja já baixou o próprio saldo com esta venda: registra isso para não reenviar o mesmo número
   if (!draft) await shiftStoreSnapshot(L, lines, -1);
   if (res.productIds.length) {
     await recomputeProductsSafe(orgId, res.productIds);
   }
+  // pedido que já chegou enviado ou com devolução (ex.: visto pela varredura depois)
+  if (!draft) await applyOrderUpdates(L, res.order.id, ext);
   return { result: draft ? "RASCUNHO" : "CRIADO", orderId: res.order.id };
+}
+
+/**
+ * Pedido pago ANTES da conexão: entra como venda já concluída e recebida, para relatórios, histórico do cliente
+ * e ritmo de venda dos avisos de estoque. Não baixa estoque (o saldo da loja trazido na conexão já desconta
+ * esta venda), não manda e-mail nem notificação.
+ */
+async function ingestHistoricalOrder(L: Loaded, ext: ExtOrder): Promise<{ created: boolean; totalCents: number; productIds: string[] }> {
+  const none = { created: false, totalCents: 0, productIds: [] as string[] };
+  if (ext.status !== "PAID" || !ext.lines.length) return none;
+  if (await prisma.storeOrderLink.findUnique({ where: { connectionId_externalId: { connectionId: L.row.id, externalId: ext.externalId } } })) return none;
+  const orgId = L.row.organizationId;
+  const customer = L.options.customers && ext.customer ? await upsertCustomer(L, ext.customer) : null;
+  const lines: { productId: string; quantity: number; unit: number }[] = [];
+  for (const l of ext.lines) if (l.quantity > 0) lines.push({ productId: await resolveLineProduct(L, l, true), quantity: Math.round(l.quantity), unit: Math.max(0, l.unitPriceCents) });
+  if (!lines.length) return none;
+  const products = new Map((await prisma.product.findMany({ where: { id: { in: lines.map((l) => l.productId) } } })).map((p) => [p.id, p]));
+  const lineTotals = lines.map((l) => l.quantity * l.unit);
+  const subtotal = lineTotals.reduce((a, b) => a + b, 0);
+  const discount = Math.min(subtotal, Math.max(0, ext.discountCents));
+  const parts = allocateProportional(discount, lineTotals);
+  const at = new Date(ext.createdAt);
+  const externalRef = `${L.row.platform}:${ext.externalId}`.slice(0, 80);
+  try {
+    const total = await prisma.$transaction(async (tx) => {
+      const number = await nextNumber(tx, orgId, "order");
+      const order = await tx.order.create({
+        data: {
+          organizationId: orgId,
+          number,
+          customerId: customer?.id ?? null,
+          channel: "LOJA_VIRTUAL",
+          status: "CONFIRMED",
+          fulfillmentStatus: "CONCLUIDO",
+          warehouseId: await defaultWarehouseId(orgId, tx),
+          paymentMethod: ext.payment ?? "OUTRO",
+          receiptTracking: "TRACKED",
+          subtotalCents: subtotal,
+          discountCents: discount,
+          totalCents: subtotal - discount,
+          notes: `Pedido #${ext.number} da loja virtual (${L.adapter.name}), trazido como histórico na conexão. O estoque não foi mexido: o saldo da loja já descontava esta venda.`,
+          externalRef,
+          createdById: null,
+          confirmedAt: at,
+          createdAt: at,
+          items: {
+            create: lines.map((l, i) => {
+              const p = products.get(l.productId)!;
+              return { productId: p.id, skuSnapshot: p.sku, nameSnapshot: p.name, quantity: l.quantity, unitPriceCents: l.unit, discountCents: parts[i], totalCents: lineTotals[i] - parts[i], tracksStockSnapshot: p.tracksStock };
+            }),
+          },
+        },
+      });
+      await tx.storeOrderLink.create({ data: { organizationId: orgId, connectionId: L.row.id, orderId: order.id, externalId: ext.externalId, externalNumber: ext.number.slice(0, 40), lastFulfillment: "CONCLUIDO" } });
+      if (order.totalCents > 0) await tx.customerReceipt.create({ data: { organizationId: orgId, orderId: order.id, amountCents: order.totalCents, receivedAt: at, method: ext.payment ?? null, note: `Pago na loja virtual (pedido #${ext.number})`, externalRef: `loja:${externalRef}`.slice(0, 80) } });
+      return order.totalCents;
+    });
+    return { created: true, totalCents: total, productIds: lines.map((l) => l.productId) };
+  } catch (e) {
+    if (isUnique(e)) return none;
+    throw e;
+  }
+}
+
+type HistoryState = { cursor: string | null; done: boolean; count: number; cents: number; live: number };
+const HISTORY_DAYS = 365;
+
+/**
+ * Vendas antigas, em partes (retoma de onde parou). Pedidos de antes da conexão entram como histórico;
+ * os que chegaram depois (webhook perdido durante a importação) entram como venda normal.
+ */
+/** Devolve true enquanto ainda faltar trazer vendas antigas. */
+async function runHistory(L: Loaded, budgetMs: number): Promise<boolean> {
+  if (!L.options.orders || !L.options.history) return false;
+  const raw = JSON.parse(L.row.importState || "{}") as { history?: HistoryState };
+  let st: HistoryState = { cursor: null, done: false, count: 0, cents: 0, live: 0, ...(raw.history ?? {}) };
+  if (st.done) return false;
+  if (budgetMs <= 0) return true;
+  const start = Date.now();
+  const cutoff = L.row.createdAt;
+  const since = new Date(cutoff.getTime() - HISTORY_DAYS * 86_400_000);
+  const touched = new Set<string>();
+  const save = async () => {
+    const fresh = await prisma.storeConnection.findUniqueOrThrow({ where: { id: L.row.id }, select: { importState: true } });
+    const importState = JSON.stringify({ ...JSON.parse(fresh.importState || "{}"), history: st });
+    await prisma.storeConnection.update({ where: { id: L.row.id }, data: { importState } });
+    L.row = { ...L.row, importState };
+  };
+  while (!st.done && Date.now() - start < budgetMs) {
+    const page = await L.adapter.listOrders(L.conn, since, st.cursor);
+    for (const o of page.items) {
+      const created = new Date(o.createdAt);
+      if (created < since) continue;
+      if (created < cutoff) {
+        const r = await ingestHistoricalOrder(L, o);
+        if (r.created) {
+          st.count++;
+          st.cents += r.totalCents;
+          r.productIds.forEach((id) => touched.add(id));
+        }
+      } else {
+        const r = await ingestOrder(L, o);
+        if (r.result === "CRIADO" || r.result === "RASCUNHO") st.live++;
+      }
+    }
+    st = { ...st, cursor: page.next, done: !page.next };
+    await save();
+  }
+  if (touched.size) await recomputeProductsSafe(L.row.organizationId, [...touched]);
+  if (st.done) {
+    await audit(prisma, L.ctx, "loja.historico", "StoreConnection", L.row.id, { pedidos: st.count, total: st.cents });
+    await logEvent(
+      L,
+      "PEDIDO",
+      st.count
+        ? `${st.count} vendas dos últimos 12 meses trazidas como histórico (${formatBRL(st.cents)}). Já contam nos relatórios, no histórico de cada cliente e no ritmo de venda dos avisos de estoque. O estoque não foi mexido: o saldo da loja já desconta essas vendas.`
+        : "Nenhuma venda paga nos últimos 12 meses para trazer como histórico.",
+      { href: "/vendas", dedupKey: "historico" },
+    );
+  }
+  return !st.done;
+}
+
+/** Saldo que falta no depósito para a loja ter vendido estas peças: cria a entrada de acerto (com o último custo conhecido). */
+async function coverShortage(tx: Tx, L: Loaded, lines: { productId: string; quantity: number }[], products: Map<string, { id: string; sku: string; tracksStock: boolean }>, number: string) {
+  const orgId = L.row.organizationId;
+  const warehouseId = await defaultWarehouseId(orgId, tx);
+  const need = new Map<string, number>();
+  for (const l of lines) if (products.get(l.productId)?.tracksStock) need.set(l.productId, (need.get(l.productId) ?? 0) + l.quantity);
+  const fixes: string[] = [];
+  for (const [productId, qty] of need) {
+    const have = (await tx.inventoryLot.aggregate({ where: { organizationId: orgId, productId, warehouseId, quantityRemaining: { gt: 0 } }, _sum: { quantityRemaining: true } }))._sum.quantityRemaining ?? 0;
+    if (have >= qty) continue;
+    const last = await tx.inventoryLot.findFirst({ where: { organizationId: orgId, productId, unitCostCents: { not: null } }, orderBy: [{ receivedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }], select: { unitCostCents: true } });
+    const sku = products.get(productId)!.sku;
+    await addLot(tx, L.ctx, { productId, warehouseId, quantity: qty - have, unitCostCents: last?.unitCostCents ?? null, receivedAt: new Date(), sourceType: "ADJUSTMENT", sourceRef: `loja:pedido:${number}`.slice(0, 80), reason: `Acerto automático: o pedido #${number} da loja vendeu ${qty} e o Jett tinha ${have}`, movementType: "ADJUSTMENT_IN" });
+    await audit(tx, L.ctx, "estoque.ajustar", "Product", productId, { delta: qty - have, motivo: "acerto automático por pedido da loja", pedidoLoja: number });
+    fixes.push(`${sku} (loja vendeu ${qty}, Jett tinha ${have})`);
+  }
+  return fixes;
+}
+
+/** Envio e devoluções informados pela loja para uma venda que já existe no Jett. Nunca interrompe o recebimento do pedido. */
+async function applyOrderUpdates(L: Loaded, orderId: string, ext: ExtOrder) {
+  try {
+    if (ext.fulfillment) await applyFulfillment(L, orderId, ext, ext.fulfillment);
+    if (ext.refunds?.length) await applyRefunds(L, orderId, ext);
+  } catch (e) {
+    await recordError(L, e, `Atualizar a venda do pedido #${ext.number}`);
+  }
+}
+
+/** A loja marcou enviado (com rastreio) ou entregue: a venda acompanha, sem mandar de volta para a loja. */
+async function applyFulfillment(L: Loaded, orderId: string, ext: ExtOrder, f: ExtFulfillment) {
+  if (!L.options.fulfillment) return;
+  const o = await prisma.order.findUnique({ where: { id: orderId }, select: { status: true, number: true, fulfillmentStatus: true, externalRef: true } });
+  if (!o || o.status !== "CONFIRMED") return;
+  // pedido trazido como histórico já fica concluído
+  const to = f.status === "ENTREGUE" ? "CONCLUIDO" : "ENVIADO";
+  if (o.fulfillmentStatus === to || !allowedFulfillment(o.fulfillmentStatus).includes(to)) return;
+  // marca antes como "já sabido pela loja": o aviso automático Jett → loja não repete o mesmo status
+  await prisma.storeOrderLink.update({ where: { orderId }, data: { lastFulfillment: to } });
+  const track = f.trackingCode ? ` Rastreio ${f.carrier ? `${f.carrier} ` : ""}${f.trackingCode}.` : "";
+  const note = `${to === "ENVIADO" ? "Enviado" : "Entregue ao cliente"}, informado pela loja virtual (pedido #${ext.number}).${track}`.slice(0, 500);
+  const r = await updateFulfillment(L.ctx, orderId, to, note);
+  if (r.already) return;
+  await logEvent(
+    L,
+    "ENTREGA",
+    to === "ENVIADO" ? `Pedido #${ext.number} marcado como enviado na loja.${track} A venda #${o.number} passou para “Enviado” no Jett.` : `Pedido #${ext.number} entregue, segundo a loja. A venda #${o.number} foi concluída: a tarefa de pós-venda e a pesquisa de satisfação já foram preparadas.`,
+    { href: `/vendas/${orderId}`, dedupKey: `entrega:${ext.externalId}:${to}` },
+  );
+}
+
+/**
+ * Devolução/reembolso de parte do pedido feito na loja: cada reembolso entra uma vez só (dedupKey),
+ * vira devolução no Jett (peça volta ao estoque se a loja devolveu ao estoque) e o valor sai do recebido.
+ */
+async function applyRefunds(L: Loaded, orderId: string, ext: ExtOrder) {
+  if (!L.options.cancellations || !ext.refunds?.length) return;
+  const o = await prisma.order.findUnique({ where: { id: orderId }, include: { items: true } });
+  if (!o || o.status !== "CONFIRMED") return;
+  for (const r of ext.refunds) {
+    const dedupKey = `devolucao:${ext.externalId}:${r.externalId}`.slice(0, 190);
+    if (await prisma.storeSyncEvent.findFirst({ where: { connectionId: L.row.id, dedupKey }, select: { id: true } })) continue;
+    if (!r.lines.length) continue; // só dinheiro: nenhuma peça para devolver (o valor fica registrado na loja)
+    const done: string[] = [];
+    for (const line of r.lines) {
+      let productId: string | null = null;
+      if (line.externalProductId) {
+        const pl = await prisma.storeProductLink.findUnique({ where: { connectionId_externalKey: { connectionId: L.row.id, externalKey: keyOf(line.externalProductId, line.externalVariantId) } } });
+        productId = pl?.productId ?? null;
+      }
+      const fresh = await prisma.orderItem.findMany({ where: { orderId } });
+      const it = fresh.find((i) => (productId ? i.productId === productId : !!line.sku && i.skuSnapshot === line.sku.toUpperCase()) && i.quantity > i.returnedQuantity);
+      if (!it) continue;
+      const qty = Math.min(Math.round(line.quantity), it.quantity - it.returnedQuantity);
+      if (qty <= 0) continue;
+      // a loja já somou a peça devolvida no próprio saldo: registra isso para não reenviar o mesmo número
+      if (r.restock) await shiftStoreSnapshot(L, [{ productId: it.productId, quantity: qty }], 1);
+      await registerReturn(L.ctx, { orderId, orderItemId: it.id, quantity: qty, condition: "VENDAVEL", restock: r.restock, registerRefund: true, note: `Devolução/reembolso feito na loja virtual (pedido #${ext.number})` });
+      done.push(`${qty}× ${it.skuSnapshot}`);
+    }
+    if (!done.length) continue;
+    await logEvent(
+      L,
+      "CANCELAMENTO",
+      `Devolução na loja: ${done.join(", ")} do pedido #${ext.number}${r.amountCents ? `, reembolso de ${formatBRL(r.amountCents)}` : ""}. Registrada na venda #${o.number}: ${r.restock ? "as peças voltaram ao estoque e " : ""}o valor saiu do recebido.${r.restockUnknown ? ` A ${L.adapter.name} não informa se as peças voltaram ao estoque: se voltaram, registre a entrada em Estoque.` : ""}`,
+      { href: `/vendas/${orderId}`, dedupKey, ok: !r.restockUnknown },
+    );
+    await notify(prisma, L.row.organizationId, { type: "LOJA", title: `Devolução na loja (pedido #${ext.number})`, body: `${done.join(", ")}. Venda #${o.number} atualizada.`, entityType: "Order", entityId: orderId, href: `/vendas/${orderId}` });
+  }
 }
 
 /** Ajusta o "último saldo conhecido na loja" pelos itens de um pedido que a própria loja já movimentou. */
@@ -633,8 +875,8 @@ export async function pushFulfillmentSafe(orgId: string, orderId: string, to: st
 
 // ------------------------------------------------------------------ importação inicial (em etapas)
 
-type ImportState = { phase: "PRODUTOS" | "CLIENTES" | "FIM"; cursor: string | null; linked: number; created: number; stockDiff: number; customersNew: number; customersLinked: number; pages: number };
-const freshImport = (): ImportState => ({ phase: "PRODUTOS", cursor: null, linked: 0, created: 0, stockDiff: 0, customersNew: 0, customersLinked: 0, pages: 0 });
+type ImportState = { phase: "PRODUTOS" | "CLIENTES" | "FIM"; cursor: string | null; linked: number; created: number; costFilled: number; stockDiff: number; customersNew: number; customersLinked: number; pages: number };
+const freshImport = (): ImportState => ({ phase: "PRODUTOS", cursor: null, linked: 0, created: 0, costFilled: 0, stockDiff: 0, customersNew: 0, customersLinked: 0, pages: 0 });
 
 /** Processa páginas até o tempo acabar. A tela chama de novo até `done`. */
 export async function runImport(L: Loaded, budgetMs = 20_000) {
@@ -651,6 +893,7 @@ export async function runImport(L: Loaded, budgetMs = 20_000) {
         const r = await upsertProduct(L, p, { allowCreate: L.options.catalog });
         if (!r) continue;
         if (r.created) st.created++;
+        if (r.costFilled) st.costFilled++;
         else if (r.linked) st.linked++;
         if (r.stockChanged) st.stockDiff++;
       }
@@ -669,19 +912,25 @@ export async function runImport(L: Loaded, budgetMs = 20_000) {
       }
       st = { ...st, cursor: page.next, pages: st.pages + 1, phase: page.next ? "CLIENTES" : "FIM" };
     }
-    await prisma.storeConnection.update({ where: { id: L.row.id }, data: { importState: JSON.stringify(st) } });
+    // preserva o que mais estiver guardado no mesmo campo (ex.: progresso das vendas antigas)
+    const fresh = await prisma.storeConnection.findUniqueOrThrow({ where: { id: L.row.id }, select: { importState: true } });
+    const f = JSON.parse(fresh.importState || "{}") as Record<string, unknown>;
+    const importState = JSON.stringify({ ...f, ...st, history: f.history, webhooksAt: f.webhooksAt });
+    await prisma.storeConnection.update({ where: { id: L.row.id }, data: { importState } });
+    L.row = { ...L.row, importState };
   }
   if (st.phase === "FIM" && !L.row.importedAt) {
     const now = new Date();
-    await prisma.storeConnection.update({ where: { id: L.row.id }, data: { importedAt: now, lastSyncAt: now, lastOrderSyncAt: now, lastCartSyncAt: now, importState: JSON.stringify(st) } });
+    await prisma.storeConnection.update({ where: { id: L.row.id }, data: { importedAt: now, lastSyncAt: now, lastOrderSyncAt: now, lastCartSyncAt: now } });
     L.row = { ...L.row, importedAt: now };
     const parts = [
-      (L.options.catalog || L.options.stock) && `${st.linked + st.created} produtos sincronizados (${st.linked} já existiam no Jett e foram ligados pelo SKU; ${st.created} criados a partir da loja)`,
+      (L.options.catalog || L.options.stock) && `${st.linked + st.created} produtos sincronizados (${st.linked} já existiam no Jett e foram ligados pelo SKU; ${st.created} criados a partir da loja${st.costFilled ? `, ${st.costFilled} já com custo` : ""})`,
       L.options.stock && st.stockDiff && `${st.stockDiff} saldo(s) diferente(s) ${L.options.stockSource === "JETT" ? "corrigidos na loja com o saldo do Jett" : "igualados no Jett ao saldo da loja"}`,
       L.options.customers && `${st.customersNew + st.customersLinked} clientes (${st.customersLinked} já existiam e foram juntados pelo e-mail)`,
     ].filter(Boolean);
-    await logEvent(L, "CATALOGO", `Importação concluída: ${parts.join("; ") || "nada a trazer"}.${L.options.orders ? " A partir de agora, cada pedido pago na loja entra em Vendas sozinho." : ""}`, { href: "/estoque", dedupKey: "importacao" });
-    if (st.created) await logEvent(L, "CATALOGO", `${st.created} produtos vieram sem custo de compra. Informe o custo em Estoque para o lucro sair certo.`, { ok: false, href: "/estoque", dedupKey: "importacao:custo" });
+    await logEvent(L, "CATALOGO", `Importação concluída: ${parts.join("; ") || "nada a trazer"}.${L.options.orders ? ` A partir de agora, cada pedido pago na loja entra em Vendas sozinho.${L.options.history ? " As vendas dos últimos 12 meses chegam em seguida, como histórico." : ""}` : ""}`, { href: "/estoque", dedupKey: "importacao" });
+    const noCost = st.created - (st.costFilled ?? 0);
+    if (noCost > 0) await logEvent(L, "CATALOGO", `${noCost} produtos vieram sem custo de compra (a ${L.adapter.name} não informou). Informe o custo em Estoque para o lucro sair certo.`, { ok: false, href: "/estoque", dedupKey: "importacao:custo" });
     await notify(prisma, L.row.organizationId, { type: "LOJA", title: "Loja virtual sincronizada", body: parts.join("; "), href: "/configuracoes?tab=loja" });
     await pushStock(L, 200);
   }
@@ -695,10 +944,13 @@ export async function syncConnection(L: Loaded, budgetMs = 20_000) {
   if (L.row.status !== "CONECTADA") return { skipped: "pausada" as const };
   if (!(await orgActive(L.row.organizationId))) return { skipped: "assinatura" as const };
   try {
+    const began = Date.now();
     if (!L.row.importedAt) {
       const r = await runImport(L, budgetMs);
       if (!r.done) return { importing: true, progress: r.progress };
     }
+    // vendas antigas (uma vez, em partes): metade do tempo que sobrou, o resto fica para a próxima rodada
+    const historyPending = await runHistory(L, Math.floor((budgetMs - (Date.now() - began)) / 2));
     const startedAt = new Date();
     let orders = 0;
     if (L.options.orders) {
@@ -724,7 +976,7 @@ export async function syncConnection(L: Loaded, budgetMs = 20_000) {
     const pushed = await pushStock(L, 200);
     await refreshWebhooksDaily(L);
     await prisma.storeConnection.update({ where: { id: L.row.id }, data: { lastSyncAt: new Date(), errorCount: 0 } });
-    return { orders, carts, pushed };
+    return { orders, carts, pushed, historyPending };
   } catch (e) {
     await recordError(L, e, "Sincronizar com a loja");
     return { error: true };
@@ -858,13 +1110,18 @@ export async function getStoreStatus(ctx: Ctx) {
     prisma.storeCustomerLink.count({ where: { connectionId: L.row.id } }),
     prisma.product.findMany({ where: { organizationId: ctx.orgId, active: true, id: { notIn: (await prisma.storeProductLink.findMany({ where: { connectionId: L.row.id }, select: { productId: true } })).map((x) => x.productId) } }, select: { id: true, sku: true, name: true }, orderBy: { sku: "asc" }, take: 200 }),
   ]);
-  const sales = await prisma.order.aggregate({ where: { id: { in: orders.map((o) => o.orderId) }, status: "CONFIRMED" }, _sum: { totalCents: true }, _count: true });
+  const ids = orders.map((o) => o.orderId);
+  // pedidos desde a conexão × vendas antigas trazidas como histórico
+  const [sales, history] = await Promise.all([
+    prisma.order.aggregate({ where: { id: { in: ids }, status: "CONFIRMED", createdAt: { gte: L.row.createdAt } }, _sum: { totalCents: true }, _count: true }),
+    prisma.order.count({ where: { id: { in: ids }, status: "CONFIRMED", createdAt: { lt: L.row.createdAt } } }),
+  ]);
   return {
     connection: publicView(L),
     platforms,
     active,
     events: events.map((e) => ({ id: e.id, at: e.createdAt, kind: e.kind, ok: e.ok, detail: e.detail, href: e.href })),
-    stats: { products, onlyInJett: onlyInJett.length, orders: sales._count, revenueCents: sales._sum.totalCents ?? 0, customers },
+    stats: { products, onlyInJett: onlyInJett.length, orders: sales._count, revenueCents: sales._sum.totalCents ?? 0, historyOrders: history, customers },
     onlyInJett,
     simulation: simulationAllowed(),
   };
@@ -947,7 +1204,9 @@ export async function publishProducts(ctx: Ctx, productIds: string[]) {
 
 // -------- loja de teste: eventos que "acontecem na loja"
 
-export async function simulateEvent(ctx: Ctx, kind: "PEDIDO" | "CANCELAMENTO" | "CARRINHO"): Promise<{ result: IngestResult; orderId?: string }> {
+export type SimKind = "PEDIDO" | "SEM_SALDO" | "ENVIO" | "DEVOLUCAO" | "CANCELAMENTO" | "CARRINHO";
+
+export async function simulateEvent(ctx: Ctx, kind: SimKind): Promise<{ result: IngestResult; orderId?: string }> {
   assertCan(ctx, "settings:write");
   const L = await requireL(ctx);
   if (L.row.platform !== "SIMULACAO") throw badRequest("Só a loja de teste aceita eventos simulados.");
@@ -955,6 +1214,26 @@ export async function simulateEvent(ctx: Ctx, kind: "PEDIDO" | "CANCELAMENTO" | 
   if (!(await orgActive(ctx.orgId))) throw new AppError(402, "A conta está aguardando pagamento: a loja só sincroniza depois da liberação.", "ASSINATURA_SUSPENSA");
   if (kind === "PEDIDO") {
     const o = await simulateStoreOrder(L.conn);
+    return ingestOrder(L, o);
+  }
+  if (kind === "SEM_SALDO") {
+    // o item com menos saldo no Jett: a loja vende 1 a mais do que o Jett tem
+    const links = await prisma.storeProductLink.findMany({ where: { connectionId: L.row.id }, select: { externalId: true, productId: true } });
+    const prods = await prisma.product.findMany({ where: { id: { in: links.map((l) => l.productId) }, tracksStock: true, active: true }, select: { id: true, quantity: true }, orderBy: { quantity: "asc" }, take: 1 });
+    if (!prods.length) throw badRequest("Nenhum produto da loja controla estoque.");
+    const link = links.find((l) => l.productId === prods[0].id)!;
+    const o = await simulateStoreOrder(L.conn, { externalId: link.externalId, quantity: Math.max(0, prods[0].quantity) + 1 });
+    return ingestOrder(L, o);
+  }
+  if (kind === "ENVIO" || kind === "DEVOLUCAO") {
+    const links = await prisma.storeOrderLink.findMany({ where: { connectionId: L.row.id }, orderBy: { createdAt: "desc" }, take: 30 });
+    // só pedidos feitos depois da conexão (os do histórico já estão concluídos)
+    const orders = new Map((await prisma.order.findMany({ where: { id: { in: links.map((l) => l.orderId) }, status: "CONFIRMED", createdAt: { gte: L.row.createdAt } }, select: { id: true, fulfillmentStatus: true } })).map((o) => [o.id, o]));
+    const live = links.filter((l) => orders.has(l.orderId));
+    const target = kind === "ENVIO" ? live.find((l) => orders.get(l.orderId)!.fulfillmentStatus !== "CONCLUIDO") : live[0];
+    if (!target) throw badRequest(kind === "ENVIO" ? "Nenhum pedido da loja esperando envio. Simule uma compra primeiro." : "Nenhum pedido da loja para devolver. Simule uma compra primeiro.");
+    const o = kind === "ENVIO" ? await simulateStoreShipment(L.conn, target.externalId) : await simulateStoreRefund(L.conn, target.externalId);
+    if (!o) throw badRequest("A loja de teste não tem mais o que fazer com este pedido. Simule uma compra nova.");
     return ingestOrder(L, o);
   }
   if (kind === "CANCELAMENTO") {

@@ -4,7 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback } from "react";
 
 /** Busca atual da URL. Na versão publicada da demonstração (sem servidor) a navegação fica em memória. */
-function currentSearch(fallback = "") {
+export function currentSearch(fallback = "") {
   if (typeof window === "undefined") return fallback;
   const nav = (window as unknown as { __XITERS_NAV__?: { search: () => string } }).__XITERS_NAV__;
   return nav ? nav.search() : window.location.search;

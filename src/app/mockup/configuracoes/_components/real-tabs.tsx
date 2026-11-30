@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Bot, Check, Copy, ExternalLink, FlaskConical, KeyRound, Link2, Lock, Mail, MessageCircle, RefreshCw, Send, ShieldCheck, Store, UserPlus, Users, X } from "lucide-react";
-import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Field, Input, Modal, Notice, Select, Table, Td, Textarea, Th, Tr, cx, useToast, type Tone } from "@/components/ui";
+import { Badge, Button, ButtonLink, Card, CardBody, CardHeader, EmptyState, Field, Input, Modal, Notice, Select, Table, Td, Textarea, Th, Tr, cx, useToast, type Tone } from "@/components/ui";
 import { ROLES, ROLE_LABEL, type Role } from "@/lib/constants";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { useMock } from "@/mockup/store";
@@ -31,7 +31,9 @@ import {
 } from "@/mockup/extra-real";
 
 import { StoreCard, StoreStatusPill } from "./store-tab";
-import { readStore } from "@/mockup/extra-loja";
+import { STORE_PLATFORMS, readStore } from "@/mockup/extra-loja";
+import { useQueryParam } from "@/mockup/hooks";
+import { B } from "@/mockup/base";
 
 const PUB = "/mockup-publico";
 
@@ -365,37 +367,113 @@ function StatusPill({ live, on, off }: { live: boolean; on: string; off: string 
   return <Badge tone={live ? "success" : "warning"}>{live ? on : off}</Badge>;
 }
 
+type IntegrationKey = "loja" | "chat" | "ia" | "email";
+
 export function IntegrationsTab() {
   const { state } = useMock();
   const r = readReal(state);
+  const store = readStore(state);
+  const [sec, setSec] = useQueryParam("sec", "loja");
+  const items: { key: IntegrationKey; label: string; desc: string; icon: React.ReactNode; status: React.ReactNode }[] = [
+    { key: "loja", label: "Loja virtual", desc: store ? `${STORE_PLATFORMS[store.platform].name} · pedidos, estoque e clientes` : "Conecte a sua loja na internet", icon: <Store className="size-4" />, status: <StoreStatusPill link={store} /> },
+    { key: "chat", label: "Chat do site", desc: "Clientes falam com a loja pelo navegador", icon: <MessageCircle className="size-4" />, status: <StatusPill live={r.chat.enabled} on="Aberto" off="Fechado" /> },
+    { key: "ia", label: "IA no atendimento", desc: "Responde clientes com os dados liberados", icon: <Bot className="size-4" />, status: <StatusPill live on="Incluída no plano" off="" /> },
+    { key: "email", label: "Envio de e-mail", desc: "Confirmações, convites e lembretes", icon: <Mail className="size-4" />, status: <StatusPill live on="Incluído no plano" off="" /> },
+  ];
+  const active = (items.find((x) => x.key === sec)?.key ?? "loja") as IntegrationKey;
   return (
     <div className="space-y-5">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface px-4 py-3">
-          <span className="flex items-center gap-2 whitespace-nowrap text-sm font-medium text-ink">
-            <Store className="size-4" /> Loja virtual
-          </span>
-          <StoreStatusPill link={readStore(state)} />
-        </div>
-        {[
-          { label: "IA no atendimento", icon: <Bot className="size-4" />, live: true, on: "Incluída no plano", off: "" },
-          { label: "Envio de e-mail", icon: <Mail className="size-4" />, live: true, on: "Incluído no plano", off: "" },
-          { label: "Chat do site", icon: <MessageCircle className="size-4" />, live: r.chat.enabled, on: "Aberto para clientes", off: "Fechado" },
-        ].map((x) => (
-          <div key={x.label} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface px-4 py-3">
-            <span className="flex items-center gap-2 whitespace-nowrap text-sm font-medium text-ink">
-              {x.icon} {x.label}
-            </span>
-            <StatusPill live={x.live} on={x.on} off={x.off} />
-          </div>
-        ))}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" role="tablist" aria-label="Integrações">
+        {items.map((x) => {
+          const on = x.key === active;
+          return (
+            <button
+              key={x.key}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onClick={() => setSec(x.key)}
+              className={cx(
+                "flex min-w-0 flex-col gap-2 rounded-xl border bg-surface px-4 py-3 text-left transition-colors",
+                on ? "border-brand ring-1 ring-brand" : "border-line hover:border-brand/50",
+              )}
+            >
+              <span className="flex w-full items-center justify-between gap-2">
+                <span className={cx("flex items-center gap-2 whitespace-nowrap text-sm font-semibold", on ? "text-brand-700" : "text-ink")}>
+                  {x.icon} {x.label}
+                </span>
+              </span>
+              <span className="truncate text-xs text-ink-3">{x.desc}</span>
+              <span>{x.status}</span>
+            </button>
+          );
+        })}
       </div>
-      <Notice tone="info" title="IA, e-mail e chat do site já vêm no plano">
-        A equipe do Jett deixa tudo ligado e cuida da parte técnica. A IA responde só com os dados que o sistema libera e nunca dá desconto, confirma troca ou revela custos; quando não pode resolver, passa a conversa para a sua equipe.
-      </Notice>
-      <StoreCard />
-      <ChatCard r={r} />
+      {active === "loja" && <StoreCard />}
+      {active === "chat" && <ChatCard r={r} />}
+      {active === "ia" && <AiCard r={r} />}
+      {active === "email" && <MailCard r={r} />}
     </div>
+  );
+}
+
+function IncludedNote() {
+  return <p className="text-sm text-ink-2">Já vem no plano. A equipe do Jett deixa tudo ligado e cuida da parte técnica; não há nada para instalar ou pagar à parte.</p>;
+}
+
+/** IA: a loja só acompanha. Regras e base de conhecimento ficam nas abas próprias. */
+function AiCard({ r }: { r: MReal }) {
+  return (
+    <Card>
+      <CardHeader title="IA no atendimento" subtitle="Responde clientes no chat do site e prepara respostas para a sua equipe" icon={<Bot className="size-4" />} actions={<StatusPill live on="Incluída no plano" off="" />} />
+      <CardBody className="space-y-4">
+        <IncludedNote />
+        <ul className="grid gap-2 text-sm text-ink-2 sm:grid-cols-2">
+          {[
+            "Responde só com os dados que o sistema libera",
+            "Nunca dá desconto, confirma troca ou revela custos",
+            "Quando não pode resolver, passa a conversa para a equipe",
+            r.ai.customerChatEnabled ? "Atendendo clientes no chat do site" : "No chat do site, só a equipe responde por enquanto",
+          ].map((t) => (
+            <li key={t} className="flex items-start gap-2 rounded-lg border border-line-2 px-3 py-2">
+              <Check className="mt-0.5 size-4 shrink-0 text-ok" aria-hidden /> {t}
+            </li>
+          ))}
+        </ul>
+        <div className="flex flex-wrap gap-2">
+          <ButtonLink size="sm" variant="secondary" href={`${B}/configuracoes?tab=regras`}>
+            Regras da IA
+          </ButtonLink>
+          <ButtonLink size="sm" variant="secondary" href={`${B}/configuracoes?tab=conhecimento`}>
+            Base de conhecimento
+          </ButtonLink>
+        </div>
+      </CardBody>
+    </Card>
+  );
+}
+
+function MailCard({ r }: { r: MReal }) {
+  return (
+    <Card>
+      <CardHeader title="Envio de e-mail" subtitle="Confirmações de pedido, convites da equipe, redefinição de senha e lembretes de carrinho" icon={<Mail className="size-4" />} actions={<StatusPill live on="Incluído no plano" off="" />} />
+      <CardBody className="space-y-4">
+        <IncludedNote />
+        <dl className="divide-y divide-line-2 rounded-xl border border-line-2">
+          {[
+            ["Remetente", `${r.mail.fromName} <${r.mail.fromEmail}>`],
+            ["Respostas vão para", r.mail.replyTo || r.mail.fromEmail],
+            ["Enviados hoje", `${r.mail.sentToday} de ${r.mail.dailyLimit}`],
+          ].map(([k, v]) => (
+            <div key={k} className="grid gap-1 px-4 py-2.5 text-sm sm:grid-cols-[180px_1fr]">
+              <dt className="text-ink-3">{k}</dt>
+              <dd className="min-w-0 break-words text-ink">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="text-xs text-ink-3">Para mudar o remetente, fale com a equipe do Jett.</p>
+      </CardBody>
+    </Card>
   );
 }
 

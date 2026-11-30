@@ -7,6 +7,7 @@ import { allocateProportional, formatBRL } from "@/lib/money";
 import { addDays, daysBetween, todayKey, type DateKey } from "@/lib/dates";
 import { MARKETING_EMAIL_TYPES, EMAIL_TYPE_LABEL, FULFILLMENT_LABEL } from "@/lib/constants";
 import { storeFulfillmentPushed } from "./extra-loja";
+import { applyPromo } from "./extra-estoque-inteligente";
 import type { MCampaign, MCustomer, MEmail, MOrder, MProduct, MRole, MockState, MApproval } from "./types";
 
 export class MockError extends Error {}
@@ -430,13 +431,13 @@ const FULFILLMENT_NEXT: Record<string, string[]> = {
 };
 export const allowedFulfillment = (from: string) => FULFILLMENT_NEXT[from] ?? [];
 
-export function setFulfillment(s: MockState, orderId: string, to: string, note?: string) {
+export function setFulfillment(s: MockState, orderId: string, to: string, note?: string, opts?: { fromStore?: boolean }) {
   const o = s.orders.find((x) => x.id === orderId) ?? fail("Pedido não encontrado.");
   if (o.status !== "CONFIRMED") fail("Somente pedidos confirmados têm acompanhamento de entrega.");
   if (o.fulfillment === to) return { already: true }; // repetição não duplica histórico nem tarefa
   if (!allowedFulfillment(o.fulfillment).includes(to)) fail("Transição de status não permitida.");
   const at = nowIso();
-  o.history.push({ at, from: o.fulfillment, to, by: me(s).name, note });
+  o.history.push({ at, from: o.fulfillment, to, by: opts?.fromStore ? "Integração com a loja" : me(s).name, note });
   o.fulfillment = to;
   if (to === "CONCLUIDO" && o.customerId) {
     const key = `order-completed:${o.id}`;
@@ -445,8 +446,9 @@ export function setFulfillment(s: MockState, orderId: string, to: string, note?:
     const c = s.customers.find((x) => x.id === o.customerId);
     if (c?.email && !s.emails.some((e) => e.eventKey === `satisfaction:${o.id}`)) s.emails.unshift(buildEmail(s, { customerId: c.id, orderId: o.id, type: "PESQUISA_SATISFACAO", eventKey: `satisfaction:${o.id}`, at }));
   }
-  if (to === "ENVIADO" || to === "CONCLUIDO") storeFulfillmentPushed(s, o.id, FULFILLMENT_LABEL[to] ?? to);
-  audit(s, "pedido.status", `Pedido #${o.number}`, `${o.history.at(-1)!.from} → ${to}`);
+  // veio da própria loja: não manda de volta
+  if (!opts?.fromStore && (to === "ENVIADO" || to === "CONCLUIDO")) storeFulfillmentPushed(s, o.id, FULFILLMENT_LABEL[to] ?? to);
+  audit(s, "pedido.status", `Pedido #${o.number}`, `${o.history.at(-1)!.from} → ${to}`, opts?.fromStore ? "SYSTEM" : "USER");
   return { already: false };
 }
 
@@ -539,8 +541,10 @@ export function setTicketStatus(s: MockState, id: string, to: string, resolution
 }
 
 /** Devolução aprovada: registra quantidade, condição, reversão de receita e retorno ao estoque só se vendável e autorizado. */
-export function registerReturn(s: MockState, i: { orderId: string; itemId: string; quantity: number; condition: "VENDAVEL" | "AVARIADO"; restock: boolean; ticketId?: string | null }) {
-  assertCan(s, "returns:approve", "Devoluções precisam ser aprovadas por gestor ou administrador.");
+export function registerReturn(s: MockState, i: { orderId: string; itemId: string; quantity: number; condition: "VENDAVEL" | "AVARIADO"; restock: boolean; ticketId?: string | null }, opts?: { fromStore?: boolean }) {
+  // devolução feita na loja virtual já foi aprovada lá
+  if (!opts?.fromStore) assertCan(s, "returns:approve", "Devoluções precisam ser aprovadas por gestor ou administrador.");
+  const actor = opts?.fromStore ? "Integração com a loja" : me(s).name;
   const o = s.orders.find((x) => x.id === i.orderId) ?? fail("Pedido não encontrado.");
   if (o.status !== "CONFIRMED") fail("Devolução só se aplica a vendas confirmadas.");
   const it = o.items.find((x) => x.id === i.itemId) ?? fail("Item não encontrado.");
@@ -565,7 +569,7 @@ export function registerReturn(s: MockState, i: { orderId: string; itemId: strin
       const lot = s.lots.find((l) => l.id === a.lotId)!;
       lot.quantityRemaining += q;
       product(s, it.productId).quantity += q;
-      s.movements.unshift({ id: uid("mov"), productId: it.productId, lotId: lot.id, warehouseId: lot.warehouseId, type: "RETURN", quantityDelta: q, reason: `Devolução do pedido #${o.number} (vendável)`, actor: me(s).name, at: nowIso(), orderId: o.id });
+      s.movements.unshift({ id: uid("mov"), productId: it.productId, lotId: lot.id, warehouseId: lot.warehouseId, type: "RETURN", quantityDelta: q, reason: `Devolução do pedido #${o.number} (vendável)`, actor, at: nowIso(), orderId: o.id });
     }
   }
   it.returnedQuantity += i.quantity;
@@ -573,7 +577,7 @@ export function registerReturn(s: MockState, i: { orderId: string; itemId: strin
     const t = s.tickets.find((x) => x.id === i.ticketId);
     t?.history.push({ at: nowIso(), text: `Devolução aprovada: ${i.quantity}× ${it.sku} (${i.condition === "VENDAVEL" ? "vendável" : "avariado"}; ${restock ? "retornou ao estoque" : "não retornou ao estoque"})`, by: me(s).name });
   }
-  audit(s, "devolucao.registrar", `Pedido #${o.number}`, `${i.quantity}× ${it.sku} — ${i.condition}${restock ? ", retorno ao estoque" : ", sem retorno ao estoque"}`);
+  audit(s, "devolucao.registrar", `Pedido #${o.number}`, `${i.quantity}× ${it.sku} — ${i.condition}${restock ? ", retorno ao estoque" : ", sem retorno ao estoque"}`, opts?.fromStore ? "SYSTEM" : "USER");
 }
 
 export function createTask(s: MockState, i: { customerId: string; orderId?: string | null; title: string; dueAt: DateKey; assignedTo?: string }, by: "USER" | "AI" = "USER") {
@@ -928,6 +932,21 @@ export function reviewApproval(s: MockState, id: string, approve: boolean, note?
         cv?.messages.push({ id: uid("msg"), author: "SYSTEM", content: `Desconto de ${pct}% autorizado por ${me(s).name}. O atendente deve formalizar no pedido.`, at: nowIso() });
         a.result = `Desconto de ${pct}% autorizado para negociação humana.`;
       }
+    } else if (a.actionType === "PROMOCAO_ESTOQUE") {
+      a.result = applyPromo(s, a.payload);
+    } else if (a.actionType === "OFERTA_PARADO") {
+      const ids = (a.payload.customers as string[]) ?? [];
+      const ok = s.customers.filter((c) => ids.includes(c.id) && c.email && c.marketingAllowed);
+      const final = (note?.trim() || String(a.payload.text ?? "")).trim();
+      for (const c of ok) {
+        const e = createEmail(s, { customerId: c.id, orderId: null, type: "ACOMPANHAMENTO", subject: `Novidade para você na ${s.settings.company.displayName || s.org.name}`, body: `${final}\n\nPara não receber mais novidades, responda com SAIR.` });
+        e.marketing = true;
+        e.state = "APROVADO";
+        e.approvedVersion = e.version;
+        e.approvedBy = me(s).name;
+        sendEmail(s, e.id, true);
+      }
+      a.result = `Mensagem enviada a ${ok.length} cliente${ok.length === 1 ? "" : "s"} que aceitaram receber novidades (simulação: nenhum e-mail real saiu).`;
     } else if (a.actionType === "AJUSTE_ESTOQUE") {
       adjustStock(s, a.payload as never);
       a.result = "Ajuste executado.";

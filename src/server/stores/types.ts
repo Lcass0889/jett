@@ -48,6 +48,8 @@ export type ExtProduct = {
   active: boolean;
   category: string | null;
   description: string;
+  /** Custo unitário guardado na loja. undefined/null = a plataforma não informa (o Jett pede para a equipe preencher). */
+  costCents?: number | null;
 };
 
 export type ExtCustomer = {
@@ -71,6 +73,20 @@ export type ExtLine = {
 export type ExtOrderStatus = "PAID" | "PENDING" | "CANCELLED";
 export type ExtPayment = "PIX" | "CARTAO_CREDITO" | "CARTAO_DEBITO" | "BOLETO" | "OUTRO";
 
+/** Envio informado pela loja (a loja ou a transportadora marcou). */
+export type ExtFulfillment = { status: "ENVIADO" | "ENTREGUE"; trackingCode: string | null; carrier: string | null };
+
+/** Devolução/reembolso feito na loja. Sem linhas = só dinheiro devolvido (nenhuma peça volta). */
+export type ExtRefund = {
+  externalId: string;
+  amountCents: number;
+  /** A loja devolveu as peças ao estoque. */
+  restock: boolean;
+  /** A plataforma não informa se as peças voltaram ao estoque (o Jett não devolve sozinho e pede para conferir). */
+  restockUnknown?: boolean;
+  lines: { externalProductId: string | null; externalVariantId: string | null; sku: string | null; quantity: number }[];
+};
+
 export type ExtOrder = {
   externalId: string;
   /** Número que o cliente vê (ex.: "10231"). */
@@ -83,6 +99,10 @@ export type ExtOrder = {
   shippingCents: number;
   totalCents: number; // total pago pelo cliente (com frete e descontos)
   payment: ExtPayment | null;
+  /** Envio/entrega marcados na loja. undefined = a plataforma não informa neste formato. */
+  fulfillment?: ExtFulfillment | null;
+  /** Devoluções parciais/reembolsos feitos na loja (só plataformas que informam por item). */
+  refunds?: ExtRefund[];
 };
 
 export type ExtCart = {

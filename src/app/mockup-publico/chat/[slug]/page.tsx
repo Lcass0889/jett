@@ -21,9 +21,9 @@ export default function ChatPage() {
   const storageKey = `xiters-chat-${slug}`;
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [f, setF] = useState({ name: "", email: "", message: "", policy: false, marketing: false });
+  const [f, setF] = useState({ name: "", email: "", phone: "", message: "", policy: false, marketing: false });
   const [text, setText] = useState("");
-  const [code, setCode] = useState<string | null>(null);
+  const [code, setCode] = useState<{ message: string; code: string | null } | null>(null);
   const [typed, setTyped] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -111,16 +111,19 @@ export default function ChatPage() {
               className="mt-6 space-y-4"
               onSubmit={(e) => {
                 e.preventDefault();
-                const sess = run((d) => startChat(d, { name: f.name, email: f.email, acceptPolicy: f.policy, marketing: f.marketing, firstMessage: f.message }));
+                const sess = run((d) => startChat(d, { name: f.name, email: f.email, phone: f.phone, acceptPolicy: f.policy, marketing: f.marketing, firstMessage: f.message }));
                 if (sess) remember(sess.id);
               }}
             >
+              <Field label="Seu nome" htmlFor="ch-nome" required>
+                <Input id="ch-nome" autoComplete="name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+              </Field>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Seu nome" htmlFor="ch-nome" required>
-                  <Input id="ch-nome" autoComplete="name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
-                </Field>
-                <Field label="Seu e-mail" htmlFor="ch-email" required hint="Para responder se você sair do chat.">
+                <Field label="Seu e-mail" htmlFor="ch-email" hint="Para responder se você sair do chat.">
                   <Input id="ch-email" type="email" autoComplete="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+                </Field>
+                <Field label="Seu telefone ou WhatsApp" htmlFor="ch-fone" hint="Opcional, com DDD.">
+                  <Input id="ch-fone" type="tel" inputMode="tel" autoComplete="tel" placeholder="(11) 98765-4321" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
                 </Field>
               </div>
               <Field label="Como podemos ajudar?" htmlFor="ch-msg" required>
@@ -145,6 +148,11 @@ export default function ChatPage() {
               <Button type="submit" className="w-full sm:w-auto" icon={<Send className="size-4" />}>
                 Começar conversa
               </Button>
+              {r.chat.autoRegister !== false && (
+                <SimHint>
+                  Quem informa e-mail ou telefone que ainda não está no cadastro vira cliente da loja automaticamente, sem acesso a pedidos até confirmar a identidade. Se o contato já é de um cliente, nada é vinculado: a equipe confirma antes.
+                </SimHint>
+              )}
             </form>
           </div>
         ) : (
@@ -164,7 +172,7 @@ export default function ChatPage() {
               </div>
             )}
 
-            {!session.verified && (
+            {!session.verified && session.email && (
               <div className="border-t border-line-2 bg-canvas/60 px-4 py-2.5">
                 {code === null ? (
                   <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-ink-2">
@@ -175,6 +183,8 @@ export default function ChatPage() {
                   </p>
                 ) : (
                   <div className="space-y-2">
+                    <p className="text-[13px] text-ink-2">{code.message}</p>
+                    {code.code !== null && (
                     <form
                       className="flex flex-wrap items-center gap-2"
                       onSubmit={(e) => {
@@ -184,14 +194,21 @@ export default function ChatPage() {
                       }}
                     >
                       <label htmlFor="ch-code" className="text-[13px] text-ink-2">
-                        Código enviado para {session.email}:
+                        Código de 6 dígitos:
                       </label>
                       <Input id="ch-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={typed} onChange={(e) => setTyped(e.target.value)} className="h-8 w-28 text-center font-mono tracking-[0.2em]" />
                       <Button size="sm" type="submit">
                         Confirmar
                       </Button>
                     </form>
-                    <SimHint>Na demonstração nenhum e-mail sai. O código seria {code}.</SimHint>
+                    )}
+                    <SimHint>
+                      {code.code
+                        ? `Na demonstração nenhum e-mail sai. O código seria ${code.code}.`
+                        : session.autoRegistered
+                          ? "Na demonstração: o cadastro foi criado agora, nesta conversa, então nenhum código é enviado (só vão códigos para e-mails que já estavam no cadastro). A equipe confirma a identidade no Atendimento."
+                          : "Na demonstração: este e-mail não está no cadastro da loja (ou pertence a mais de um cliente), então nenhum código foi enviado. A resposta é a mesma de propósito, para não revelar quem é cliente."}
+                    </SimHint>
                   </div>
                 )}
               </div>

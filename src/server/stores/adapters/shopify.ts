@@ -13,7 +13,7 @@
  *   https://shopify.dev/docs/api/admin-graphql/latest/mutations/scriptTagCreate
  */
 import { randomUUID } from "node:crypto";
-import type { ConnectResult, ExtCart, ExtCustomer, ExtLine, ExtOrder, ExtPayment, ExtProduct, IncomingRequest, Page, StoreAdapter, StoreConn, StoreEvent } from "../types";
+import type { ConnectResult, ExtCart, ExtCustomer, ExtFulfillment, ExtLine, ExtOrder, ExtPayment, ExtProduct, ExtRefund, IncomingRequest, Page, StoreAdapter, StoreConn, StoreEvent } from "../types";
 import { StoreApiError, cleanStoreUrl, fromCents, hmacBase64, hmacHex, safeEqual, storeFetch, str, stripHtml, toCents } from "../http";
 
 const P = "O Shopify";
@@ -143,23 +143,28 @@ function assertOk(errors: UserError[] | undefined, what: string) {
 // ------------------------------------------------------------------ mapeamento
 
 const PRODUCT_FIELDS = "id title status productType description hasOnlyDefaultVariant category { name }";
-const VARIANT_FIELDS = "id title sku price inventoryQuantity inventoryItem { tracked }";
+const VARIANT_FIELDS = "id title sku price inventoryQuantity inventoryItem { tracked unitCost { amount } }";
 const CUSTOMER_FIELDS = "id displayName defaultEmailAddress { emailAddress marketingState } defaultPhoneNumber { phoneNumber }";
 const PAGE_INFO = "pageInfo { hasNextPage endCursor }";
 const money = (f: string) => `${f} { shopMoney { amount } }`;
 const ORDER_FIELDS = `id legacyResourceId name createdAt cancelledAt displayFinancialStatus paymentGatewayNames email phone
   ${money("totalPriceSet")} ${money("totalDiscountsSet")} ${money("totalShippingPriceSet")}
   customer { ${CUSTOMER_FIELDS} }
-  lineItems(first: 100) { nodes { name sku quantity product { id } variant { id } ${money("originalUnitPriceSet")} } }`;
+  lineItems(first: 100) { nodes { name sku quantity product { id } variant { id } ${money("originalUnitPriceSet")} } }
+  displayFulfillmentStatus fulfillments(first: 10) { status displayStatus trackingInfo(first: 1) { number company } }
+  refunds(first: 20) { id ${money("totalRefundedSet")} refundLineItems(first: 50) { nodes { quantity restockType lineItem { sku product { id } variant { id } } } } }`;
 
 type GProduct = { id: string; title: string; status: string; productType: string | null; description: string | null; hasOnlyDefaultVariant: boolean; category: { name: string } | null };
-type GVariant = { id: string; title: string; sku: string | null; price: string; inventoryQuantity: number | null; inventoryItem: { tracked: boolean } | null };
+type GVariant = { id: string; title: string; sku: string | null; price: string; inventoryQuantity: number | null; inventoryItem: { tracked: boolean; unitCost?: { amount: string } | null } | null };
 type GCustomer = { id: string; displayName: string | null; defaultEmailAddress: { emailAddress: string; marketingState: string } | null; defaultPhoneNumber: { phoneNumber: string } | null };
 type GLine = { name: string; sku: string | null; quantity: number; product: { id: string } | null; variant: { id: string } | null; originalUnitPriceSet: Money };
 type GOrder = {
   id: string; legacyResourceId: string; name: string; createdAt: string; cancelledAt: string | null; displayFinancialStatus: string | null;
   paymentGatewayNames: string[]; email: string | null; phone: string | null; totalPriceSet: Money; totalDiscountsSet: Money; totalShippingPriceSet: Money;
   customer: GCustomer | null; lineItems: { nodes: GLine[] };
+  displayFulfillmentStatus?: string | null;
+  fulfillments?: { status: string; displayStatus: string | null; trackingInfo: { number: string | null; company: string | null }[] }[];
+  refunds?: { id: string; totalRefundedSet: Money; refundLineItems: { nodes: { quantity: number; restockType: string | null; lineItem: { sku: string | null; product: { id: string } | null; variant: { id: string } | null } | null }[] } }[];
 };
 type Conn<T> = { nodes: T[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
 const nextOf = (c: Conn<unknown>) => (c.pageInfo.hasNextPage ? c.pageInfo.endCursor : null);
@@ -176,6 +181,8 @@ export function mapVariant(p: GProduct, v: GVariant): ExtProduct {
     priceCents: toCents(v.price),
     // TODO confirmar com loja real: inventoryQuantity é o total vendável de todos os locais; o Jett grava no local principal.
     stock: v.inventoryItem?.tracked ? (v.inventoryQuantity ?? 0) : null,
+    // https://shopify.dev/docs/api/admin-graphql/latest/objects/InventoryItem#field-unitCost (custo por item, quando a loja preenche)
+    costCents: v.inventoryItem?.unitCost?.amount ? toCents(v.inventoryItem.unitCost.amount) : undefined,
     active: p.status === "ACTIVE",
     category: str(p.productType) ?? str(p.category?.name),
     description: stripHtml(p.description),
@@ -197,6 +204,38 @@ export function orderStatus(financial: string | null | undefined, cancelledAt: s
   return "PENDING"; // PENDING, AUTHORIZED (ainda não capturado), PARTIALLY_PAID
 }
 
+/**
+ * Envio: pedido todo enviado (FULFILLED) = ENVIADO; com a transportadora informando entrega = ENTREGUE.
+ * https://shopify.dev/docs/api/admin-graphql/latest/enums/OrderDisplayFulfillmentStatus e /enums/FulfillmentDisplayStatus
+ * TODO confirmar com loja real: entrega só aparece quando a transportadora manda eventos de rastreio para o Shopify.
+ */
+export function fulfillmentFrom(orderStatus: string | null | undefined, fs: { status: string; displayStatus: string | null; tracking: { number: string | null; company: string | null } | null }[]): ExtFulfillment | null {
+  const ok = fs.filter((f) => f.status.toUpperCase() === "SUCCESS");
+  if ((orderStatus ?? "").toUpperCase() !== "FULFILLED" || !ok.length) return null;
+  const t = ok.find((f) => f.tracking?.number)?.tracking ?? null;
+  const delivered = ok.every((f) => (f.displayStatus ?? "").toUpperCase() === "DELIVERED");
+  return { status: delivered ? "ENTREGUE" : "ENVIADO", trackingCode: t?.number ?? null, carrier: t?.company ?? null };
+}
+
+/** Reembolsos com itens: separa as peças que voltaram ao estoque das que não voltaram (restock_type no_restock). */
+export function refundsFrom(rs: { id: string; amountCents: number; lines: { quantity: number; restockType: string | null; productId: string | null; variantId: string | null; sku: string | null }[] }[]): ExtRefund[] {
+  const out: ExtRefund[] = [];
+  for (const r of rs) {
+    const lines = r.lines.filter((l) => l.quantity > 0);
+    const back = lines.filter((l) => (l.restockType ?? "").toUpperCase() !== "NO_RESTOCK");
+    const kept = lines.filter((l) => (l.restockType ?? "").toUpperCase() === "NO_RESTOCK");
+    const map = (ls: typeof lines) => ls.map((l) => ({ externalProductId: l.productId, externalVariantId: l.variantId, sku: l.sku, quantity: l.quantity }));
+    if (back.length) out.push({ externalId: r.id, amountCents: r.amountCents, restock: true, lines: map(back) });
+    if (kept.length) out.push({ externalId: `${r.id}:sem-estoque`, amountCents: back.length ? 0 : r.amountCents, restock: false, lines: map(kept) });
+    if (!lines.length) out.push({ externalId: r.id, amountCents: r.amountCents, restock: false, lines: [] });
+  }
+  return out;
+}
+
+// campos sem dado ficam de fora do pedido (undefined), em vez de null/lista vazia
+const optional = <T,>(v: T | null) => v ?? undefined;
+const nonEmpty = <T,>(v: T[]) => (v.length ? v : undefined);
+
 function mapOrder(o: GOrder): ExtOrder {
   return {
     externalId: String(o.legacyResourceId),
@@ -209,6 +248,14 @@ function mapOrder(o: GOrder): ExtOrder {
     shippingCents: cents(o.totalShippingPriceSet),
     totalCents: cents(o.totalPriceSet),
     payment: paymentFrom(o.paymentGatewayNames),
+    fulfillment: optional(fulfillmentFrom(o.displayFulfillmentStatus, (o.fulfillments ?? []).map((f) => ({ status: f.status, displayStatus: f.displayStatus, tracking: f.trackingInfo[0] ?? null })))),
+    refunds: nonEmpty(refundsFrom(
+      (o.refunds ?? []).map((r) => ({
+        id: legacy(r.id),
+        amountCents: cents(r.totalRefundedSet),
+        lines: r.refundLineItems.nodes.map((n) => ({ quantity: n.quantity, restockType: n.restockType, productId: n.lineItem?.product ? legacy(n.lineItem.product.id) : null, variantId: n.lineItem?.variant ? legacy(n.lineItem.variant.id) : null, sku: str(n.lineItem?.sku) })),
+      })),
+    )),
   };
 }
 
@@ -239,6 +286,29 @@ export function mapWebhookOrder(raw: unknown): ExtOrder | null {
       : arr(o.shipping_lines).reduce<number>((a, x) => a + toCents(obj(x).price), 0),
     totalCents: setAmount("total_price_set", "total_price"),
     payment: paymentFrom(arr(o.payment_gateway_names).map((g) => str(g))),
+    // https://shopify.dev/docs/api/admin-rest/latest/resources/fulfillment (shipment_status "delivered")
+    fulfillment: optional(fulfillmentFrom(
+      str(o.fulfillment_status) === "fulfilled" ? "FULFILLED" : str(o.fulfillment_status),
+      arr(o.fulfillments).map((x) => {
+        const f = obj(x);
+        return { status: str(f.status) ?? "", displayStatus: str(f.shipment_status) === "delivered" ? "DELIVERED" : null, tracking: str(f.tracking_number) ? { number: str(f.tracking_number), company: str(f.tracking_company) } : null };
+      }),
+    )),
+    // https://shopify.dev/docs/api/admin-rest/latest/resources/refund
+    refunds: nonEmpty(refundsFrom(
+      arr(o.refunds).map((x) => {
+        const r = obj(x);
+        return {
+          id: str(r.id) ?? "",
+          amountCents: arr(r.transactions).reduce<number>((a, t) => a + (str(obj(t).kind) === "refund" ? toCents(obj(t).amount) : 0), 0),
+          lines: arr(r.refund_line_items).map((y) => {
+            const l = obj(y);
+            const li = obj(l.line_item);
+            return { quantity: Number(l.quantity) || 0, restockType: str(l.restock_type), productId: str(li.product_id), variantId: str(li.variant_id), sku: str(li.sku) };
+          }),
+        };
+      }).filter((r) => r.id),
+    )),
   };
 }
 

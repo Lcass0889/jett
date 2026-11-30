@@ -36,7 +36,7 @@ export type MPrivacyRequest = {
   note: string;
 };
 export type MConsent = { id: string; customerId: string | null; email: string; kind: "POLITICA_ACEITA" | "MARKETING_SIM" | "MARKETING_NAO" | "DESCADASTRO"; source: "CHAT_SITE" | "LINK_EMAIL" | "EQUIPE" | "PORTAL_PRIVACIDADE"; policyVersion: string; at: string };
-export type MChatSession = { id: string; conversationId: string; customerId: string | null; name: string; email: string; existingCustomer: boolean; verifyCode: string | null; verified: boolean; createdAt: string };
+export type MChatSession = { id: string; conversationId: string; customerId: string | null; name: string; email: string; phone?: string; existingCustomer: boolean; autoRegistered?: boolean; verifyCode: string | null; verifyCustomerId?: string | null; verified: boolean; createdAt: string };
 export type MTest = { at: string; ok: boolean; detail: string };
 export type MDns = { type: "TXT" | "CNAME"; name: string; value: string; purpose: string; status: "PENDENTE" | "VERIFICADO" };
 
@@ -495,30 +495,54 @@ export function unsubscribe(s: MockState, customerId: string) {
 
 // ------------------------------------------------------------------ chat público
 
-export function startChat(s: MockState, i: { name: string; email: string; acceptPolicy: boolean; marketing: boolean; firstMessage: string }) {
+const digits = (x: string) => x.replace(/\D/g, "");
+const AUTO_REGISTERED = "Contato cadastrado automaticamente";
+const NEUTRAL_CODE = "Se este e-mail estiver no cadastro da loja, enviamos um código de 6 dígitos. Ele vale por 10 minutos.";
+
+/** Cliente já cadastrado com este e-mail ou com os mesmos 8 últimos dígitos de telefone. */
+export function matchingCustomer(s: MockState, email: string | null, phone: string | null) {
+  const e = email ? norm(email) : "";
+  const tail = phone ? digits(phone).slice(-8) : "";
+  return (e && s.customers.find((c) => c.email && norm(c.email) === e)) || (tail.length === 8 && s.customers.find((c) => c.phone && digits(c.phone).endsWith(tail))) || null;
+}
+
+/**
+ * Início do chat do site, como no sistema real. Cadastro automático (ligado pela equipe do Jett no painel de
+ * administração): quem informa e-mail ou telefone e ainda não está no cadastro vira cliente novo, vinculado à
+ * conversa, mas com a identidade NÃO verificada (a IA segue sem mostrar pedidos). Se o e-mail ou o telefone já
+ * pertence a um cliente, nada é criado nem vinculado: a equipe confirma a identidade antes.
+ */
+export function startChat(s: MockState, i: { name: string; email: string; phone: string; acceptPolicy: boolean; marketing: boolean; firstMessage: string }) {
   const r = real(s);
   if (!r.chat.enabled) fail("O chat está fechado no momento.");
+  const name = i.name.trim();
   const email = norm(i.email);
-  if (i.name.trim().length < 2) fail("Informe seu nome.");
-  if (!EMAIL_RE.test(email)) fail("Informe um e-mail válido.");
+  const phone = i.phone.trim();
+  if (name.length < 2) fail("Informe seu nome.");
+  if (email && !EMAIL_RE.test(email)) fail("Informe um e-mail válido.");
+  if (phone && !/^[\d\s()+-]+$/.test(phone)) fail("Telefone inválido.");
+  if (phone && digits(phone).length < 8) fail("Informe o telefone com DDD.");
   if (!i.acceptPolicy) fail("Para conversar, aceite a política de privacidade.");
   const text = i.firstMessage.trim();
   if (text.length < 2) fail("Escreva sua mensagem.");
-  let cust = s.customers.find((c) => c.email && norm(c.email) === email) ?? null;
-  const existing = !!cust;
-  if (!cust) {
-    cust = { id: uid("cli"), name: i.name.trim(), type: "PF", email, phone: null, preferredChannel: "EMAIL", marketingAllowed: i.marketing, manualTags: [], createdAt: today(s), notes: "Cadastro criado pelo chat do site." };
-    s.customers.unshift(cust);
-    s.audit.unshift({ id: uid("aud"), at: nowIso(), actorType: "CUSTOMER", actor: "Cliente", action: "cliente.criar", entity: `Cliente ${cust.name}`, detail: "Cadastro iniciado pelo chat do site" });
-  } else if (i.marketing && !cust.marketingAllowed) {
-    cust.marketingAllowed = true; // opt-in explícito; nunca desliga sozinho
-  }
-  consent(s, { customerId: cust.id, email, kind: "POLITICA_ACEITA", source: "CHAT_SITE" });
-  consent(s, { customerId: cust.id, email, kind: i.marketing ? "MARKETING_SIM" : "MARKETING_NAO", source: "CHAT_SITE" });
   const at = nowIso();
+  const existing = matchingCustomer(s, email || null, phone || null);
+  const canRegister = r.chat.autoRegister !== false && !existing && (!!email || digits(phone).length >= 8);
+  let cust: MCustomer | null = null;
+  if (canRegister) {
+    cust = { id: uid("cli"), name, type: "PF", email: email || null, phone: phone || null, preferredChannel: email ? "EMAIL" : "WHATSAPP", marketingAllowed: i.marketing, manualTags: [], createdAt: today(s), notes: "Cadastrado automaticamente pelo chat do site. Dados informados pelo próprio cliente." };
+    s.customers.unshift(cust);
+    s.audit.unshift({ id: uid("aud"), at, actorType: "CUSTOMER", actor: "Cliente", action: "cliente.criar", entity: `Cliente ${cust.name}`, detail: "Cadastro automático pelo chat do site (identidade não verificada)" });
+  }
+  if (email) {
+    consent(s, { customerId: cust?.id ?? null, email, kind: "POLITICA_ACEITA", source: "CHAT_SITE" });
+    consent(s, { customerId: cust?.id ?? null, email, kind: i.marketing ? "MARKETING_SIM" : "MARKETING_NAO", source: "CHAT_SITE" });
+  }
+  const sys = (content: string) => ({ id: uid("msg"), author: "SYSTEM" as const, content, at });
+  const sameEmail = !!(existing?.email && email && norm(existing.email) === email);
   const conv: MConversation = {
     id: uid("cnv"),
-    customerId: cust.id,
+    customerId: cust?.id ?? null,
     channel: "CHAT_SITE",
     status: "AI",
     subject: text.slice(0, 48),
@@ -526,18 +550,23 @@ export function startChat(s: MockState, i: { name: string; email: string; accept
     handoffReason: null,
     resolutionMode: null,
     verified: false,
-    messages: [{ id: uid("msg"), author: "SYSTEM", content: `${i.name.trim()} iniciou pelo chat do site e aceitou a política de privacidade v${r.privacy.policyVersion}. E-mail ainda não confirmado${existing ? " (já existe cadastro com este e-mail)" : ""}.`, at }],
+    messages: [
+      sys(`${name} iniciou pelo chat do site e aceitou a política de privacidade v${r.privacy.policyVersion}.`),
+      ...(cust ? [sys(`${AUTO_REGISTERED} como cliente (identidade ainda não verificada).`)] : existing ? [sys(`Já existe um cliente com este ${sameEmail ? "e-mail" : "telefone"} (${existing.name}): nada foi vinculado. Confirme a identidade antes.`)] : []),
+    ],
     createdAt: at,
     updatedAt: at,
+    contact: { name, email: email || null, phone: phone || null, consentAt: at },
+    autoRegistered: !!cust,
   };
   s.conversations.unshift(conv);
-  const sess: MChatSession = { id: uid("chs"), conversationId: conv.id, customerId: cust.id, name: i.name.trim(), email, existingCustomer: existing, verifyCode: null, verified: false, createdAt: at };
+  const sess: MChatSession = { id: uid("chs"), conversationId: conv.id, customerId: cust?.id ?? null, name, email, phone, existingCustomer: !!existing, autoRegistered: !!cust, verifyCode: null, verified: false, createdAt: at };
   r.chatSessions.unshift(sess);
   if (!r.ai.customerChatEnabled) {
     conv.status = "WAITING_HUMAN";
     conv.handoffReason = "IA desligada para clientes: mensagem vai direto para a equipe.";
-    notify(s, "ATENDIMENTO", "Nova conversa do chat do site", `${sess.name} está aguardando a equipe.`, `/mockup/atendimento?c=${conv.id}`);
   }
+  notify(s, "ATENDIMENTO", cust ? "Novo cliente pelo chat do site" : "Nova conversa no chat do site", `${name}: ${text.slice(0, 80)}`, `${B}/atendimento?c=${conv.id}`);
   customerMessage(s, conv.id, text);
   return sess;
 }
@@ -548,29 +577,59 @@ export function chatSend(s: MockState, sessionId: string, text: string) {
   return true;
 }
 
-export function requestChatCode(s: MockState, sessionId: string) {
+/**
+ * Código só vai para e-mail que já estava no cadastro antes desta conversa e que pertence a um único cliente.
+ * A resposta é sempre a mesma, para não revelar quem é cliente. Retorna o código só para a demonstração mostrar.
+ */
+export function requestChatCode(s: MockState, sessionId: string): { message: string; code: string | null } {
   const sess = real(s).chatSessions.find((x) => x.id === sessionId) ?? fail("Conversa não encontrada.");
   if (sess.verified) fail("Seu e-mail já está confirmado.");
+  if (!sess.email) fail("Esta conversa não tem e-mail. Inicie uma nova conversa informando o e-mail do seu cadastro.");
+  sess.verifyCode = null;
+  sess.verifyCustomerId = null;
+  const matches = sess.autoRegistered ? [] : s.customers.filter((c) => c.email && norm(c.email) === sess.email);
+  if (matches.length !== 1) return { message: NEUTRAL_CODE, code: null };
   sess.verifyCode = String(100000 + Math.floor(Math.random() * 900000));
+  sess.verifyCustomerId = matches[0].id;
   s.audit.unshift({ id: uid("aud"), at: nowIso(), actorType: "SYSTEM", actor: "Sistema", action: "chat.codigo", entity: "Chat do site", detail: "Código de confirmação enviado por e-mail (simulado), válido por 10 min" });
-  return sess.verifyCode;
+  return { message: NEUTRAL_CODE, code: sess.verifyCode };
 }
 
 export function confirmChatCode(s: MockState, sessionId: string, code: string) {
   const sess = real(s).chatSessions.find((x) => x.id === sessionId) ?? fail("Conversa não encontrada.");
-  if (!sess.verifyCode) fail("Peça o código primeiro.");
+  if (!sess.verifyCode || !sess.verifyCustomerId) fail("Código incorreto ou vencido. Peça um novo.");
   if (code.trim() !== sess.verifyCode) fail("Código incorreto.");
+  const cust = s.customers.find((c) => c.id === sess.verifyCustomerId) ?? fail("Cadastro não encontrado.");
   sess.verified = true;
   sess.verifyCode = null;
+  sess.customerId = cust.id;
   const conv = s.conversations.find((c) => c.id === sess.conversationId);
   if (conv) {
+    conv.customerId = cust.id;
     conv.verified = true;
-    conv.messages.push({ id: uid("msg"), author: "SYSTEM", content: "O cliente confirmou o e-mail com código. A IA agora pode informar os pedidos deste cadastro.", at: nowIso() });
+    conv.messages.push({ id: uid("msg"), author: "SYSTEM", content: `O cliente confirmou o e-mail com código e a conversa foi vinculada ao cadastro (${cust.name}). A IA agora pode informar os pedidos deste cadastro.`, at: nowIso() });
   }
   return true;
 }
 
+/** Botão da equipe no Atendimento: transforma o contato digitado pelo visitante em cliente (sem marcar como verificado). */
+export function registerFromConversation(s: MockState, conversationId: string) {
+  assertCan(s, "conversations:write", "Seu perfil não pode cadastrar clientes.");
+  const conv = s.conversations.find((c) => c.id === conversationId) ?? fail("Conversa não encontrada.");
+  if (conv.customerId) fail("Esta conversa já tem cliente vinculado.");
+  const c = conv.contact ?? fail("A conversa não tem contato informado.");
+  if (matchingCustomer(s, c.email, c.phone)) fail("Já existe um cliente com este e-mail ou telefone. Confirme a identidade e vincule.");
+  const cust: MCustomer = { id: uid("cli"), name: c.name, type: "PF", email: c.email, phone: c.phone, preferredChannel: c.email ? "EMAIL" : "WHATSAPP", marketingAllowed: false, manualTags: [], createdAt: today(s), notes: `Cadastrado pela equipe (${me(s).name}) a partir do chat do site.` };
+  s.customers.unshift(cust);
+  conv.customerId = cust.id;
+  conv.messages.push({ id: uid("msg"), author: "SYSTEM", content: `${me(s).name} cadastrou o contato como cliente (identidade ainda não verificada).`, at: nowIso() });
+  conv.updatedAt = nowIso();
+  audit(s, "cliente.criar", `Cliente ${cust.name}`, "Cadastrado a partir do chat do site");
+  return cust.id;
+}
+
 // ------------------------------------------------------------------ prontidão
+
 
 export type GoLiveItem = { key: string; title: string; detail: string; done: boolean; who: "SISTEMA" | "VOCE"; href?: string };
 

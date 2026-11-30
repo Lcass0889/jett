@@ -107,6 +107,7 @@ export function MockStoreProvider({ children }: { children: ReactNode }) {
 
   const reset = useCallback(() => {
     const fresh = buildInitialState();
+    fresh.signedOut = false; // restaurar os dados não encerra a sessão
     ref.current = fresh;
     setState(fresh);
     toast("Dados de demonstração restaurados.", "info");

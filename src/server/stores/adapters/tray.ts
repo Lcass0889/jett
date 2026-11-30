@@ -6,7 +6,7 @@
  * Webhook: a Tray não assina as notificações e só aceita UMA URL por aplicativo (cadastrada por chamado no suporte),
  * por isso a autenticidade vem de um segredo na própria URL (?t=...). Ver verifyWebhook.
  */
-import type { ExtCustomer, ExtLine, ExtOrder, ExtOrderStatus, ExtPayment, ExtProduct, StoreAdapter, StoreConn, StoreCredentials } from "../types";
+import type { ExtCustomer, ExtFulfillment, ExtLine, ExtOrder, ExtOrderStatus, ExtPayment, ExtProduct, StoreAdapter, StoreConn, StoreCredentials } from "../types";
 import { StoreApiError, cleanStoreUrl, fromCents, safeEqual, storeFetch, str, stripHtml, toCents } from "../http";
 
 const PLATFORM = "A Tray";
@@ -141,6 +141,12 @@ function currentPrice(x: Json): number {
   return started && notEnded ? promo : price;
 }
 
+/** Preço de custo (cost_price). TODO confirmar com loja real: se vem preenchido na listagem e nas variações. */
+function costOf(x: Json): number | null {
+  const v = toCents(x.cost_price);
+  return v > 0 ? v : null;
+}
+
 // https://developers.tray.com.br/#consultar-dados-do-produto-get e #listagem-de-variacoes-get
 export function mapTrayProduct(p: Json, variants: Json[]): ExtProduct[] {
   const id = str(p.id);
@@ -150,7 +156,7 @@ export function mapTrayProduct(p: Json, variants: Json[]): ExtProduct[] {
   const description = stripHtml(str(p.description) ?? str(p.description_small));
   const active = str(p.available) !== "0"; // Tabela A: 0 indisponível, 1 disponível
   if (!variants.length) {
-    return [{ externalId: id, externalVariantId: null, sku: str(p.reference), name, baseName: null, variant: null, priceCents: currentPrice(p), stock: Math.trunc(num(p.stock)), active, category, description }];
+    return [{ externalId: id, externalVariantId: null, sku: str(p.reference), name, baseName: null, variant: null, priceCents: currentPrice(p), stock: Math.trunc(num(p.stock)), active, category, description, costCents: costOf(p) ?? undefined }];
   }
   return variants.map((v) => {
     const label = arr(v.Sku).map((s) => str(obj(s).value)).filter(Boolean).join(" / ") || null;
@@ -166,6 +172,7 @@ export function mapTrayProduct(p: Json, variants: Json[]): ExtProduct[] {
       active: active && str(v.available) !== "0",
       category,
       description,
+      costCents: costOf(v) ?? costOf(p) ?? undefined,
     };
   });
 }
@@ -223,6 +230,19 @@ function paymentOf(o: Json): ExtPayment | null {
   return "OUTRO";
 }
 
+/**
+ * Status padrão da Tray: ENVIADO → enviado; FINALIZADO/ENTREGUE → entregue. Rastreio em sending_code.
+ * TODO confirmar com loja real: status personalizados com outros nomes não contam como envio.
+ */
+export function fulfillmentOf(status: string | null, o: Json): ExtFulfillment | null {
+  const s = noAccents(status ?? "");
+  const code = str(o.sending_code);
+  const carrier = str(o.shipment);
+  if (/^(FINALIZADO|ENTREGUE)/.test(s)) return { status: "ENTREGUE", trackingCode: code, carrier };
+  if (/^ENVIADO/.test(s)) return { status: "ENVIADO", trackingCode: code, carrier };
+  return null;
+}
+
 // https://developers.tray.com.br/#dados-completo-do-pedido-get
 export function mapTrayOrder(o: Json): ExtOrder {
   const id = str(o.id) ?? "";
@@ -257,6 +277,7 @@ export function mapTrayOrder(o: Json): ExtOrder {
     shippingCents: shipping,
     totalCents: total,
     payment: paymentOf(o),
+    fulfillment: fulfillmentOf(status, o) ?? undefined,
   };
 }
 

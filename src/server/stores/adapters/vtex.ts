@@ -15,7 +15,7 @@
  * - `createProduct`: o Catálogo exige categoria e marca já cadastradas; não dá para publicar só com SKU/nome/preço.
  * - `installChat` e `listAbandonedCarts`: não há API REST simples para inserir script no tema nem para carrinhos.
  */
-import type { ConnectResult, ExtCustomer, ExtOrder, ExtPayment, ExtProduct, IncomingRequest, Page, StoreAdapter, StoreConn, StoreEvent } from "../types";
+import type { ConnectResult, ExtCustomer, ExtFulfillment, ExtOrder, ExtPayment, ExtProduct, IncomingRequest, Page, StoreAdapter, StoreConn, StoreEvent } from "../types";
 import { StoreApiError, safeEqual, storeFetch, str, stripHtml, toCents } from "../http";
 
 const P = "VTEX";
@@ -160,6 +160,8 @@ async function skuToExt(cr: Creds, skuId: string, siblings: number): Promise<Ext
     active: ctx.IsActive === true && ctx.IsProductActive !== false,
     category: str(cats[catIds[catIds.length - 1] ?? ""]) ?? str(Object.values(cats)[0]),
     description: stripHtml(str(ctx.ProductDescription)),
+    // https://developers.vtex.com/docs/api-reference/pricing-api#get-/pricing/prices/-itemId- (costPrice em reais)
+    costCents: price && toCents(price.costPrice) > 0 ? toCents(price.costPrice) : undefined,
   };
 }
 
@@ -206,6 +208,19 @@ function customerOfOrder(o: Json): ExtCustomer | null {
   };
 }
 
+/**
+ * "invoiced" = faturado e despachado; entregue quando todos os pacotes têm courierStatus.finished.
+ * https://developers.vtex.com/docs/guides/orders-overview e packageAttachment no GET do pedido.
+ * TODO confirmar com loja real: courierStatus só é preenchido quando a transportadora integra o rastreio.
+ */
+export function fulfillmentOf(o: Json): ExtFulfillment | null {
+  if (str(o.status) !== "invoiced") return null;
+  const packages = arr(obj(o.packageAttachment).packages).map(obj);
+  const tracked = packages.find((p) => str(p.trackingNumber));
+  const delivered = packages.length > 0 && packages.every((p) => obj(p.courierStatus).finished === true);
+  return { status: delivered ? "ENTREGUE" : "ENVIADO", trackingCode: tracked ? str(tracked.trackingNumber) : null, carrier: tracked ? str(tracked.courier) : null };
+}
+
 /** Pedido do OMS → ExtOrder. Valores do OMS já estão em centavos (não converter de novo). */
 function mapOrder(o: Json): ExtOrder {
   const totals = arr(o.totals).map(obj);
@@ -230,6 +245,7 @@ function mapOrder(o: Json): ExtOrder {
     shippingCents: total("Shipping"),
     totalCents: int(o.value),
     payment: paymentOf(o),
+    fulfillment: fulfillmentOf(o) ?? undefined,
   };
 }
 

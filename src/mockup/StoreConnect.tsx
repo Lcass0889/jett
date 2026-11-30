@@ -1,5 +1,7 @@
 "use client";
 
+import { formatBRL } from "@/lib/money";
+
 /**
  * Conectar a loja virtual (demonstração). Usado no cadastro da empresa e em Configurações → Integrações.
  * Passos: escolher a plataforma → informar endereço/chave → autorizar (simulado) → escolher o que sincronizar
@@ -17,6 +19,7 @@ import {
   connectStore,
   validateStoreFields,
   type ConnectSummary,
+  type StoreOptionKey,
   type StoreOptions,
   type StorePlatform,
 } from "./extra-loja";
@@ -64,33 +67,57 @@ export function PlatformGrid({ value, onChange }: { value: StorePlatform | null;
   );
 }
 
+/** As opções agrupadas por assunto, na ordem em que o dono da loja pensa nelas. */
+const OPTION_GROUPS: { title: string; keys: StoreOptionKey[] }[] = [
+  { title: "Produtos e estoque", keys: ["catalog", "stock"] },
+  { title: "Vendas", keys: ["orders", "history", "fulfillment", "cancellations"] },
+  { title: "Clientes", keys: ["customers", "carts"] },
+  { title: "Atendimento", keys: ["chat"] },
+];
+
 export function SyncOptions({ options, onChange, disabled }: { options: StoreOptions; onChange: (patch: Partial<StoreOptions>) => void; disabled?: boolean }) {
   return (
-    <div className="space-y-3">
-      <div className="grid gap-3 md:grid-cols-2">
-        {STORE_OPTION_INFO.map((o) => (
-          <div key={o.key} className={cx("rounded-lg border border-line-2 p-3", disabled && "opacity-70")}>
-            <Checkbox
-              label={
-                <span className="font-medium text-ink">
-                  {o.label} <span className="font-normal text-ink-3">· {o.where}</span>
-                </span>
-              }
-              hint={o.desc}
-              checked={options[o.key]}
-              onChange={(v) => !disabled && onChange({ [o.key]: v })}
-            />
-          </div>
-        ))}
-      </div>
-      {options.stock && (
-        <Field label="Quem manda no estoque?" htmlFor="st-src" hint="Quando os saldos forem diferentes, este lado vale. Recomendado: o Jett, que registra compras, lotes e devoluções.">
-          <Select id="st-src" value={options.stockSource} disabled={disabled} onChange={(e) => onChange({ stockSource: e.target.value as StoreOptions["stockSource"] })} className="max-w-md">
-            <option value="JETT">O Jett (o saldo daqui vai para a loja)</option>
-            <option value="LOJA">A loja virtual (o saldo da loja vem para o Jett)</option>
-          </Select>
-        </Field>
-      )}
+    <div className="grid items-start gap-4 lg:grid-cols-2">
+      {OPTION_GROUPS.map((g) => {
+        const items = g.keys.map((k) => STORE_OPTION_INFO.find((o) => o.key === k)!);
+        const on = items.filter((o) => options[o.key]).length;
+        return (
+          <section key={g.title} className={cx("rounded-xl border border-line-2", disabled && "opacity-70")}>
+            <header className="flex items-center justify-between gap-2 border-b border-line-2 px-4 py-2.5">
+              <h3 className="text-sm font-semibold text-ink">{g.title}</h3>
+              <span className="text-xs text-ink-3">
+                {on} de {items.length} {items.length === 1 ? "ligada" : "ligadas"}
+              </span>
+            </header>
+            <div className="divide-y divide-line-2">
+              {items.map((o) => (
+                <div key={o.key} className="space-y-3 px-4 py-3">
+                  <Checkbox
+                    label={
+                      <span className="font-medium text-ink">
+                        {o.label} <span className="font-normal text-ink-3">· aparece em {o.where}</span>
+                      </span>
+                    }
+                    hint={o.desc}
+                    checked={!!options[o.key]}
+                    onChange={(v) => !disabled && onChange({ [o.key]: v })}
+                  />
+                  {o.key === "stock" && options.stock && (
+                    <div className="pl-6">
+                      <Field label="Quem manda no estoque?" htmlFor="st-src" hint="Quando os saldos forem diferentes, este lado vale. Recomendado: o Jett, que registra compras, lotes e devoluções.">
+                        <Select id="st-src" value={options.stockSource} disabled={disabled} onChange={(e) => onChange({ stockSource: e.target.value as StoreOptions["stockSource"] })}>
+                          <option value="JETT">O Jett (o saldo daqui vai para a loja)</option>
+                          <option value="LOJA">A loja virtual (o saldo da loja vem para o Jett)</option>
+                        </Select>
+                      </Field>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 }
@@ -139,10 +166,11 @@ export function StoreConnectFlow({ onDone, onSkip, skipLabel }: { onDone?: (s: C
         </Notice>
         <ul className="grid gap-2 text-sm sm:grid-cols-2">
           {[
-            options.catalog && `${summary.linked + summary.created} produtos sincronizados (${summary.created} novos vindos da loja)`,
+            options.catalog && `${summary.linked + summary.created} produtos sincronizados (${summary.created} novos vindos da loja${summary.costFilled ? ", já com custo" : ""})`,
             options.catalog && summary.onlyJett > 0 && `${summary.onlyJett} produtos só no Jett, prontos para publicar na loja`,
             options.stock && `${summary.stockFixed} diferença(s) de estoque corrigida(s)`,
             options.customers && `${summary.customersNew + summary.customersLinked} clientes (${summary.customersLinked} já existiam e foram juntados)`,
+            options.orders && options.history && summary.history > 0 && `${summary.history} vendas dos últimos 12 meses (${formatBRL(summary.historyCents)}) trazidas como histórico`,
             options.orders && "Pedidos novos entram em Vendas sozinhos",
             options.chat && "Chat com a IA na loja",
           ]

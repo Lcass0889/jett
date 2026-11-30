@@ -310,10 +310,12 @@ export function KnowledgeTab() {
 const STATE_TONE: Record<MApproval["state"], Tone> = { PENDENTE: "warning", APROVADA: "info", REJEITADA: "neutral", EXECUTADA: "success", FALHOU: "danger" };
 
 /** Itens criados pelos agentes: texto editável e nome da ação de aprovar. */
-const LAB_TEXT_TYPES = ["RESPOSTA_RASCUNHO"];
+const LAB_TEXT_TYPES = ["RESPOSTA_RASCUNHO", "OFERTA_PARADO"];
 function approveLabel(a: MApproval) {
   if (a.actionType === "RESPOSTA_RASCUNHO") return "Aprovar e publicar";
   if (a.actionType === "RASCUNHO_FORNECEDOR") return "Arquivar"; // item antigo: o agente de Fornecedores foi removido
+  if (a.actionType === "PROMOCAO_ESTOQUE") return "Aprovar promoção";
+  if (a.actionType === "OFERTA_PARADO") return "Aprovar e enviar";
   if (typeof a.payload.labId === "string") return "Concluir";
   return "Aprovar";
 }
@@ -452,6 +454,10 @@ export function ApprovalsTab() {
               <Notice tone="info">O texto abaixo vai para o cliente na conversa de teste. Se você editar, a mensagem aparece como “Corrigida” e o texto original do agente fica guardado.</Notice>
             ) : decision.approve && decision.a.actionType === "RASCUNHO_FORNECEDOR" ? (
               <Notice tone="neutral">Item antigo de um agente que foi removido. O Jett não trabalha mais com fornecedores: arquivar só fecha o item, nada é enviado.</Notice>
+            ) : decision.approve && decision.a.actionType === "PROMOCAO_ESTOQUE" ? (
+              <Notice tone="info">Aprovar muda o preço no Jett e na loja virtual até a data de fim. Depois, o preço original volta sozinho.</Notice>
+            ) : decision.approve && decision.a.actionType === "OFERTA_PARADO" ? (
+              <Notice tone="info">A mensagem vai só para os clientes que aceitaram receber novidades, com a opção de sair no final.</Notice>
             ) : decision.approve && typeof decision.a.payload.labId === "string" ? (
               <Notice tone="info">Concluir registra a decisão. Se você escrever uma resposta, ela entra na conversa como mensagem da equipe. O sistema nunca faz reembolso nem concede desconto.</Notice>
             ) : decision.approve ? (
@@ -467,7 +473,9 @@ export function ApprovalsTab() {
                   ? "Motivo da rejeição"
                   : decision.a.actionType === "RESPOSTA_RASCUNHO"
                     ? "Texto que será publicado (pode editar)"
-                    : typeof decision.a.payload.labId === "string"
+                    : decision.a.actionType === "OFERTA_PARADO"
+                        ? "Texto para os clientes (pode editar)"
+                      : typeof decision.a.payload.labId === "string"
                         ? "Resposta ao cliente (opcional)"
                         : "Observação (opcional)"
               }

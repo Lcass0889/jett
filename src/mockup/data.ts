@@ -145,7 +145,12 @@ export function buildInitialState(): MockState {
   for (let i = 0; i < 40; i++) sale(i % 30, null, channels[i % 4], [{ productId: corta.id, quantity: 1 }], { fulfill: "CONCLUIDO" });
   // demais vendas
   sale(70, carlos.id, "LOJA_FISICA", [{ productId: run42.id, quantity: 2 }], { fulfill: "CONCLUIDO" });
+  // a mochila vendia com ritmo e parou de repente: o estoque inteligente pede para conferir antes de chamar de empacada
+  sale(146, null, "LOJA_FISICA", [{ productId: mochila.id, quantity: 1 }], { fulfill: "CONCLUIDO" });
   sale(140, carlos.id, "LOJA_FISICA", [{ productId: mochila.id, quantity: 1 }], { fulfill: "CONCLUIDO" });
+  sale(135, null, "LOJA_FISICA", [{ productId: mochila.id, quantity: 1 }], { fulfill: "CONCLUIDO" });
+  sale(129, null, "LOJA_VIRTUAL", [{ productId: mochila.id, quantity: 1 }], { fulfill: "CONCLUIDO" });
+  sale(124, null, "LOJA_FISICA", [{ productId: mochila.id, quantity: 1 }], { fulfill: "CONCLUIDO" });
   sale(120, null, "LOJA_VIRTUAL", [{ productId: mochila.id, quantity: 2 }], { fulfill: "CONCLUIDO" });
   sale(45, mariana.id, "LOJA_VIRTUAL", [{ productId: run42.id, quantity: 1 }, { productId: dry.id, quantity: 1 }], { fulfill: "CONCLUIDO", pay: "CARTAO_CREDITO" });
   sale(40, null, "LOJA_FISICA", [{ productId: run42.id, quantity: 2 }], { fulfill: "CONCLUIDO" });
@@ -273,5 +278,6 @@ export function buildInitialState(): MockState {
   s.notifications = s.notifications.slice(0, 6).map((n) => ({ ...n, read: false }));
   s.audit = s.audit.slice(0, 60);
   s.currentUserId = "u_gestor";
+  s.signedOut = true;
   return s;
 }

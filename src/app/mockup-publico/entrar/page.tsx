@@ -2,22 +2,33 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, LogIn, MailCheck } from "lucide-react";
 import { Button, Card, CardBody, Field, Input, Notice } from "@/components/ui";
 import { useMock } from "@/mockup/store";
 import { forgotPassword, isUserActive } from "@/mockup/extra-real";
+import { ROLE_LABEL } from "@/lib/constants";
 import { PublicFrame, SimHint } from "../_components/PublicFrame";
 
 export default function EntrarPage() {
   const { state, run } = useMock();
   const router = useRouter();
+  const voltar = useSearchParams().get("voltar");
+  const destino = voltar && voltar.startsWith("/mockup") ? voltar : "/mockup";
   const [mode, setMode] = useState<"login" | "esqueci" | "enviado">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [attempts, setAttempts] = useState<Record<string, number>>({});
   const [resetLink, setResetLink] = useState<string | null>(null);
+
+  const enter = (userId: string, name: string) => {
+    run((d) => {
+      d.currentUserId = userId;
+      d.signedOut = false;
+    }, `Bem-vindo(a), ${name.split(" ")[0]}.`);
+    router.push(destino);
+  };
 
   const login = (e: React.FormEvent) => {
     e.preventDefault();
@@ -30,8 +41,7 @@ export default function EntrarPage() {
       return setError("E-mail ou senha incorretos.");
     }
     if (!isUserActive(state, u.id)) return setError("Seu acesso foi bloqueado pelo administrador da empresa.");
-    run((d) => (d.currentUserId = u.id), `Bem-vindo(a), ${u.name.split(" ")[0]}.`);
-    router.push("/mockup");
+    enter(u.id, u.name);
   };
 
   const forgot = (e: React.FormEvent) => {
@@ -49,7 +59,7 @@ export default function EntrarPage() {
         {mode === "login" && (
           <>
             <h1 className="text-2xl font-semibold text-ink">Entrar</h1>
-            <p className="mt-1 text-sm text-ink-3">Use o e-mail e a senha que você criou pelo convite.</p>
+            <p className="mt-1 text-sm text-ink-3">Use o e-mail e a senha da sua conta. Quem foi convidado usa a senha que criou pelo convite.</p>
             <Card className="mt-6">
               <CardBody>
                 <form onSubmit={login} className="space-y-4">
@@ -69,11 +79,25 @@ export default function EntrarPage() {
                 </form>
               </CardBody>
             </Card>
-            <SimHint className="mt-4">Na demonstração a senha não é conferida: use um e-mail da equipe (ex.: gestor@jett.local) e qualquer senha. No uso real, a tela não mostra contas de teste.</SimHint>
+            <SimHint className="mt-4">
+              Na demonstração a senha não é conferida: use qualquer e-mail da equipe com qualquer senha, ou entre direto com uma das contas abaixo. No uso real, a tela não mostra contas de teste.
+              <span className="mt-2 flex flex-col gap-1">
+                {state.users
+                  .filter((u) => isUserActive(state, u.id))
+                  .map((u) => (
+                    <button key={u.id} type="button" onClick={() => enter(u.id, u.name)} className="flex items-center justify-between gap-2 rounded-md px-1.5 py-1 text-left hover:bg-white/60">
+                      <span className="min-w-0 truncate font-medium underline">{u.name}</span>
+                      <span className="shrink-0 text-[11px] opacity-80">
+                        {ROLE_LABEL[u.role]} · {u.email}
+                      </span>
+                    </button>
+                  ))}
+              </span>
+            </SimHint>
             <p className="mt-4 text-center text-sm text-ink-3">
-              Empresa nova?{" "}
+              Ainda não usa o Jett?{" "}
               <Link href="/mockup-publico/cadastro" className="font-medium text-brand-700 hover:underline">
-                Criar conta
+                Criar conta da empresa
               </Link>
             </p>
           </>

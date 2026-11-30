@@ -50,10 +50,19 @@ export default function CadastroPage() {
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(me.email)) return setError("E-mail inválido.");
       if (problems.length) return setError(`A senha precisa de: ${problems.join(", ")}.`);
       if (me.password !== me.confirm) return setError("As senhas não conferem.");
+      if (state.users.some((u) => u.email.toLowerCase() === me.email.trim().toLowerCase())) return setError("Já existe uma conta com esse e-mail. Use “Entrar”.");
       if (!me.terms) return setError("Aceite os termos de uso e a política de privacidade.");
     }
     if (step === 2 && typed.trim() !== code) return setError("Código incorreto.");
-    if (step === 2) run((d) => startPending(d, plan));
+    if (step === 2)
+      run((d) => {
+        startPending(d, plan);
+        // quem assina vira administrador(a) e já entra no sistema
+        const id = `u_${Date.now().toString(36)}`;
+        d.users.push({ id, name: me.name.trim(), email: me.email.trim().toLowerCase(), role: "ADMIN" });
+        d.currentUserId = id;
+        d.signedOut = false;
+      });
     setStep(step + 1);
   };
 
@@ -213,7 +222,7 @@ export default function CadastroPage() {
                 <li>4. Pedir à equipe do Jett para ligar o chat do site (IA e e-mail já vêm prontos).</li>
               </ol>
               <SimHint>
-                Na demonstração a empresa não é criada de verdade: a Loja Movimento passa a aguardar o pagamento. Para liberar, entre no{" "}
+                Na demonstração a empresa não é criada de verdade: você entra como administrador(a) da Loja Movimento, que passa a aguardar o pagamento. Depois de sair, dá para entrar de novo com {me.email.trim().toLowerCase()}. Para liberar, entre no{" "}
                 <Link href="/mockup-publico/admin" className="font-semibold underline">
                   painel de administração
                 </Link>{" "}

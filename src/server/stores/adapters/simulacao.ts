@@ -6,7 +6,7 @@
 import type { ExtCart, ExtCustomer, ExtOrder, ExtProduct, StoreAdapter, StoreConn } from "../types";
 import { safeEqual } from "../http";
 
-type SimItem = { id: string; sku: string; name: string; baseName: string | null; variant: string | null; category: string; priceCents: number; stock: number };
+type SimItem = { id: string; sku: string; name: string; baseName: string | null; variant: string | null; category: string; priceCents: number; stock: number; costCents?: number | null };
 type SimState = { catalog: SimItem[]; customers: (ExtCustomer & { externalId: string })[]; orders: ExtOrder[]; nextOrder: number; stockWrites: number; fulfillments: Record<string, string> };
 
 const CATALOG: Omit<SimItem, "id">[] = [
@@ -15,8 +15,8 @@ const CATALOG: Omit<SimItem, "id">[] = [
   { sku: "DRY-M", name: "Camiseta Dry Fit – M", baseName: "Camiseta Dry Fit", variant: "M", category: "Vestuário", priceCents: 8990, stock: 3 },
   { sku: "TERM-750", name: "Garrafa Térmica 750 ml", baseName: null, variant: null, category: "Acessórios", priceCents: 6990, stock: 20 },
   { sku: "MOCH-URB-20", name: "Mochila Urban 20 L", baseName: null, variant: null, category: "Acessórios", priceCents: 25990, stock: 4 },
-  { sku: "MEIA-CANO-ALTO", name: "Meia Cano Alto (par)", baseName: null, variant: null, category: "Acessórios", priceCents: 2990, stock: 40 },
-  { sku: "TOP-FIT-M", name: "Top Fitness – M", baseName: "Top Fitness", variant: "M", category: "Vestuário", priceCents: 7990, stock: 12 },
+  { sku: "MEIA-CANO-ALTO", name: "Meia Cano Alto (par)", baseName: null, variant: null, category: "Acessórios", priceCents: 2990, stock: 40, costCents: 1150 },
+  { sku: "TOP-FIT-M", name: "Top Fitness – M", baseName: "Top Fitness", variant: "M", category: "Vestuário", priceCents: 7990, stock: 12, costCents: 3200 },
   { sku: "SQUEEZE-500", name: "Squeeze 500 ml", baseName: null, variant: null, category: "Acessórios", priceCents: 3490, stock: 25 },
 ];
 const CUSTOMERS: ExtCustomer[] = [
@@ -34,14 +34,39 @@ export function simulationAllowed() {
   return process.env.NODE_ENV !== "production" || process.env.STORE_ALLOW_SIMULATION === "1";
 }
 
+/** Pedidos pagos antes da conexão (sempre os mesmos, para os testes): 1 a cada ~30 dias no último ano. */
+function pastOrders(catalog: SimItem[]): ExtOrder[] {
+  const out: ExtOrder[] = [];
+  for (let i = 0; i < 12; i++) {
+    const p = catalog[i % catalog.length];
+    const q = i % 4 === 0 ? 2 : 1;
+    const c = CUSTOMERS[i % CUSTOMERS.length];
+    out.push({
+      externalId: `o${10219 + i}`,
+      number: String(10219 + i),
+      status: "PAID",
+      createdAt: new Date(Date.now() - (350 - i * 29) * 86_400_000).toISOString(),
+      customer: c,
+      lines: [{ externalProductId: p.id, externalVariantId: null, sku: p.sku, name: p.name, quantity: q, unitPriceCents: p.priceCents }],
+      discountCents: 0,
+      shippingCents: 1990,
+      totalCents: p.priceCents * q + 1990,
+      payment: "PIX",
+      fulfillment: { status: "ENTREGUE", trackingCode: null, carrier: null },
+    });
+  }
+  return out;
+}
+
 function state(c: StoreConn): SimState {
   if (c.credentials.state) return JSON.parse(c.credentials.state) as SimState;
-  return { catalog: CATALOG.map((p, i) => ({ ...p, id: `p${i + 1}` })), customers: CUSTOMERS.map((x) => ({ ...x })), orders: [], nextOrder: 10231, stockWrites: 0, fulfillments: {} };
+  const catalog = CATALOG.map((p, i) => ({ ...p, id: `p${i + 1}` }));
+  return { catalog, customers: CUSTOMERS.map((x) => ({ ...x })), orders: pastOrders(catalog), nextOrder: 10231, stockWrites: 0, fulfillments: {} };
 }
 async function save(c: StoreConn, s: SimState) {
   await c.persistCredentials({ ...c.credentials, state: JSON.stringify(s) });
 }
-const toExt = (p: SimItem): ExtProduct => ({ externalId: p.id, externalVariantId: null, sku: p.sku, name: p.name, baseName: p.baseName, variant: p.variant, priceCents: p.priceCents, stock: p.stock, active: true, category: p.category, description: "" });
+const toExt = (p: SimItem): ExtProduct => ({ externalId: p.id, externalVariantId: null, sku: p.sku, name: p.name, baseName: p.baseName, variant: p.variant, priceCents: p.priceCents, stock: p.stock, active: true, category: p.category, description: "", costCents: p.costCents ?? null });
 const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 
 export const simulationAdapter: StoreAdapter = {
@@ -112,15 +137,26 @@ export const simulationAdapter: StoreAdapter = {
 
 // ------------------------------------------------------------------ eventos que "acontecem na loja"
 
-/** Um cliente comprou na loja de teste: gera o pedido pago e baixa o saldo da loja. */
-export async function simulateStoreOrder(c: StoreConn): Promise<ExtOrder> {
+/**
+ * Um cliente comprou na loja de teste: gera o pedido pago e baixa o saldo da loja.
+ * `only`: vende exatamente este item/quantidade (a loja "tinha" o saldo, mesmo que o Jett não tenha).
+ */
+export async function simulateStoreOrder(c: StoreConn, only?: { externalId: string; quantity: number }): Promise<ExtOrder> {
   const s = state(c);
-  const avail = s.catalog.filter((p) => p.stock >= 1);
-  if (!avail.length) throw new Error("A loja de teste está sem estoque.");
-  const first = pick(avail);
-  const lines = [{ p: first, q: first.stock >= 2 && Math.random() < 0.3 ? 2 : 1 }];
-  const others = avail.filter((p) => p.id !== first.id);
-  if (others.length && Math.random() < 0.45) lines.push({ p: pick(others), q: 1 });
+  let lines: { p: SimItem; q: number }[];
+  if (only) {
+    const p = s.catalog.find((x) => x.id === only.externalId);
+    if (!p) throw new Error("Produto não está na loja de teste.");
+    if (p.stock < only.quantity) p.stock = only.quantity;
+    lines = [{ p, q: only.quantity }];
+  } else {
+    const avail = s.catalog.filter((p) => p.stock >= 1);
+    if (!avail.length) throw new Error("A loja de teste está sem estoque.");
+    const first = pick(avail);
+    lines = [{ p: first, q: first.stock >= 2 && Math.random() < 0.3 ? 2 : 1 }];
+    const others = avail.filter((p) => p.id !== first.id);
+    if (others.length && Math.random() < 0.45) lines.push({ p: pick(others), q: 1 });
+  }
   const fresh = BUYERS.filter((b) => !s.customers.some((x) => x.externalId === b.externalId));
   const customer = fresh.length && Math.random() < 0.5 ? fresh[0] : pick(s.customers);
   if (!s.customers.some((x) => x.externalId === customer.externalId)) s.customers.push(customer);
@@ -154,6 +190,32 @@ export async function simulateStoreCancel(c: StoreConn, externalId?: string): Pr
     const p = s.catalog.find((x) => x.id === l.externalProductId);
     if (p) p.stock += l.quantity;
   }
+  await save(c, s);
+  return o;
+}
+
+/** A loja de teste marca o envio (com rastreio) do pedido; se já estava enviado, marca entregue. */
+export async function simulateStoreShipment(c: StoreConn, externalId: string): Promise<ExtOrder | null> {
+  const s = state(c);
+  const o = s.orders.find((x) => x.externalId === externalId && x.status === "PAID");
+  if (!o) return null;
+  o.fulfillment = o.fulfillment?.status === "ENVIADO" ? { ...o.fulfillment, status: "ENTREGUE" } : { status: "ENVIADO", trackingCode: `QB${String(Date.now()).slice(-9)}BR`, carrier: "Correios" };
+  await save(c, s);
+  return o;
+}
+
+/** Devolução de 1 peça do pedido na loja de teste (a loja devolve a peça ao próprio estoque e reembolsa o valor). */
+export async function simulateStoreRefund(c: StoreConn, externalId: string): Promise<ExtOrder | null> {
+  const s = state(c);
+  const o = s.orders.find((x) => x.externalId === externalId && x.status === "PAID");
+  if (!o) return null;
+  const refunded = new Map<string, number>();
+  for (const r of o.refunds ?? []) for (const l of r.lines) refunded.set(l.externalProductId ?? "", (refunded.get(l.externalProductId ?? "") ?? 0) + l.quantity);
+  const line = [...o.lines].sort((a, b) => b.quantity - a.quantity).find((l) => l.quantity > (refunded.get(l.externalProductId ?? "") ?? 0));
+  if (!line) return null;
+  const p = s.catalog.find((x) => x.id === line.externalProductId);
+  if (p) p.stock += 1;
+  o.refunds = [...(o.refunds ?? []), { externalId: `r${(o.refunds?.length ?? 0) + 1}`, amountCents: line.unitPriceCents, restock: true, lines: [{ externalProductId: line.externalProductId, externalVariantId: line.externalVariantId, sku: line.sku, quantity: 1 }] }];
   await save(c, s);
   return o;
 }

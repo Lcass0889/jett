@@ -7,9 +7,11 @@ import { B } from "./base";
  * (só os 4 últimos caracteres, para mostrar qual foi usada). O estado fica em `state.storeLink`,
  * criado na primeira conexão (não exige limpar os dados da demonstração).
  */
-import type { MCustomer, MProduct, MockState } from "./types";
-import { MockError, addLot, assertCan, audit, cancelOrder, confirmOrder, consumeFifo, createEmail, createOrder, me, notify, nowIso, registerReceipt, today, uid } from "./logic";
+import type { MCustomer, MOrder, MProduct, MockState } from "./types";
+import { MockError, addLot, assertCan, audit, cancelOrder, confirmOrder, consumeFifo, createOrder, me, notify, nowIso, orderNetTotal, registerReceipt, registerReturn, setFulfillment, today, uid } from "./logic";
+import { addDays } from "@/lib/dates";
 import { createOpportunity } from "./extra-vendas-crm";
+import { cartReminder } from "./extra-automacoes";
 import { formatBRL } from "@/lib/money";
 
 const fail = (msg: string): never => {
@@ -95,6 +97,8 @@ export type StoreOptions = {
   stock: boolean;
   stockSource: "JETT" | "LOJA";
   orders: boolean;
+  /** Pedidos pagos dos últimos 12 meses entram como histórico (sem mexer no estoque). */
+  history: boolean;
   customers: boolean;
   fulfillment: boolean;
   cancellations: boolean;
@@ -103,16 +107,17 @@ export type StoreOptions = {
 };
 export type StoreOptionKey = Exclude<keyof StoreOptions, "stockSource">;
 
-export const DEFAULT_STORE_OPTIONS: StoreOptions = { catalog: true, stock: true, stockSource: "JETT", orders: true, customers: true, fulfillment: true, cancellations: true, carts: true, chat: true };
+export const DEFAULT_STORE_OPTIONS: StoreOptions = { catalog: true, stock: true, stockSource: "JETT", orders: true, history: true, customers: true, fulfillment: true, cancellations: true, carts: true, chat: true };
 
 export const STORE_OPTION_INFO: { key: StoreOptionKey; label: string; desc: string; where: string }[] = [
-  { key: "catalog", label: "Produtos", desc: "Produtos da loja entram no Jett, ligados pelo SKU. Os que só existem na loja são criados aqui com o preço da loja.", where: "Estoque" },
+  { key: "catalog", label: "Produtos", desc: "Produtos da loja entram no Jett, ligados pelo SKU. Os que só existem na loja são criados aqui com o preço e, quando a plataforma guarda, o custo.", where: "Estoque" },
   { key: "stock", label: "Estoque", desc: "Cada venda, compra recebida, devolução ou ajuste atualiza o saldo na loja na hora, para não vender o que acabou.", where: "Estoque" },
-  { key: "orders", label: "Pedidos", desc: "Cada pedido pago na loja entra em Vendas: baixa o estoque, registra o recebimento e prepara o e-mail de confirmação.", where: "Vendas" },
+  { key: "orders", label: "Pedidos", desc: "Cada pedido pago na loja entra em Vendas sozinho: baixa o estoque, registra o recebimento e prepara o e-mail de confirmação. Se a loja vender algo que no Jett está zerado, a venda entra mesmo assim e o saldo é acertado, com aviso para conferir.", where: "Vendas" },
+  { key: "history", label: "Vendas antigas", desc: "Os pedidos pagos dos últimos 12 meses entram em Vendas como histórico, para relatórios, clientes e avisos de estoque já começarem certos. Não mexem no estoque: o saldo da loja já desconta essas vendas.", where: "Vendas e Relatórios" },
   { key: "customers", label: "Clientes", desc: "Quem compra ou se cadastra na loja entra em Clientes. Se o e-mail já existe, junta no mesmo cadastro.", where: "Clientes" },
-  { key: "fulfillment", label: "Status de entrega", desc: "Quando a equipe marca o pedido como enviado ou concluído no Jett, a loja avisa o cliente.", where: "Vendas" },
-  { key: "cancellations", label: "Cancelamentos", desc: "Pedido cancelado na loja é cancelado no Jett e as peças voltam para o estoque.", where: "Vendas" },
-  { key: "carts", label: "Carrinhos abandonados", desc: "Vira oportunidade em Clientes. Se o cliente aceitou receber novidades, a IA prepara um e-mail para a equipe aprovar.", where: "Clientes e E-mails" },
+  { key: "fulfillment", label: "Status de entrega", desc: "Nos dois sentidos: marcou enviado ou concluído no Jett, a loja avisa o cliente; marcou enviado (com rastreio) ou entregue na loja, a venda se atualiza no Jett.", where: "Vendas" },
+  { key: "cancellations", label: "Cancelamentos e devoluções", desc: "Pedido cancelado na loja é cancelado no Jett. Devolução ou reembolso de parte do pedido entra como devolução: a peça volta ao estoque e o valor sai do recebido.", where: "Vendas" },
+  { key: "carts", label: "Carrinhos abandonados", desc: "Vira oportunidade em Clientes. Se o cliente aceitou receber novidades, o lembrete segue o modo escolhido em Automações: para aprovar ou automático com texto aprovado.", where: "Clientes e Automações" },
   { key: "chat", label: "Chat do site na loja", desc: "O botão de atendimento com a IA aparece nas páginas da loja, sem colar código.", where: "Atendimento" },
 ];
 
@@ -134,7 +139,9 @@ export type MStoreLink = {
   api: { endpoint: string; tokenHint: string } | null;
   options: StoreOptions;
   products: { productId: string; externalId: string }[];
-  orders: { orderId: string; externalRef: string }[];
+  /** historical = pedido antigo trazido na conexão (não mexeu no estoque). */
+  orders: { orderId: string; externalRef: string; historical?: boolean }[];
+  historyImported?: boolean;
   customerIds: string[];
   lastSyncAt: string;
   nextExternalOrder: number;
@@ -176,10 +183,14 @@ const DOMAIN_RE = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 // ------------------------------------------------------------------ dados que "vêm da loja" na demonstração
 
 const STORE_ONLY_PRODUCTS = [
-  { sku: "MEIA-CANO-ALTO", name: "Meia Cano Alto (par)", category: "Acessórios", priceCents: 2990, quantity: 40, minQuantity: 10 },
-  { sku: "TOP-FIT-M", name: "Top Fitness – M", category: "Vestuário", priceCents: 7990, quantity: 12, minQuantity: 4 },
-  { sku: "SQUEEZE-500", name: "Squeeze 500 ml", category: "Acessórios", priceCents: 3490, quantity: 25, minQuantity: 5 },
+  { sku: "MEIA-CANO-ALTO", name: "Meia Cano Alto (par)", category: "Acessórios", priceCents: 2990, costCents: 1150, quantity: 40, minQuantity: 10 },
+  { sku: "TOP-FIT-M", name: "Top Fitness – M", category: "Vestuário", priceCents: 7990, costCents: 3200, quantity: 12, minQuantity: 4 },
+  { sku: "SQUEEZE-500", name: "Squeeze 500 ml", category: "Acessórios", priceCents: 3490, costCents: 1290, quantity: 25, minQuantity: 5 },
 ];
+/** Plataformas que guardam o custo do produto (o WooCommerce não tem esse campo sem extensão). */
+const SENDS_COST = new Set<StorePlatform>(["NUVEMSHOP", "SHOPIFY", "TRAY", "LOJA_INTEGRADA", "VTEX"]);
+/** Pedidos antigos que a loja "devolve" na demonstração (últimos 12 meses). */
+const HISTORY_ORDERS = 36;
 /** SKUs que existem no Jett mas ainda não estão à venda na loja. */
 const ONLY_IN_JETT = new Set(["BONE-ABA", "SERV-01"]);
 /** Diferença de saldo encontrada na primeira conferência (loja = saldo do Jett + delta). */
@@ -216,13 +227,19 @@ function ensureCustomer(s: MockState, l: MStoreLink, c: { name: string; email: s
   return { customer: n, created: true };
 }
 
+/** Último custo conhecido do produto (para acertos de saldo não ficarem sem custo). */
+function lastCost(s: MockState, productId: string): number | null {
+  const lots = s.lots.filter((x) => x.productId === productId && x.unitCostCents !== null);
+  return lots.length ? lots.reduce((a, b) => (`${a.receivedAt ?? ""}${a.createdAt}` >= `${b.receivedAt ?? ""}${b.createdAt}` ? a : b)).unitCostCents : null;
+}
+
 /** Coloca o saldo do Jett igual ao da loja (quando a loja é quem manda no estoque). */
 function setJettBalance(s: MockState, p: MProduct, target: number, reason: string) {
   const delta = target - p.quantity;
   if (!delta) return;
   const wh = s.warehouses[0].id;
   if (delta > 0) {
-    addLot(s, { productId: p.id, warehouseId: wh, quantity: delta, unitCostCents: null, receivedAt: today(s), sourceType: "IMPORT", reason, movementType: "ADJUSTMENT_IN" });
+    addLot(s, { productId: p.id, warehouseId: wh, quantity: delta, unitCostCents: lastCost(s, p.id), receivedAt: today(s), sourceType: "IMPORT", reason, movementType: "ADJUSTMENT_IN" });
   } else {
     const takes = consumeFifo(s, p.id, null, -delta);
     for (const t of takes) s.movements.unshift({ id: uid("mov"), productId: p.id, lotId: t.lotId, warehouseId: t.warehouseId, type: "ADJUSTMENT_OUT", quantityDelta: -t.quantity, reason, actor: "Integração com a loja", at: nowIso() });
@@ -231,7 +248,7 @@ function setJettBalance(s: MockState, p: MProduct, target: number, reason: strin
 
 // ------------------------------------------------------------------ conectar
 
-export type ConnectSummary = { linked: number; created: number; onlyJett: number; stockFixed: number; customersNew: number; customersLinked: number };
+export type ConnectSummary = { linked: number; created: number; costFilled: number; onlyJett: number; stockFixed: number; customersNew: number; customersLinked: number; history: number; historyCents: number };
 
 export function validateStoreFields(platform: StorePlatform, fields: Record<string, string>) {
   const info = STORE_PLATFORMS[platform] ?? fail("Escolha a plataforma da loja.");
@@ -283,7 +300,7 @@ export function connectStore(s: MockState, i: { platform: StorePlatform; fields:
 }
 
 function initialImport(s: MockState, l: MStoreLink): ConnectSummary {
-  const sum: ConnectSummary = { linked: 0, created: 0, onlyJett: 0, stockFixed: 0, customersNew: 0, customersLinked: 0 };
+  const sum: ConnectSummary = { linked: 0, created: 0, costFilled: 0, onlyJett: 0, stockFixed: 0, customersNew: 0, customersLinked: 0, history: 0, historyCents: 0 };
   const o = l.options;
   let ext = 4100;
   if (o.catalog) {
@@ -300,13 +317,16 @@ function initialImport(s: MockState, l: MStoreLink): ConnectSummary {
       if (s.products.some((p) => p.sku === sp.sku)) continue;
       const p: MProduct = { id: uid("prd"), sku: sp.sku, name: sp.name, baseName: null, variant: null, category: sp.category, description: `${sp.name} — trazido da loja virtual.`, priceCents: sp.priceCents, tracksStock: true, quantity: 0, minQuantity: sp.minQuantity, active: true };
       s.products.push(p);
-      addLot(s, { productId: p.id, warehouseId: s.warehouses[0].id, quantity: sp.quantity, unitCostCents: null, receivedAt: today(s), sourceType: "IMPORT", reason: "Saldo trazido da loja virtual (custo a informar)", movementType: "IMPORT" });
+      const cost = SENDS_COST.has(l.platform) ? sp.costCents : null;
+      if (cost !== null) sum.costFilled++;
+      addLot(s, { productId: p.id, warehouseId: s.warehouses[0].id, quantity: sp.quantity, unitCostCents: cost, receivedAt: today(s), sourceType: "IMPORT", reason: cost !== null ? "Saldo e custo trazidos da loja virtual" : "Saldo trazido da loja virtual (custo a informar)", movementType: "IMPORT" });
       l.products.push({ productId: p.id, externalId: `${ext++}` });
       sum.created++;
       audit(s, "produto.criar", `Produto ${p.sku}`, "Importado da loja virtual", "SYSTEM");
     }
-    log(l, "CATALOGO", `${sum.linked} produtos ligados pelo SKU e ${sum.created} criados no Jett a partir da loja.${sum.onlyJett ? ` ${sum.onlyJett} existem só no Jett e podem ser publicados na loja.` : ""}`, true, `${B}/inventario?tab=produtos`);
-    if (sum.created) log(l, "AVISO", `${sum.created} produtos vieram sem custo de compra. Informe o custo em Estoque para o lucro sair certo.`, false, `${B}/inventario?tab=produtos`);
+    log(l, "CATALOGO", `${sum.linked} produtos ligados pelo SKU e ${sum.created} criados no Jett a partir da loja${sum.costFilled ? `, com preço e custo` : ""}.${sum.onlyJett ? ` ${sum.onlyJett} existem só no Jett e podem ser publicados na loja.` : ""}`, true, `${B}/inventario?tab=produtos`);
+    const noCost = sum.created - sum.costFilled;
+    if (noCost) log(l, "AVISO", `${noCost} produtos vieram sem custo de compra: ${l.platform === "WOOCOMMERCE" ? "o WooCommerce não guarda o custo" : "a loja não informa o custo"}. Informe em Estoque para o lucro sair certo.`, false, `${B}/inventario?tab=produtos`);
   }
   if (o.stock && o.catalog) {
     const diffs: string[] = [];
@@ -331,6 +351,11 @@ function initialImport(s: MockState, l: MStoreLink): ConnectSummary {
     }
     log(l, "CLIENTE", `${sum.customersNew} clientes novos e ${sum.customersLinked} juntados com cadastros que já existiam (mesmo e-mail). Permissão de marketing respeitada como na loja.`, true, `${B}/crm`);
   }
+  if (o.orders && o.history) {
+    const h = importHistory(s, l);
+    sum.history = h.count;
+    sum.historyCents = h.cents;
+  }
   if (o.orders) log(l, "PEDIDO", "A partir de agora, cada pedido pago na loja entra em Vendas sozinho.");
   if (o.chat) chatLog(s, l);
   return sum;
@@ -340,6 +365,59 @@ function chatLog(s: MockState, l: MStoreLink) {
   const open = s.real?.chat.enabled ?? false;
   if (open) log(l, "CHAT", "Botão do chat com a IA instalado nas páginas da loja.");
   else log(l, "CHAT", "O chat do site está fechado. Abra em Integrações → Chat do site para o botão aparecer na loja.", false, `${B}/configuracoes?tab=integracoes`);
+}
+
+/**
+ * Traz os pedidos pagos dos últimos 12 meses como histórico: entram em Vendas já concluídos e recebidos,
+ * contam para relatórios, clientes e avisos de estoque, mas NÃO baixam estoque (o saldo da loja já desconta essas vendas).
+ */
+function importHistory(s: MockState, l: MStoreLink): { count: number; cents: number } {
+  if (l.historyImported) return { count: 0, cents: 0 };
+  const linked = new Set(l.products.map((x) => x.productId));
+  const prods = s.products.filter((p) => p.active && p.tracksStock && p.priceCents > 0 && linked.has(p.id));
+  if (!prods.length) return { count: 0, cents: 0 };
+  const buyers = l.customerIds.length ? l.customerIds : [];
+  const ref = today(s);
+  const name = STORE_PLATFORMS[l.platform].name;
+  const auditBefore = s.audit.slice();
+  // datas espalhadas entre 15 e 365 dias atrás, da mais antiga para a mais recente
+  const days = Array.from({ length: HISTORY_ORDERS }, () => 15 + Math.floor(Math.random() * 351)).sort((a, b) => b - a);
+  // a numeração da loja na demonstração começa em 10231 na conexão: os antigos vêm logo antes
+  let extNumber = 10231 - HISTORY_ORDERS;
+  let cents = 0;
+  const created: MOrder[] = [];
+  for (const back of days) {
+    const date = addDays(ref, -back);
+    const at = `${date}T${String(12 + Math.floor(Math.random() * 9)).padStart(2, "0")}:${String(Math.floor(Math.random() * 60)).padStart(2, "0")}:00.000Z`;
+    const first = pick(prods);
+    const items = [{ productId: first.id, quantity: Math.random() < 0.25 ? 2 : 1, unitPriceCents: first.priceCents }];
+    const others = prods.filter((p) => p.id !== first.id);
+    if (others.length && Math.random() < 0.35) {
+      const p = pick(others);
+      items.push({ productId: p.id, quantity: 1, unitPriceCents: p.priceCents });
+    }
+    const customerId = buyers.length && Math.random() < 0.8 ? pick(buyers) : null;
+    const ext = `#${extNumber++}`;
+    const { order } = createOrder(s, { customerId, channel: "LOJA_VIRTUAL", warehouseId: s.warehouses[0].id, paymentMethod: pick(["PIX", "CARTAO_CREDITO", "PIX", "BOLETO"]), receiptTracking: "TRACKED", items, discountPct: 0, createdAtIso: at });
+    order.status = "CONFIRMED";
+    order.confirmedAt = at;
+    order.fulfillment = "CONCLUIDO";
+    order.createdBy = `Loja virtual (${name} ${ext})`;
+    order.history.push({ at, from: null, to: "CONCLUIDO", by: "Integração com a loja", note: `Pedido ${ext} da loja virtual, trazido como histórico (o estoque não foi mexido)` });
+    order.receipts.push({ id: uid("rec"), at: date, amountCents: order.totalCents, note: "Pago na loja virtual" });
+    l.orders.push({ orderId: order.id, externalRef: ext, historical: true });
+    cents += order.totalCents;
+    created.push(order);
+  }
+  // lista de vendas continua da mais nova para a mais antiga
+  s.orders.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  // um registro só na auditoria, em vez de um por pedido
+  s.audit.length = 0;
+  s.audit.push(...auditBefore);
+  l.historyImported = true;
+  audit(s, "loja.historico", "Loja virtual", `${created.length} pedidos dos últimos 12 meses (${formatBRL(cents)}) trazidos como histórico`, "SYSTEM");
+  log(l, "PEDIDO", `${created.length} vendas dos últimos 12 meses trazidas como histórico (${formatBRL(cents)}). Já contam nos relatórios, no histórico de cada cliente e no ritmo de venda dos avisos de estoque. O estoque não foi mexido: o saldo da loja já desconta essas vendas.`, true, `${B}/vendas`);
+  return { count: created.length, cents };
 }
 
 // ------------------------------------------------------------------ ajustes
@@ -353,6 +431,7 @@ export function setStoreOptions(s: MockState, patch: Partial<StoreOptions>) {
   for (const x of changed) log(l, "CONEXAO", `${x.label}: ${l.options[x.key] ? "ligado" : "desligado"} por ${me(s).name}.`);
   if (before.stockSource !== l.options.stockSource) log(l, "ESTOQUE", l.options.stockSource === "JETT" ? "O Jett passa a mandar no estoque: o saldo daqui é enviado para a loja." : "A loja passa a mandar no estoque: o saldo da loja é copiado para o Jett.");
   if (patch.chat && !before.chat) chatLog(s, l);
+  if (l.options.history && l.options.orders && !l.historyImported) importHistory(s, l);
   audit(s, "loja.opcoes", "Loja virtual", changed.map((x) => `${x.label}: ${l.options[x.key] ? "sim" : "não"}`).join(", ") || "estoque");
 }
 
@@ -409,6 +488,54 @@ export function publishToStore(s: MockState, productIds: string[]) {
 
 // ------------------------------------------------------------------ eventos vindos da loja (simulados)
 
+/** Comprador do pedido simulado: às vezes alguém novo (vira cliente), às vezes quem já comprou. */
+function pickBuyer(s: MockState, l: MStoreLink): { customerId: string | null; newCustomer: boolean } {
+  if (!l.options.customers) return { customerId: null, newCustomer: false };
+  const known = l.customerIds.map((id) => s.customers.find((c) => c.id === id)).filter(Boolean) as MCustomer[];
+  const fresh = NEW_BUYERS.filter((b) => !s.customers.some((c) => c.email === b.email));
+  if (fresh.length && (Math.random() < 0.5 || !known.length)) {
+    const r = ensureCustomer(s, l, pick(fresh));
+    return { customerId: r.customer.id, newCustomer: r.created };
+  }
+  return { customerId: known.length ? pick(known).id : null, newCustomer: false };
+}
+
+/**
+ * Pedido pago na loja → venda confirmada no Jett, sem ninguém digitar nada.
+ * Se o Jett tem menos saldo do que a loja vendeu, a venda entra mesmo assim: o saldo é acertado
+ * (a peça saiu de verdade) e a equipe recebe um aviso para conferir.
+ */
+function ingestStoreOrder(s: MockState, l: MStoreLink, i: { warehouseId: string; items: { productId: string; quantity: number }[]; customerId: string | null; newCustomer: boolean }) {
+  const fixes: string[] = [];
+  for (const it of i.items) {
+    const p = s.products.find((x) => x.id === it.productId)!;
+    if (!p.tracksStock) continue;
+    const have = s.lots.filter((lt) => lt.productId === p.id && lt.warehouseId === i.warehouseId).reduce((a, lt) => a + lt.quantityRemaining, 0);
+    if (have >= it.quantity) continue;
+    addLot(s, { productId: p.id, warehouseId: i.warehouseId, quantity: it.quantity - have, unitCostCents: lastCost(s, p.id), receivedAt: today(s), sourceType: "ADJUSTMENT", reason: `Acerto automático: a loja vendeu ${it.quantity} e o Jett tinha ${have}`, movementType: "ADJUSTMENT_IN" });
+    s.movements[0].actor = "Integração com a loja";
+    fixes.push(`${p.sku} (loja vendeu ${it.quantity}, Jett tinha ${have})`);
+  }
+  const method = pick(["PIX", "CARTAO_CREDITO", "PIX", "BOLETO"]);
+  const ref = `#${l.nextExternalOrder++}`;
+  const { order } = createOrder(s, { customerId: i.customerId, channel: "LOJA_VIRTUAL", warehouseId: i.warehouseId, paymentMethod: method, receiptTracking: "TRACKED", items: i.items, discountPct: 0 });
+  order.createdBy = `Loja virtual (${STORE_PLATFORMS[l.platform].name} ${ref})`;
+  confirmOrder(s, order.id);
+  order.history[order.history.length - 1].by = "Integração com a loja";
+  order.history[order.history.length - 1].note = `Pedido ${ref} pago na loja virtual`;
+  registerReceipt(s, order.id, order.totalCents, today(s));
+  l.orders.push({ orderId: order.id, externalRef: ref });
+  const who = i.customerId ? s.customers.find((c) => c.id === i.customerId)!.name : "comprador sem cadastro";
+  log(l, "PEDIDO", `Pedido ${ref} de ${who}${i.newCustomer ? " (cliente novo)" : ""} — ${order.items.map((it) => `${it.quantity}× ${it.sku}`).join(", ")} — ${formatBRL(order.totalCents)} pago. Virou a venda #${order.number}, estoque baixado${l.options.stock ? " e saldo atualizado na loja" : ""}.`, true, `${B}/vendas/${order.id}`);
+  notify(s, "LOJA", `Novo pedido da loja virtual ${ref}`, `${who} — ${formatBRL(order.totalCents)}`, `${B}/vendas/${order.id}`);
+  if (fixes.length) {
+    const first = s.products.find((x) => x.id === i.items[0].productId)!;
+    log(l, "AVISO", `Pedido ${ref} vendeu mais do que o Jett tinha em estoque: ${fixes.join("; ")}. A venda entrou mesmo assim e o saldo foi acertado. Vale contar a prateleira desse produto para ver por que estava diferente.`, false, `${B}/inventario/sku/${first.id}`);
+    notify(s, "LOJA", `Saldo acertado pelo pedido ${ref}`, `A loja vendeu ${fixes.join("; ")}. Confira a contagem.`, `${B}/inventario/sku/${first.id}`);
+  }
+  return order;
+}
+
 export function simulateStoreOrder(s: MockState) {
   const l = active(s);
   if (!l.options.orders) fail("Ligue “Pedidos” para receber os pedidos da loja.");
@@ -426,38 +553,73 @@ export function simulateStoreOrder(s: MockState) {
   const items = [{ productId: first.id, quantity: Math.random() < 0.3 ? 2 : 1 }];
   const second = prods.filter((p) => p.id !== first.id);
   if (second.length && Math.random() < 0.45) items.push({ productId: pick(second).id, quantity: 1 });
+  return ingestStoreOrder(s, l, { warehouseId: w.id, items, ...pickBuyer(s, l) });
+}
 
-  let customerId: string | null = null;
-  let newCustomer = false;
-  if (l.options.customers) {
-    const known = l.customerIds.map((id) => s.customers.find((c) => c.id === id)).filter(Boolean) as MCustomer[];
-    const fresh = NEW_BUYERS.filter((b) => !s.customers.some((c) => c.email === b.email));
-    if (fresh.length && (Math.random() < 0.5 || !known.length)) {
-      const r = ensureCustomer(s, l, pick(fresh));
-      customerId = r.customer.id;
-      newCustomer = r.created;
-    } else if (known.length) customerId = pick(known).id;
+/** A loja vende algo que, no Jett, tem menos saldo do que o vendido (alguém esqueceu de registrar uma entrada). */
+export function simulateStoreOrderShort(s: MockState) {
+  const l = active(s);
+  if (!l.options.orders) fail("Ligue “Pedidos” para receber os pedidos da loja.");
+  const linked = new Set(l.products.map((x) => x.productId));
+  const w = s.warehouses[0];
+  const prods = s.products.filter((p) => p.active && p.tracksStock && linked.has(p.id));
+  if (!prods.length) fail("Nenhum produto da loja controla estoque.");
+  const have = (p: MProduct) => s.lots.filter((lt) => lt.productId === p.id && lt.warehouseId === w.id).reduce((a, lt) => a + lt.quantityRemaining, 0);
+  const p = [...prods].sort((a, b) => have(a) - have(b))[0];
+  return ingestStoreOrder(s, l, { warehouseId: w.id, items: [{ productId: p.id, quantity: have(p) + 1 }], ...pickBuyer(s, l) });
+}
+
+/** Pedidos da loja que aconteceram depois da conexão (os do histórico não entram nos botões de simulação). */
+function liveStoreOrders(s: MockState, l: MStoreLink) {
+  return [...l.orders]
+    .reverse()
+    .filter((x) => !x.historical)
+    .map((x) => ({ ext: x.externalRef, o: s.orders.find((y) => y.id === x.orderId) }))
+    .filter((x): x is { ext: string; o: MOrder } => !!x.o && x.o.status === "CONFIRMED");
+}
+
+/** A loja marcou o pedido como enviado (com rastreio) ou entregue: a venda do Jett acompanha. */
+export function simulateStoreShipment(s: MockState) {
+  const l = active(s);
+  if (!l.options.fulfillment) fail("Ligue “Status de entrega” para receber os envios marcados na loja.");
+  const target = liveStoreOrders(s, l).find((x) => ["AGUARDANDO_PREPARACAO", "EM_PREPARACAO", "ENVIADO"].includes(x.o.fulfillment)) ?? fail("Nenhum pedido da loja esperando envio. Use “Cliente comprou na loja” primeiro.");
+  const { o, ext } = target;
+  if (o.fulfillment === "ENVIADO") {
+    setFulfillment(s, o.id, "CONCLUIDO", "Entregue ao cliente (informado pela loja virtual)", { fromStore: true });
+    log(l, "ENTREGA", `Pedido ${ext} entregue, segundo a loja. A venda #${o.number} foi concluída no Jett: a tarefa de pós-venda e a pesquisa de satisfação já foram preparadas.`, true, `${B}/vendas/${o.id}`);
+    return { o, step: "entregue" as const };
   }
+  const code = `${pick(["AA", "QB", "NX", "OY"])}${String(100000000 + Math.floor(Math.random() * 899999999)).slice(0, 9)}BR`;
+  setFulfillment(s, o.id, "ENVIADO", `Enviado pela loja virtual. Rastreio Correios ${code}`, { fromStore: true });
+  log(l, "ENTREGA", `Pedido ${ext} marcado como enviado na loja, rastreio ${code}. A venda #${o.number} passou para “Enviado” no Jett, sem ninguém digitar nada.`, true, `${B}/vendas/${o.id}`);
+  return { o, step: "enviado" as const };
+}
 
-  const method = pick(["PIX", "CARTAO_CREDITO", "PIX", "BOLETO"]);
-  const ref = `#${l.nextExternalOrder++}`;
-  const { order } = createOrder(s, { customerId, channel: "LOJA_VIRTUAL", warehouseId: w.id, paymentMethod: method, receiptTracking: "TRACKED", items, discountPct: 0 });
-  order.createdBy = `Loja virtual (${STORE_PLATFORMS[l.platform].name} ${ref})`;
-  confirmOrder(s, order.id);
-  order.history[order.history.length - 1].by = "Integração com a loja";
-  order.history[order.history.length - 1].note = `Pedido ${ref} pago na loja virtual`;
-  registerReceipt(s, order.id, order.totalCents, today(s));
-  l.orders.push({ orderId: order.id, externalRef: ref });
-  const who = customerId ? s.customers.find((c) => c.id === customerId)!.name : "comprador sem cadastro";
-  log(l, "PEDIDO", `Pedido ${ref} de ${who}${newCustomer ? " (cliente novo)" : ""} — ${order.items.map((it) => `${it.quantity}× ${it.sku}`).join(", ")} — ${formatBRL(order.totalCents)} pago. Virou a venda #${order.number}, estoque baixado${l.options.stock ? " e saldo atualizado na loja" : ""}.`, true, `${B}/vendas/${order.id}`);
-  notify(s, "LOJA", `Novo pedido da loja virtual ${ref}`, `${who} — ${formatBRL(order.totalCents)}`, `${B}/vendas/${order.id}`);
-  return order;
+/** Devolução ou reembolso de parte do pedido feito na loja: devolve a peça ao estoque e tira o valor do recebido. */
+export function simulateStoreReturn(s: MockState) {
+  const l = active(s);
+  if (!l.options.cancellations) fail("Ligue “Cancelamentos e devoluções” para receber as devoluções da loja.");
+  const open = liveStoreOrders(s, l)
+    .map((x) => ({ ...x, it: [...x.o.items].filter((i) => i.quantity > i.returnedQuantity).sort((a, b) => b.quantity - b.returnedQuantity - (a.quantity - a.returnedQuantity))[0] }))
+    .filter((x) => x.it);
+  // prefere pedido com mais de uma peça (devolução parcial, o caso que o cancelamento não cobre)
+  const target = open.find((x) => x.o.items.reduce((a, i) => a + i.quantity - i.returnedQuantity, 0) > 1) ?? open[0] ?? fail("Nenhum pedido da loja para devolver. Use “Cliente comprou na loja” primeiro.");
+  const { o, ext, it } = target;
+  const netBefore = orderNetTotal(o);
+  registerReturn(s, { orderId: o.id, itemId: it!.id, quantity: 1, condition: "VENDAVEL", restock: true }, { fromStore: true });
+  const refund = netBefore - orderNetTotal(o);
+  if (refund > 0) o.receipts.push({ id: uid("rec"), at: today(s), amountCents: -refund, note: `Reembolso feito na loja virtual (pedido ${ext})` });
+  const left = o.items.reduce((a, i) => a + i.quantity - i.returnedQuantity, 0);
+  log(l, "CANCELAMENTO", `Devolução na loja: 1× ${it!.sku} do pedido ${ext}, reembolso de ${formatBRL(refund)}. Registrada na venda #${o.number}: a peça voltou ao estoque e o valor saiu do recebido.${left ? ` O resto do pedido (${left} peça${left === 1 ? "" : "s"}) continua vendido.` : ""}`, true, `${B}/vendas/${o.id}`);
+  notify(s, "LOJA", `Devolução na loja (pedido ${ext})`, `1× ${it!.sku} — ${formatBRL(refund)} reembolsado. Estoque e venda #${o.number} atualizados.`, `${B}/vendas/${o.id}`);
+  return { o, refund };
 }
 
 export function simulateStoreCancel(s: MockState) {
   const l = active(s);
   if (!l.options.cancellations) fail("Ligue “Cancelamentos” para receber os cancelamentos da loja.");
   const target = [...l.orders].reverse().find((x) => {
+    if (x.historical) return false;
     const o = s.orders.find((y) => y.id === x.orderId);
     return o && o.status === "CONFIRMED" && o.fulfillment !== "CONCLUIDO" && !o.items.some((it) => it.returnedQuantity > 0);
   }) ?? fail("Nenhum pedido da loja pode ser cancelado agora. Use “Cliente comprou na loja” primeiro.");
@@ -479,18 +641,8 @@ export function simulateAbandonedCart(s: MockState) {
   if (!prods.length) fail("Nenhum produto da loja com estoque.");
   const p = pick(prods);
   const op = createOpportunity(s, { customerId: c.id, title: `Carrinho abandonado na loja: ${p.name}`, estimatedValueCents: p.priceCents });
-  let mail = "";
-  if (c.marketingAllowed) {
-    createEmail(s, {
-      customerId: c.id,
-      orderId: null,
-      type: "ACOMPANHAMENTO",
-      subject: `${c.name.split(" ")[0]}, o ${p.name} ainda está no seu carrinho`,
-      body: `Olá, ${c.name.split(" ")[0]}!\n\nVimos que você deixou o ${p.name} (${formatBRL(p.priceCents)}) no carrinho da nossa loja. Ainda temos em estoque.\n\nSe ficou alguma dúvida sobre tamanho, prazo ou troca, é só responder este e-mail.\n\n${s.settings.company.displayName || s.org.name}`,
-      createdByAi: true,
-    });
-    mail = " A IA preparou um e-mail de lembrete; ele só sai depois de aprovado em E-mails.";
-  } else mail = " Sem e-mail: o cliente não aceitou receber novidades. Ficou só a oportunidade.";
+  // o lembrete segue o modo escolhido em Automações (desligado, rascunho para aprovar ou automático com texto aprovado)
+  const mail = cartReminder(s, c, p.name, p.priceCents);
   log(l, "CARRINHO", `${c.name} deixou ${p.name} (${formatBRL(p.priceCents)}) no carrinho. Virou oportunidade em Clientes.${mail}`, true, `${B}/crm?tab=oportunidades`);
   return op;
 }
@@ -511,12 +663,14 @@ export function storeOrderRef(s: MockState, orderId: string) {
 export function storeStats(s: MockState) {
   const l = s.storeLink;
   if (!l) return null;
-  const orders = l.orders.map((x) => s.orders.find((o) => o.id === x.orderId)).filter((o) => o && o.status === "CONFIRMED");
+  const of = (historical: boolean) => l.orders.filter((x) => !!x.historical === historical).map((x) => s.orders.find((o) => o.id === x.orderId)).filter((o): o is MOrder => !!o && o.status === "CONFIRMED");
+  const live = of(false);
   return {
     products: l.products.length,
     onlyJett: productsOnlyInJett(s).length,
-    orders: orders.length,
-    revenueCents: orders.reduce((a, o) => a + (o?.totalCents ?? 0), 0),
+    orders: live.length,
+    revenueCents: live.reduce((a, o) => a + orderNetTotal(o), 0),
+    historyOrders: of(true).length,
     customers: l.customerIds.length,
   };
 }

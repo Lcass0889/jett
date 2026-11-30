@@ -57,10 +57,14 @@ describe("Loja virtual — conexão e importação", () => {
     expect(await prisma.product.count({ where: { organizationId: fx.org.id, sku: "RUN-PRO-42" } })).toBe(1);
     expect(await qtyOf(run42.id)).toBe(10);
     expect(simulatedStock((await L()).conn, "RUN-PRO-42")).toBe(10);
-    // produto só da loja: criado com o saldo da loja e sem custo
+    // produto só da loja: criado com o saldo e o custo da loja
     const meia = await prisma.product.findFirstOrThrow({ where: { organizationId: fx.org.id, sku: "MEIA-CANO-ALTO" } });
     expect(meia.quantity).toBe(40);
     expect(meia.priceCents).toBe(2990);
+    expect((await prisma.inventoryLot.findFirstOrThrow({ where: { productId: meia.id } })).unitCostCents).toBe(1150);
+    // a loja não informou o custo deste: fica para a equipe preencher
+    const squeeze = await prisma.product.findFirstOrThrow({ where: { organizationId: fx.org.id, sku: "SQUEEZE-500" } });
+    expect((await prisma.inventoryLot.findFirstOrThrow({ where: { productId: squeeze.id } })).unitCostCents).toBeNull();
     // cliente com o mesmo e-mail foi juntado (não duplicado) e manteve a escolha de marketing do Jett
     const bea = await prisma.customer.findMany({ where: { organizationId: fx.org.id, email: "beatriz.n@example.com" } });
     expect(bea).toHaveLength(1);
@@ -104,14 +108,20 @@ describe("Loja virtual — pedidos", () => {
     expect(await prisma.storeOrderLink.count({ where: { externalId: "o9002" } })).toBe(0);
   });
 
-  it("sem estoque no Jett: entra como rascunho e a equipe é avisada (nunca saldo negativo)", async () => {
-    const ext = order({ externalId: "o9003", lines: [{ externalProductId: "p1", externalVariantId: null, sku: "RUN-PRO-42", name: "Tênis", quantity: 500, unitPriceCents: 29990 }] });
+  it("loja vendeu mais do que o Jett tinha: a venda entra, o saldo é acertado com custo e a equipe é avisada", async () => {
+    const before = await qtyOf(run42.id);
+    const ext = order({ externalId: "o9003", lines: [{ externalProductId: "p1", externalVariantId: null, sku: "RUN-PRO-42", name: "Tênis", quantity: before + 3, unitPriceCents: 29990 }] });
     const r = await ingestOrder(await L(), ext);
-    expect(r.result).toBe("RASCUNHO");
+    expect(r.result).toBe("CRIADO");
     const o = await prisma.order.findUniqueOrThrow({ where: { id: r.orderId! } });
-    expect(o.status).toBe("DRAFT");
-    expect(await qtyOf(run42.id)).toBeGreaterThanOrEqual(0);
-    expect(await prisma.notification.count({ where: { organizationId: fx.org.id, title: { contains: "sem estoque no Jett" } } })).toBe(1);
+    expect(o.status).toBe("CONFIRMED");
+    expect(await qtyOf(run42.id)).toBe(0); // nunca negativo
+    const fix = await prisma.inventoryMovement.findFirstOrThrow({ where: { productId: run42.id, type: "ADJUSTMENT_IN", reason: { contains: "Acerto automático" } } });
+    expect(fix.quantityDelta).toBe(3);
+    expect((await prisma.inventoryLot.findUniqueOrThrow({ where: { id: fix.lotId! } })).unitCostCents).toBe(16000); // último custo conhecido
+    expect(await prisma.notification.count({ where: { organizationId: fx.org.id, title: { contains: "Saldo acertado" } } })).toBe(1);
+    // repor para os próximos testes
+    await receive(fx, run42.id, 10, 16000, 1);
   });
 
   it("cancelado na loja: cancela a venda e devolve o estoque", async () => {
@@ -131,6 +141,64 @@ describe("Loja virtual — pedidos", () => {
     expect(link.lastFulfillment).toBe("ENVIADO");
     const st = JSON.parse((await L()).conn.credentials.state) as { fulfillments: Record<string, string> };
     expect(st.fulfillments[link.externalId]).toBe("ENVIADO");
+  });
+
+  it("loja marcou enviado (com rastreio) e depois entregue: a venda acompanha sem mandar de volta para a loja", async () => {
+    const r = await simulateEvent(fx.admin, "PEDIDO");
+    expect((await simulateEvent(fx.admin, "ENVIO")).orderId).toBe(r.orderId);
+    let o = await prisma.order.findUniqueOrThrow({ where: { id: r.orderId! } });
+    expect(o.fulfillmentStatus).toBe("ENVIADO");
+    const ev = await prisma.fulfillmentEvent.findFirstOrThrow({ where: { orderId: o.id, toStatus: "ENVIADO" } });
+    expect(ev.note).toMatch(/Rastreio Correios QB\d+BR/);
+    await simulateEvent(fx.admin, "ENVIO");
+    o = await prisma.order.findUniqueOrThrow({ where: { id: r.orderId! } });
+    expect(o.fulfillmentStatus).toBe("CONCLUIDO");
+    expect(await prisma.followUpTask.count({ where: { orderId: o.id } })).toBe(1);
+    const link = await prisma.storeOrderLink.findUniqueOrThrow({ where: { orderId: o.id } });
+    const st = JSON.parse((await L()).conn.credentials.state) as { fulfillments: Record<string, string> };
+    expect(st.fulfillments[link.externalId]).toBeUndefined(); // o Jett não reenviou o que veio da loja
+  });
+
+  it("devolução de parte do pedido na loja: peça volta ao estoque, valor sai do recebido, sem duplicar", async () => {
+    const ext = order({ externalId: "o9004", lines: [{ externalProductId: "p1", externalVariantId: null, sku: "RUN-PRO-42", name: "Tênis", quantity: 2, unitPriceCents: 29990 }] });
+    const r = await ingestOrder(await L(), ext);
+    expect(r.result).toBe("CRIADO");
+    const before = await qtyOf(run42.id);
+    const refunded = { ...ext, refunds: [{ externalId: "r1", amountCents: 29990, restock: true, lines: [{ externalProductId: "p1", externalVariantId: null, sku: "RUN-PRO-42", quantity: 1 }] }] };
+    expect((await ingestOrder(await L(), refunded)).result).toBe("JA_EXISTE");
+    expect(await qtyOf(run42.id)).toBe(before + 1);
+    const ret = await prisma.returnRecord.findMany({ where: { orderId: r.orderId! } });
+    expect(ret).toHaveLength(1);
+    expect(ret[0].quantity).toBe(1);
+    const receipts = await prisma.customerReceipt.findMany({ where: { orderId: r.orderId! } });
+    expect(receipts.reduce((a, x) => a + x.amountCents, 0)).toBe(29990);
+    // o mesmo aviso de novo não devolve outra vez
+    await ingestOrder(await L(), refunded);
+    expect(await prisma.returnRecord.count({ where: { orderId: r.orderId! } })).toBe(1);
+    expect(await qtyOf(run42.id)).toBe(before + 1);
+    // a loja já somou a peça no próprio saldo
+    expect((await prisma.storeProductLink.findFirstOrThrow({ where: { productId: run42.id } })).lastPushedQty).toBe(before + 1);
+  });
+
+  it("vendas dos últimos 12 meses entram como histórico, sem mexer no estoque, uma vez só", async () => {
+    const qty = await qtyOf(run42.id);
+    const movs = await prisma.inventoryMovement.count({ where: { organizationId: fx.org.id } });
+    await syncConnection(await L());
+    const hist = await prisma.order.findMany({ where: { organizationId: fx.org.id, notes: { contains: "trazido como histórico" } }, include: { receipts: true } });
+    expect(hist).toHaveLength(12);
+    for (const o of hist) {
+      expect(o.status).toBe("CONFIRMED");
+      expect(o.fulfillmentStatus).toBe("CONCLUIDO");
+      expect(o.confirmedAt!.getTime()).toBeLessThan(Date.now() - 20 * 86_400_000);
+      expect(o.receipts.reduce((a, x) => a + x.amountCents, 0)).toBe(o.totalCents);
+    }
+    expect(await qtyOf(run42.id)).toBe(qty);
+    expect(await prisma.inventoryMovement.count({ where: { organizationId: fx.org.id } })).toBe(movs);
+    expect(await prisma.emailDraft.count({ where: { orderId: { in: hist.map((o) => o.id) } } })).toBe(0);
+    await syncConnection(await L());
+    expect(await prisma.order.count({ where: { organizationId: fx.org.id, notes: { contains: "trazido como histórico" } } })).toBe(12);
+    const st = await getStoreStatus(fx.admin);
+    expect(st.events.some((e) => e.detail.startsWith("12 vendas dos últimos 12 meses"))).toBe(true);
   });
 
   it("ajuste de estoque no Jett atualiza a loja", async () => {

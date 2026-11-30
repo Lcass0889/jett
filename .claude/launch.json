@@ -23,6 +23,34 @@
       "env": {
         "NEXT_DIST_DIR": ".next-preview"
       }
+    },
+    {
+      "name": "jett-loja",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "next",
+        "dev",
+        "-p",
+        "3004"
+      ],
+      "port": 3004,
+      "env": {
+        "NEXT_DIST_DIR": ".next-loja"
+      }
+    },
+    {
+      "name": "xiters-perf",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "next",
+        "dev",
+        "-p",
+        "3003"
+      ],
+      "port": 3003,
+      "env": {
+        "NEXT_DIST_DIR": ".next-perf"
+      }
     }
   ]
 }

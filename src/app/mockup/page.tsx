@@ -13,6 +13,8 @@ import { dashboard, inventory, periodFromPreset } from "@/mockup/selectors";
 import { useQueryParam } from "@/mockup/hooks";
 import { B } from "@/mockup/MockShell";
 import { can, customerName } from "@/mockup/logic";
+import { openSyncIssues } from "@/mockup/extra-automacoes";
+import { smartAlerts } from "@/mockup/extra-estoque-inteligente";
 import { ValidationTab } from "./ValidationTab";
 import { Count, useHeroEntrance } from "@/mockup/motion";
 import { priceTag, useSkin } from "@/mockup/skin";
@@ -50,20 +52,29 @@ export default function DashboardPage() {
   const alerts = useMemo(() => {
     const out: Todo[] = [];
     const pname = (id: string) => state.products.find((p) => p.id === id)?.name ?? "Produto";
+    for (const i of openSyncIssues(state))
+      out.push({ tone: "danger", kind: "Loja virtual", title: `Loja virtual: ${i.title}`, short: "tente de novo nas automações", detail: i.detail, action: "Resolver", href: `${B}/agentes?tab=automacoes&a=SYNC_FALHA` });
     for (const c of state.conversations.filter((x) => x.status === "WAITING_HUMAN"))
       out.push({ tone: "info", kind: "Atendimento", title: `${c.customerId ? customerName(state, c.customerId) : "Cliente"} espera resposta`, short: c.subject, detail: c.handoffReason ?? c.subject, action: "Responder", href: `${B}/atendimento?c=${c.id}` });
     const gaps = (state.gaps ?? []).filter((g) => g.status === "ABERTA").length;
     if (gaps)
       out.push({ tone: "info", kind: "IA", title: plural(gaps, "pergunta ficou", "perguntas ficaram") + " sem resposta da IA", short: "cadastre a resposta na base", detail: "Perguntas de clientes que a IA não encontrou no cadastro.", action: "Cadastrar", href: `${B}/configuracoes?tab=conhecimento` });
-    for (const p of state.products.filter((x) => x.active && x.tracksStock && x.quantity <= 0))
-      out.push({ tone: "danger", kind: "Sem estoque", title: `${p.name} acabou`, short: `mínimo de ${p.minQuantity} un.`, detail: `Acabou; o mínimo é ${p.minQuantity} un.`, action: "Repor", href: `${B}/inventario/sku/${p.id}` });
+    const smart = smartAlerts(state);
+    for (const r of smart.check.slice(0, 3))
+      out.push({ tone: "warning", kind: "Conferir saldo", title: `Confira ${r.product.name} na prateleira`, short: "o número pode estar errado", detail: r.confidenceWhy, action: "Contar", href: `${B}/inventario?tab=avisos&p=${r.product.id}` });
+    for (const r of smart.out)
+      out.push({ tone: "danger", kind: "Sem estoque", title: `${r.product.name} acabou`, short: r.perDay > 0 ? `cerca de ${formatBRL(r.lostPerDayCents)} por dia sem vender` : `mínimo de ${r.product.minQuantity} un.`, detail: r.why, action: "Repor", href: `${B}/inventario?tab=avisos&p=${r.product.id}` });
+    for (const r of smart.now)
+      out.push({ tone: "danger", kind: "Comprar agora", title: `${r.product.name} vai acabar`, short: r.rangeText && r.perDay > 0 ? `${r.rangeText}; compras levam ${r.leadDays} dias` : `restam ${r.product.quantity} un.`, detail: r.why, action: "Ver", href: `${B}/inventario?tab=avisos&p=${r.product.id}` });
     if (costs) {
       const lots = [...inv.lots].filter((l) => l.priorityGroup != null && l.priorityGroup <= 3).sort((a, b) => a.priorityGroup! - b.priorityGroup! || (b.capitalCents ?? 0) - (a.capitalCents ?? 0));
       for (const l of lots.slice(0, 4))
         out.push({ tone: "warning", kind: PRIORITY_GROUP_LABEL[l.priorityGroup!], title: pname(l.productId), short: l.priorityGroup === 1 ? `${formatBRL(l.capitalCents ?? 0)} pagos e parados há ${l.ageDays ?? "?"} dias` : PRIORITY_GROUP_LABEL[l.priorityGroup!].toLowerCase(), detail: l.priorityReason ?? "", action: "Ver lote", href: `${B}/inventario/sku/${l.productId}?lote=${l.lotId}` });
     }
-    for (const p of state.products.filter((x) => x.active && x.tracksStock && x.quantity > 0 && x.quantity <= x.minQuantity))
-      out.push({ tone: "warning", kind: "Estoque baixo", title: `${p.name} está acabando`, short: `restam ${p.quantity} un.`, detail: `Restam ${p.quantity} un.; o mínimo é ${p.minQuantity}.`, action: "Repor", href: `${B}/inventario/sku/${p.id}` });
+    for (const r of smart.week)
+      out.push({ tone: "warning", kind: "Comprar esta semana", title: `${r.product.name} está acabando`, short: r.rangeText ?? "está acabando", detail: r.why, action: "Ver", href: `${B}/inventario?tab=avisos&p=${r.product.id}` });
+    if (smart.stuck.length)
+      out.push({ tone: "warning", kind: "Empacados", title: plural(smart.stuck.length, "produto empacado", "produtos empacados"), short: costs ? `${formatBRL(smart.stuckCents)} parados no estoque` : "sem vender há tempo", detail: "Produtos sem vender no tempo combinado, com sugestão do que fazer.", action: "Ver", href: `${B}/inventario?tab=avisos&ver=empacados` });
     const overdueTasks = state.tasks.filter((t) => t.status === "ABERTA" && t.dueAt < inv.ref).length;
     if (overdueTasks) out.push({ tone: "warning", kind: "Pós-venda", title: plural(overdueTasks, "retorno a cliente atrasado", "retornos a clientes atrasados"), short: "tarefas de pós-venda", detail: "Contatos de acompanhamento que passaram do prazo.", action: "Ver tarefas", href: `${B}/crm?tab=tarefas` });
     return out;

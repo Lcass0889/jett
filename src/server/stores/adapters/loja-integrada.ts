@@ -11,7 +11,7 @@
  *
  * Não implementado: `listAbandonedCarts` (a API não expõe carrinhos).
  */
-import type { ConnectResult, ExtCustomer, ExtLine, ExtOrder, ExtPayment, ExtProduct, Page, StoreAdapter, StoreConn, StoreEvent } from "../types";
+import type { ConnectResult, ExtCustomer, ExtFulfillment, ExtLine, ExtOrder, ExtPayment, ExtProduct, Page, StoreAdapter, StoreConn, StoreEvent } from "../types";
 import { StoreApiError, cleanStoreUrl, fromCents, safeEqual, storeFetch, str, stripHtml, toCents } from "../http";
 
 const P = "Loja Integrada";
@@ -166,6 +166,8 @@ function toExt(p: Json, parent: Json | null, cats: Map<string, string>): ExtProd
     active: p.ativo === true && p.bloqueado !== true && p.removido !== true && (!parent || parent.ativo !== false),
     category: catId ? (cats.get(catId) ?? null) : null,
     description: stripHtml(str(p.descricao_completa) ?? (parent ? str(parent.descricao_completa) : null)),
+    // TODO confirmar com loja real: o custo vem em /v1/produto_preco ("custo"); usamos preco_custo quando o detalhe do produto já traz
+    costCents: toCents(p.preco_custo) > 0 ? toCents(p.preco_custo) : undefined,
   };
 }
 
@@ -220,6 +222,19 @@ function statusOf(situacao: unknown): ExtOrder["status"] {
   return s.aprovado === true ? "PAID" : "PENDING";
 }
 
+/**
+ * Situações padrão pedido_enviado / pedido_entregue; rastreio no objeto do envio.
+ * https://api-docs.lojaintegrada.com.br/#api-loja-integrada/tag/situacoes-do-pedido
+ * TODO confirmar com loja real: nome do campo do código de rastreio em "envios" (objeto).
+ */
+export function fulfillmentOf(o: Json): ExtFulfillment | null {
+  const code = str(obj(o.situacao).codigo) ?? "";
+  const track = arr(o.envios).map(obj).map((e) => str(e.objeto)).find(Boolean) ?? null;
+  if (code === "pedido_entregue") return { status: "ENTREGUE", trackingCode: track, carrier: null };
+  if (code === "pedido_enviado") return { status: "ENVIADO", trackingCode: track, carrier: null };
+  return null;
+}
+
 function mapOrder(o: Json): ExtOrder {
   const lines: ExtLine[] = arr(o.itens).map(obj).map((i) => {
     const own = liId(i.produto);
@@ -246,6 +261,7 @@ function mapOrder(o: Json): ExtOrder {
     shippingCents: toCents(o.valor_envio),
     totalCents: toCents(o.valor_total),
     payment: paymentOf(o),
+    fulfillment: fulfillmentOf(o) ?? undefined,
   };
 }
 

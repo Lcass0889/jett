@@ -12,6 +12,7 @@ import { useMock } from "@/mockup/store";
 import { useQueryParam, useSetQuery } from "@/mockup/hooks";
 import { B } from "@/mockup/MockShell";
 import { customerName, customerStats } from "@/mockup/logic";
+import { matchingCustomer, registerFromConversation } from "@/mockup/extra-real";
 import { agentReply, assumeConversation, createConversation, customerMessage, linkCustomer, resolveConversation, returnToAi, reviewAiMessage } from "@/mockup/extra-atendimento";
 import { INTENT_LABEL } from "@/mockup/ai";
 import type { MConversation, MMessage, MockState } from "@/mockup/types";
@@ -98,7 +99,7 @@ export default function AtendimentoPage() {
               return (
                 <button key={c.id} onClick={() => setSelected(c.id)} className={cx("block w-full px-4 py-3 text-left hover:bg-canvas", c.id === selected && "bg-brand-50/70")} aria-current={c.id === selected ? "true" : undefined}>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-sm font-medium text-ink">{customerName(state, c.customerId) === "Venda anônima" ? "Visitante não identificado" : customerName(state, c.customerId)}</span>
+                    <span className="truncate text-sm font-medium text-ink">{convName(state, c)}</span>
                     <span className="shrink-0 text-[11px] text-ink-3">{formatDateTime(c.updatedAt).slice(0, 10)}</span>
                   </div>
                   <p className="truncate text-[13px] text-ink-2">{c.subject}</p>
@@ -145,7 +146,7 @@ export default function AtendimentoPage() {
 }
 
 function authorLabel(m: MMessage, s: MockState, conv: MConversation) {
-  if (m.author === "CUSTOMER") return conv.customerId ? customerName(s, conv.customerId) : "Cliente";
+  if (m.author === "CUSTOMER") return conv.customerId ? customerName(s, conv.customerId) : conv.contact?.name ?? "Cliente";
   if (m.author === "AI") return "IA (simulada)";
   if (m.author === "AGENT") return m.authorName ?? "Atendente";
   return "Sistema";
@@ -179,7 +180,7 @@ function ChatPanel({ conv, onBack }: { conv: MConversation; onBack: () => void }
         <div className="min-w-0 flex-1">
           <p className="truncate text-[15px] font-semibold">{conv.subject}</p>
           <p className="truncate text-xs text-ink-3">
-            {customerName(state, conv.customerId) === "Venda anônima" ? "Visitante não identificado" : customerName(state, conv.customerId)} · {CONVERSATION_CHANNEL_LABEL[conv.channel] ?? conv.channel}
+            {convName(state, conv)} · {CONVERSATION_CHANNEL_LABEL[conv.channel] ?? conv.channel}
             {conv.assignedTo ? ` · responsável: ${conv.assignedTo}` : ""}
           </p>
         </div>
@@ -416,6 +417,12 @@ function AiNotes({ conv, m }: { conv: MConversation; m: MMessage }) {
   );
 }
 
+/** Nome na lista: cliente vinculado, senão o nome digitado no chat do site. */
+function convName(s: MockState, c: MConversation) {
+  if (c.customerId) return customerName(s, c.customerId);
+  return c.contact?.name ? `${c.contact.name} (não identificado)` : "Visitante não identificado";
+}
+
 function ContextPanel({ conv }: { conv: MConversation }) {
   const { state, run } = useMock();
   const [linkId, setLinkId] = useState("");
@@ -445,6 +452,7 @@ function ContextPanel({ conv }: { conv: MConversation }) {
               ) : (
                 <Badge tone="warning">Identidade não verificada</Badge>
               )}
+              {conv.autoRegistered && <Badge tone="info">Cadastrado automaticamente pelo chat</Badge>}
               <Badge tone={c.marketingAllowed ? "success" : "neutral"}>{c.marketingAllowed ? "Marketing permitido" : "Sem permissão de marketing"}</Badge>
               {st?.tags.map((t) => (
                 <Badge key={t} tone="purple" withIcon={false}>
@@ -493,8 +501,9 @@ function ContextPanel({ conv }: { conv: MConversation }) {
           </>
         ) : (
           <>
+            {conv.contact && <VisitorContact conv={conv} />}
             <Notice tone="warning" title="Cliente não identificado">
-              Sem cliente vinculado a IA não informa dados de pedidos. Verifique a identidade antes de vincular.
+              Sem cliente vinculado e verificado, a IA não informa dados de pedidos. Verifique a identidade antes de vincular.
             </Notice>
             <Field label="Vincular a cliente (após verificação)" htmlFor="vincular">
               <Select id="vincular" value={linkId} onChange={(e) => setLinkId(e.target.value)}>
@@ -586,5 +595,31 @@ function NewConversationModal({ open, onClose, onCreate }: { open: boolean; onCl
         </div>
       </div>
     </Modal>
+  );
+}
+
+function VisitorContact({ conv }: { conv: MConversation }) {
+  const { state, run } = useMock();
+  const c = conv.contact!;
+  const match = matchingCustomer(state, c.email, c.phone);
+  return (
+    <div className="rounded-lg border border-line p-3">
+      <p className="text-[13px] font-semibold text-ink-2">Contato informado pelo visitante</p>
+      <p className="mt-1 font-medium">{c.name}</p>
+      <p className="text-xs text-ink-3">
+        {c.email ?? "sem e-mail"} · {c.phone ?? "sem telefone"}
+      </p>
+      <p className="mt-1 text-[11px] text-ink-3">Aceitou o aviso de privacidade em {formatDateTime(c.consentAt)}.</p>
+      <p className="mt-1 text-[11px] text-ink-3">Dados digitados pelo próprio visitante, sem verificação.</p>
+      {match ? (
+        <p className="mt-2 text-xs text-warn">
+          Já existe um cliente com este contato: <strong>{match.name}</strong>. Confirme a identidade (ex.: número de um pedido) antes de vincular abaixo.
+        </p>
+      ) : (
+        <Button size="sm" variant="secondary" className="mt-2" icon={<UserCheck className="size-4" />} onClick={() => run((d) => registerFromConversation(d, conv.id), "Cliente cadastrado e vinculado a esta conversa.")}>
+          Cadastrar como cliente
+        </Button>
+      )}
+    </div>
   );
 }

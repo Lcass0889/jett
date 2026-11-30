@@ -6,6 +6,7 @@ export const storeOptionsSchema = z.object({
   stock: z.boolean().default(true),
   stockSource: z.enum(["JETT", "LOJA"]).default("JETT"), // quem vale quando os saldos diferem
   orders: z.boolean().default(true),
+  history: z.boolean().default(true), // pedidos pagos dos últimos 12 meses entram como histórico (sem mexer no estoque)
   customers: z.boolean().default(true),
   fulfillment: z.boolean().default(true),
   cancellations: z.boolean().default(true),
@@ -26,9 +27,10 @@ export const STORE_OPTION_LABEL: Record<Exclude<keyof StoreOptions, "stockSource
   catalog: "Produtos e preços",
   stock: "Estoque",
   orders: "Pedidos",
+  history: "Vendas antigas",
   customers: "Clientes",
   fulfillment: "Status de entrega",
-  cancellations: "Cancelamentos",
+  cancellations: "Cancelamentos e devoluções",
   carts: "Carrinhos abandonados",
   chat: "Chat do site na loja",
 };

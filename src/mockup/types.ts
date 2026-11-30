@@ -242,6 +242,10 @@ export type MConversation = {
   messages: MMessage[];
   createdAt: string;
   updatedAt: string;
+  /** Contato digitado pelo visitante no chat do site (sem verificação). */
+  contact?: { name: string; email: string | null; phone: string | null; consentAt: string };
+  /** Cliente criado nesta própria conversa pelo cadastro automático. */
+  autoRegistered?: boolean;
 };
 
 export type MTicket = { id: string; number: number; customerId: string; orderId: string | null; type: string; status: string; description: string; resolution?: string; createdAt: string; history: { at: string; text: string; by: string }[] };
@@ -320,6 +324,8 @@ export type MockState = {
   seededAt: DateKey;
   org: { name: string; timezone: string; dataMode: "DEMO" };
   currentUserId: string;
+  /** Demonstração começa na tela de entrar; "Sair" volta para ela. */
+  signedOut?: boolean;
   users: MUser[];
   settings: {
     inventory: { salesWindowDays: number; stagnantAgeDays: number; noSaleDays: number; excessCoverageDays: number; highValueLotCents: number; dueSoonDays: number };

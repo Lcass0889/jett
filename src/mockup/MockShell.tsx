@@ -6,13 +6,15 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { RotateCcw, UserCog, Workflow } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { LogOut, RotateCcw, UserCog, Workflow } from "lucide-react";
 import { AppShell, type NavEntry, type SearchResult } from "@/components/shell/AppShell";
 import {
   AssistantDrawer,
@@ -28,6 +30,8 @@ import { aiAssistant } from "./ai";
 import { can, customerName } from "./logic";
 import { readReal } from "./extra-real";
 import { readBilling } from "./billing";
+import { openSyncIssues } from "./extra-automacoes";
+import { currentSearch } from "./hooks";
 
 export { B } from "./base";
 import { B, withBase } from "./base";
@@ -41,9 +45,34 @@ const ACtx = createContext<AssistantCtx | null>(null);
 export const useMockAssistant = () => useContext(ACtx)!;
 
 /** Módulos que só existem na demonstração. */
-const EXTRA_NAV: NavEntry[] = [{ href: "/agentes", label: "Agentes", icon: Workflow, after: "/atendimento" }];
+const EXTRA_NAV: NavEntry[] = [
+  { href: "/agentes", label: "Agentes", icon: Workflow, after: "/atendimento" },
+];
 
+/** Sem sessão, a demonstração leva para a tela de entrar (e depois volta para onde a pessoa ia). */
 export function MockShell({ children }: { children: ReactNode }) {
+  const { state, run } = useMock();
+  const router = useRouter();
+  const pathname = usePathname();
+  const leaving = useRef(false);
+  useEffect(() => {
+    if (!state.signedOut) {
+      leaving.current = false;
+      return;
+    }
+    if (leaving.current) return;
+    router.replace(`/mockup-publico/entrar?voltar=${encodeURIComponent(pathname + currentSearch())}`);
+  }, [state.signedOut, pathname, router]);
+  if (state.signedOut) return null;
+  const signOut = () => {
+    leaving.current = true;
+    router.replace("/mockup-publico/entrar");
+    run((d) => (d.signedOut = true), "Você saiu da sua conta.");
+  };
+  return <SignedInShell onSignOut={signOut}>{children}</SignedInShell>;
+}
+
+function SignedInShell({ children, onSignOut }: { children: ReactNode; onSignOut: () => void }) {
   const { state, run, reset } = useMock();
   const pathname = usePathname();
   const [messages, setMessages] = useState<AssistantMsg[]>([]);
@@ -181,9 +210,11 @@ export function MockShell({ children }: { children: ReactNode }) {
         { key: "inventario", label: "Parâmetros" },
         { key: "auditoria", label: "Auditoria" },
       ],
-      // Agentes (só na demonstração): central, assuntos e horário, laboratório de testes
+      // Agentes (só na demonstração): central, automações, assuntos e horário, laboratório de testes.
+      // O número em Automações aponta falhas abertas com a loja.
       "/agentes": [
         { key: "central", label: "Central de agentes" },
+        { key: "automacoes", label: "Automações", count: openSyncIssues(state).length || undefined },
         { key: "assuntos", label: "Assuntos e horário" },
         { key: "laboratorio", label: "Laboratório de testes" },
       ],
@@ -251,6 +282,12 @@ export function MockShell({ children }: { children: ReactNode }) {
             >
               <RotateCcw className="size-4" /> Restaurar dados de demonstração
             </button>
+            <button
+              onClick={onSignOut}
+              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-ink-2 hover:bg-canvas"
+            >
+              <LogOut className="size-4" /> Sair
+            </button>
           </>
         }
         assistant={(open, close) => (
@@ -283,7 +320,7 @@ export function MockShell({ children }: { children: ReactNode }) {
   );
 }
 
-/** Aviso discreto da assinatura: dias de teste grátis ou pagamento atrasado. */
+/** Aviso discreto da assinatura: aguardando pagamento ou pagamento atrasado. */
 function BillingChip() {
   const { state } = useMock();
   const b = readBilling(state);

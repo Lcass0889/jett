@@ -5,7 +5,7 @@
  * Não implementados: `installChat` (não há API para inserir script no tema) e `listAbandonedCarts`
  * (o WooCommerce não guarda carrinhos abandonados sem plugin).
  */
-import type { ConnectResult, ExtCustomer, ExtLine, ExtOrder, ExtPayment, ExtProduct, Page, StoreAdapter, StoreConn, StoreEvent } from "../types";
+import type { ConnectResult, ExtCustomer, ExtLine, ExtOrder, ExtPayment, ExtProduct, ExtRefund, Page, StoreAdapter, StoreConn, StoreEvent } from "../types";
 import { StoreApiError, cleanStoreUrl, fromCents, hmacBase64, safeEqual, storeFetch, str, stripHtml, toCents } from "../http";
 
 const P = "A loja WooCommerce";
@@ -126,7 +126,51 @@ export function mapOrder(raw: unknown): ExtOrder | null {
     shippingCents: toCents(o.shipping_total) + toCents(o.shipping_tax),
     totalCents: toCents(o.total),
     payment: paymentFrom(str(o.payment_method), str(o.payment_method_title)),
+    // "Concluído" no WooCommerce = pedido entregue/finalizado (o inverso do que o Jett manda ao concluir)
+    fulfillment: o.status === "completed" ? { status: "ENTREGUE", trackingCode: trackingOf(o), carrier: null } : undefined,
   };
+}
+
+/**
+ * Código de rastreio guardado por extensões comuns (o WooCommerce puro não tem campo de rastreio).
+ * TODO confirmar com loja real: chaves do plugin "Claudio Sanches – Correios" e similares.
+ */
+function trackingOf(o: Json): string | null {
+  for (const x of arr(o.meta_data)) {
+    const m = obj(x);
+    if (["_correios_tracking_code", "_tracking_number", "_tracking_code"].includes(String(m.key)) && str(m.value)) return str(m.value)!.split(",")[0].trim();
+  }
+  return null;
+}
+
+/**
+ * Reembolsos com itens. A API não diz se as peças voltaram ao estoque (isso é marcado só na hora do reembolso),
+ * então o Jett não devolve ao estoque sozinho e avisa a equipe para conferir.
+ * https://woocommerce.github.io/woocommerce-rest-api-docs/#list-all-refunds
+ */
+export function mapRefunds(raw: unknown): ExtRefund[] {
+  return arr(raw).map((x) => {
+    const r = obj(x);
+    return {
+      externalId: idOf(r.id) ?? "",
+      amountCents: Math.abs(toCents(r.amount)),
+      restock: false,
+      restockUnknown: true,
+      lines: arr(r.line_items)
+        .map((y) => {
+          const l = obj(y);
+          return { externalProductId: idOf(l.product_id), externalVariantId: idOf(l.variation_id), sku: str(l.sku), quantity: Math.abs(num(l.quantity)) };
+        })
+        .filter((l) => l.quantity > 0),
+    };
+  }).filter((r) => r.externalId);
+}
+
+/** Busca os itens dos reembolsos só dos pedidos que têm reembolso (o pedido traz apenas o resumo). */
+async function withRefunds(c: StoreConn, raw: unknown, order: ExtOrder | null): Promise<ExtOrder | null> {
+  if (!order || !arr(obj(raw).refunds).length) return order;
+  const { data } = await call<unknown[]>(c, `/orders/${encodeURIComponent(order.externalId)}/refunds`, { query: { per_page: 50 } });
+  return { ...order, refunds: mapRefunds(data) };
 }
 
 const stockOf = (x: Json): number | null => (x.manage_stock === true ? num(x.stock_quantity) : null);
@@ -272,13 +316,18 @@ export const woocommerceAdapter: StoreAdapter = {
   async listOrders(c, since, cursor) {
     const page = Math.max(1, Number(cursor) || 1);
     const { data, headers } = await call<unknown[]>(c, "/orders", { query: { per_page: PER_PAGE, page, modified_after: since.toISOString().replace(/\.\d{3}Z$/, ""), dates_are_gmt: "true", orderby: "id", order: "asc" } });
-    return { items: arr(data).map(mapOrder).filter((x): x is ExtOrder => x !== null), next: nextPage(headers, page) };
+    const items: ExtOrder[] = [];
+    for (const raw of arr(data)) {
+      const o = await withRefunds(c, raw, mapOrder(raw));
+      if (o) items.push(o);
+    }
+    return { items, next: nextPage(headers, page) };
   },
 
   /** https://woocommerce.github.io/woocommerce-rest-api-docs/#retrieve-an-order */
   async getOrder(c, externalId) {
     const r = await orNull(() => call<unknown>(c, `/orders/${encodeURIComponent(externalId)}`));
-    return r ? mapOrder(r.data) : null;
+    return r ? withRefunds(c, r.data, mapOrder(r.data)) : null;
   },
 
   /** https://woocommerce.github.io/woocommerce-rest-api-docs/#update-a-product / #update-a-product-variation */
@@ -336,6 +385,8 @@ export const woocommerceAdapter: StoreAdapter = {
     }
     if (topic.startsWith("order.")) {
       const order = mapOrder(body);
+      // com reembolso, o aviso não traz os itens devolvidos: o núcleo busca o pedido completo
+      if (order && arr(obj(body).refunds).length) return [{ kind: "ORDER_REF", externalId: order.externalId }];
       return order ? [{ kind: "ORDER", order }] : [{ kind: "PING" }];
     }
     if (topic.startsWith("product.")) {

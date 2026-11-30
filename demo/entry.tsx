@@ -62,6 +62,7 @@ const START: Record<string, string> = {
   inventario: "/mockup/inventario",
   agentes: "/mockup/agentes",
   laboratorio: "/mockup/agentes?tab=laboratorio",
+  automacoes: "/mockup/agentes?tab=automacoes",
 };
 const start = START[location.hash.replace(/^#/, "")];
 if (start) navigate(start, true);

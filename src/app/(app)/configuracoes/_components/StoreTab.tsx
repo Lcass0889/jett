@@ -6,13 +6,13 @@
  */
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Ban, Check, Copy, KeyRound, Lock, PackagePlus, Pause, Play, PlugZap, RefreshCw, ShieldCheck, ShoppingBag, ShoppingCart, Store, Unplug } from "lucide-react";
+import { Ban, Check, Copy, KeyRound, Lock, PackagePlus, PackageX, Pause, Play, PlugZap, RefreshCw, ShieldCheck, ShoppingBag, ShoppingCart, Store, Truck, Undo2, Unplug } from "lucide-react";
 import { Badge, Button, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Input, Modal, Notice, Select, Table, Td, Th, Tr, cx, useToast } from "@/components/ui";
 import { api } from "@/lib/api";
 import { formatBRL } from "@/lib/money";
 import { formatDateTime } from "@/lib/dates";
 
-type Options = { catalog: boolean; stock: boolean; stockSource: "JETT" | "LOJA"; orders: boolean; customers: boolean; fulfillment: boolean; cancellations: boolean; carts: boolean; chat: boolean };
+type Options = { catalog: boolean; stock: boolean; stockSource: "JETT" | "LOJA"; orders: boolean; history: boolean; customers: boolean; fulfillment: boolean; cancellations: boolean; carts: boolean; chat: boolean };
 type OptionKey = Exclude<keyof Options, "stockSource">;
 type Platform = { id: string; name: string; auth: "OAUTH" | "KEY" | "API"; authLabel: string; fields: { key: string; label: string; placeholder: string; secret?: boolean; hint?: string }[]; available: boolean; reason: string | null };
 type Conn = {
@@ -26,7 +26,7 @@ type Conn = {
   credentialHint: string | null;
   options: Options;
   importedAt: string | null;
-  importState: { linked?: number; created?: number; customersNew?: number; customersLinked?: number; phase?: string };
+  importState: { linked?: number; created?: number; customersNew?: number; customersLinked?: number; phase?: string; history?: { done?: boolean; count?: number } };
   lastSyncAt: string | null;
   lastError: string | null;
   createdAt: string;
@@ -39,20 +39,21 @@ type Status = {
   platforms: Platform[];
   active: boolean;
   events: { id: string; at: string; kind: string; ok: boolean; detail: string; href: string | null }[];
-  stats: { products: number; onlyInJett: number; orders: number; revenueCents: number; customers: number } | null;
+  stats: { products: number; onlyInJett: number; orders: number; revenueCents: number; historyOrders: number; customers: number } | null;
   onlyInJett: { id: string; sku: string; name: string }[];
   simulation: boolean;
 };
 
-const DEFAULT_OPTIONS: Options = { catalog: true, stock: true, stockSource: "JETT", orders: true, customers: true, fulfillment: true, cancellations: true, carts: true, chat: true };
+const DEFAULT_OPTIONS: Options = { catalog: true, stock: true, stockSource: "JETT", orders: true, history: true, customers: true, fulfillment: true, cancellations: true, carts: true, chat: true };
 
 const OPTION_INFO: { key: OptionKey; label: string; where: string; desc: string }[] = [
-  { key: "catalog", label: "Produtos", where: "Estoque", desc: "Produtos da loja entram no Jett, ligados pelo SKU. Os que só existem na loja são criados aqui com o preço da loja." },
+  { key: "catalog", label: "Produtos", where: "Estoque", desc: "Produtos da loja entram no Jett, ligados pelo SKU. Os que só existem na loja são criados aqui com o preço e, quando a plataforma guarda, o custo." },
   { key: "stock", label: "Estoque", where: "Estoque", desc: "Cada venda, compra recebida, devolução ou ajuste atualiza o saldo na loja, para não vender o que acabou." },
-  { key: "orders", label: "Pedidos", where: "Vendas", desc: "Cada pedido pago na loja vira venda: baixa o estoque, registra o recebimento e prepara o e-mail de confirmação." },
+  { key: "orders", label: "Pedidos", where: "Vendas", desc: "Cada pedido pago na loja vira venda sozinho: baixa o estoque, registra o recebimento e prepara o e-mail de confirmação. Se a loja vender algo que no Jett está zerado, a venda entra mesmo assim e o saldo é acertado, com aviso para conferir." },
+  { key: "history", label: "Vendas antigas", where: "Vendas e Relatórios", desc: "Os pedidos pagos dos últimos 12 meses entram em Vendas como histórico, para relatórios, clientes e avisos de estoque já começarem certos. Não mexem no estoque: o saldo da loja já desconta essas vendas." },
   { key: "customers", label: "Clientes", where: "Clientes", desc: "Quem compra ou se cadastra na loja entra em Clientes. Se o e-mail já existe, junta no mesmo cadastro." },
-  { key: "fulfillment", label: "Status de entrega", where: "Vendas", desc: "Quando a equipe marca o pedido como enviado ou concluído no Jett, a loja é avisada (e avisa o cliente)." },
-  { key: "cancellations", label: "Cancelamentos", where: "Vendas", desc: "Pedido cancelado na loja é cancelado no Jett e as peças voltam para o estoque." },
+  { key: "fulfillment", label: "Status de entrega", where: "Vendas", desc: "Nos dois sentidos: marcou enviado ou concluído no Jett, a loja avisa o cliente; marcou enviado (com rastreio) ou entregue na loja, a venda se atualiza no Jett." },
+  { key: "cancellations", label: "Cancelamentos e devoluções", where: "Vendas", desc: "Pedido cancelado na loja é cancelado no Jett. Devolução de parte do pedido (Shopify e WooCommerce) entra como devolução: a peça volta ao estoque e o valor sai do recebido." },
   { key: "carts", label: "Carrinhos abandonados", where: "Clientes e E-mails", desc: "Viram oportunidade. Se o cliente aceitou novidades, a IA prepara um e-mail que só sai depois de aprovado." },
   { key: "chat", label: "Chat do site na loja", where: "Atendimento", desc: "O botão de atendimento com a IA aparece nas páginas da loja (exige o chat do site aberto)." },
 ];
@@ -300,7 +301,8 @@ function Connected({ data, c, editable, canPublish, reload }: { data: Status; c:
   const [busy, setBusy] = useState<string | null>(null);
   const [pick, setPick] = useState<string[]>([]);
   const [confirmOff, setConfirmOff] = useState(false);
-  const importing = !c.importedAt && c.status === "CONECTADA" && data.active;
+  const historyPending = !!c.importedAt && c.options.orders && c.options.history !== false && !c.importState.history?.done;
+  const importing = (!c.importedAt || historyPending) && c.status === "CONECTADA" && data.active;
   const loop = useRef(false);
 
   const act = async (key: string, body: Record<string, unknown>, ok?: string | ((r: unknown) => string | null)) => {
@@ -327,9 +329,9 @@ function Connected({ data, c, editable, canPublish, reload }: { data: Status; c:
     (async () => {
       for (let i = 0; i < 60 && !stop; i++) {
         try {
-          const r = await api<{ importing?: boolean; error?: boolean }>("/api/lojas", { body: { action: "sincronizar" } });
+          const r = await api<{ importing?: boolean; historyPending?: boolean; error?: boolean }>("/api/lojas", { body: { action: "sincronizar" } });
           await reload();
-          if (!r.importing || r.error) break;
+          if ((!r.importing && !r.historyPending) || r.error) break;
         } catch {
           break;
         }
@@ -343,7 +345,7 @@ function Connected({ data, c, editable, canPublish, reload }: { data: Status; c:
 
   const s = data.stats!;
   const live = c.status === "CONECTADA";
-  const resultMsg: Record<string, string> = { CRIADO: "Pedido da loja virou venda.", RASCUNHO: "Pedido sem estoque no Jett: ficou como rascunho.", CANCELADO: "Venda cancelada e estoque devolvido.", IGNORADO: "Nada mudou.", JA_EXISTE: "Já recebido." };
+  const resultMsg: Record<string, string> = { CRIADO: "Pedido da loja virou venda.", RASCUNHO: "Pedido não pôde ser confirmado: ficou como rascunho.", CANCELADO: "Venda cancelada e estoque devolvido.", IGNORADO: "Nada mudou.", JA_EXISTE: "Já recebido." };
 
   return (
     <div className="space-y-5">
@@ -378,7 +380,7 @@ function Connected({ data, c, editable, canPublish, reload }: { data: Status; c:
           {c.lastError}
         </Notice>
       )}
-      {importing && (
+      {importing && !c.importedAt && (
         <Notice tone="info" title="Trazendo os dados da loja…">
           {(c.importState.linked ?? 0) + (c.importState.created ?? 0)} produtos e {(c.importState.customersNew ?? 0) + (c.importState.customersLinked ?? 0)} clientes até agora. Pode sair desta tela: a importação continua sozinha.
         </Notice>
@@ -398,12 +400,19 @@ function Connected({ data, c, editable, canPublish, reload }: { data: Status; c:
         </div>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      {historyPending && live && (
+        <Notice tone="info" title="Trazendo as vendas dos últimos 12 meses…">
+          {c.importState.history?.count ?? 0} vendas antigas até agora. Entram como histórico, sem mexer no estoque. Pode sair desta tela: continua sozinho.
+        </Notice>
+      )}
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
         {[
           { label: "Produtos sincronizados", value: String(s.products), href: "/estoque" },
           { label: "Só no Jett", value: String(s.onlyInJett) },
-          { label: "Pedidos recebidos", value: String(s.orders), href: "/vendas?canal=LOJA_VIRTUAL" },
-          { label: "Vendido pela loja", value: formatBRL(s.revenueCents) },
+          { label: "Pedidos desde a conexão", value: String(s.orders), href: "/vendas?canal=LOJA_VIRTUAL" },
+          { label: "Vendido desde a conexão", value: formatBRL(s.revenueCents) },
+          { label: "Vendas antigas trazidas", value: String(s.historyOrders ?? 0), href: "/vendas?canal=LOJA_VIRTUAL" },
           { label: "Clientes da loja", value: String(s.customers), href: "/crm" },
         ].map((x) => (
           <div key={x.label} className="rounded-xl border border-line bg-surface px-4 py-3">
@@ -426,6 +435,15 @@ function Connected({ data, c, editable, canPublish, reload }: { data: Status; c:
           <div className="flex flex-wrap gap-2">
             <Button size="sm" loading={busy === "PEDIDO"} icon={<ShoppingBag className="size-4" />} onClick={() => act("PEDIDO", { action: "simular", kind: "PEDIDO" }, (r) => resultMsg[(r as { result: string }).result] ?? null)}>
               Cliente comprou na loja
+            </Button>
+            <Button size="sm" variant="secondary" loading={busy === "SEM_SALDO"} icon={<PackageX className="size-4" />} onClick={() => act("SEM_SALDO", { action: "simular", kind: "SEM_SALDO" }, "A venda entrou e o saldo foi acertado.")}>
+              Loja vendeu item zerado no Jett
+            </Button>
+            <Button size="sm" variant="secondary" loading={busy === "ENVIO"} icon={<Truck className="size-4" />} onClick={() => act("ENVIO", { action: "simular", kind: "ENVIO" }, "Envio da loja registrado na venda.")}>
+              Loja marcou envio ou entrega
+            </Button>
+            <Button size="sm" variant="secondary" loading={busy === "DEVOLUCAO"} icon={<Undo2 className="size-4" />} onClick={() => act("DEVOLUCAO", { action: "simular", kind: "DEVOLUCAO" }, "Devolução registrada na venda.")}>
+              Devolução de parte do pedido
             </Button>
             <Button size="sm" variant="secondary" loading={busy === "CARRINHO"} icon={<ShoppingCart className="size-4" />} onClick={() => act("CARRINHO", { action: "simular", kind: "CARRINHO" }, "Carrinho abandonado registrado.")}>
               Cliente abandonou o carrinho

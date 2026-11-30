@@ -131,6 +131,8 @@ export const APPROVAL_TYPE_LABEL: Record<string, string> = {
   RASCUNHO_FORNECEDOR: "Item antigo (agente de fornecedores removido)",
   ENCAMINHADO_HUMANO: "Encaminhado para pessoa",
   TROCA_DEVOLUCAO: "Troca / devolução / reembolso",
+  PROMOCAO_ESTOQUE: "Promoção de produto parado",
+  OFERTA_PARADO: "Oferta de produto parado",
 };
 export const APPROVAL_STATE_LABEL: Record<string, string> = {
   PENDENTE: "Pendente",

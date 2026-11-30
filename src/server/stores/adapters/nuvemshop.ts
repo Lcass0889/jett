@@ -6,7 +6,7 @@
  * App registrado no painel de parceiros: NUVEMSHOP_APP_ID + NUVEMSHOP_CLIENT_SECRET.
  * Chat (opcional): NUVEMSHOP_CHAT_SCRIPT_ID = id do script "não autoinstalável" cadastrado no painel de parceiros.
  */
-import type { ExtCart, ExtCustomer, ExtLine, ExtOrder, ExtOrderStatus, ExtPayment, ExtProduct, StoreAdapter, StoreConn } from "../types";
+import type { ExtCart, ExtCustomer, ExtFulfillment, ExtLine, ExtOrder, ExtOrderStatus, ExtPayment, ExtProduct, StoreAdapter, StoreConn } from "../types";
 import { StoreApiError, cleanStoreUrl, fromCents, hmacHex, localized, safeEqual, storeFetch, str, stripHtml, toCents } from "../http";
 
 const PLATFORM = "A Nuvemshop";
@@ -104,6 +104,8 @@ export function mapNuvemshopProduct(p: Json): ExtProduct[] {
       active,
       category,
       description,
+      // TODO confirmar com loja real: campo "cost" da variação (preenchido só quando a loja informa o custo)
+      costCents: v.cost !== undefined && v.cost !== null && v.cost !== "" ? toCents(v.cost) || undefined : undefined,
     };
   });
 }
@@ -162,6 +164,25 @@ function shippingOf(o: Json, subtotal: number, discount: number, total: number):
   return Math.max(0, total - subtotal + discount);
 }
 
+/**
+ * Envio marcado na Nuvemshop. Fulfillment orders: DISPATCHED = enviado, DELIVERED = entregue
+ * (https://tiendanube.github.io/api-documentation/resources/fulfillment-order). Sem elas, o campo antigo shipping_status.
+ * TODO confirmar com loja real: se o pedido do webhook/listagem já traz fulfillment_orders com status e tracking_info.
+ */
+export function fulfillmentOf(o: Json): ExtFulfillment | null {
+  const fos = arr(o.fulfillment_orders ?? o.fulfillments).map(obj).filter((f) => str(f.status));
+  const code = fos.map((f) => str(obj(f.tracking_info).code)).find(Boolean) ?? str(o.shipping_tracking_number);
+  if (fos.length) {
+    const st = fos.map((f) => (str(f.status) ?? "").toUpperCase());
+    if (st.every((x) => x === "DELIVERED")) return { status: "ENTREGUE", trackingCode: code, carrier: null };
+    if (st.every((x) => ["DISPATCHED", "DELIVERED"].includes(x))) return { status: "ENVIADO", trackingCode: code, carrier: null };
+    return null;
+  }
+  const legacy = str(o.shipping_status);
+  if (legacy === "shipped" || legacy === "fulfilled") return { status: "ENVIADO", trackingCode: code, carrier: null };
+  return null;
+}
+
 export function mapNuvemshopOrder(o: Json): ExtOrder {
   const subtotal = toCents(o.subtotal);
   // TODO confirmar com loja real: se "discount" já inclui promotional_discount.total_discount_amount (a doc não diz)
@@ -179,6 +200,7 @@ export function mapNuvemshopOrder(o: Json): ExtOrder {
     shippingCents: shippingOf(o, subtotal, discount, total),
     totalCents: total,
     payment: paymentOf(o),
+    fulfillment: fulfillmentOf(o) ?? undefined,
   };
 }
 
