@@ -99,52 +99,56 @@ function Header({ links }: { links: HomeLinks }) {
 /* ───────────────────────── vídeo de fundo ───────────────────────── */
 
 /**
- * Vídeo decorativo que começa sozinho, sem som e em loop, sem nenhum controle na tela.
- * O React não grava o atributo `muted` no HTML, e sem ele o navegador bloqueia o autoplay (o vídeo abria
- * parado, com o botão de play do navegador). Aqui o vídeo é marcado como mudo antes de pedir o play; se o
- * navegador ainda segurar (economia de bateria), tenta de novo quando a aba volta a ficar visível ou no
- * primeiro toque na página. Enquanto não roda, aparece o pôster (o primeiro quadro).
+ * Vídeo decorativo que começa sozinho ao abrir ou recarregar a página, sem som, em loop e sem controles.
+ *
+ * - O React não grava o atributo `muted` no HTML do servidor; sem ele o navegador não faz o autoplay ao
+ *   carregar. Por isso o <video> vai pronto no HTML (com muted/autoplay/playsinline): o vídeo começa assim
+ *   que a página abre, antes mesmo do JavaScript.
+ * - O vídeo fica invisível até estar rodando de verdade; atrás dele aparece o pôster (o primeiro quadro).
+ *   Assim o botão de play do navegador (Safari) nunca aparece, nem quando o navegador segura o autoplay
+ *   (ex.: economia de bateria). Nesse caso tenta de novo ao voltar para a aba ou no primeiro toque.
  */
 function AutoVideo({ src, poster, className }: { src: string; poster: string; className?: string }) {
-  const ref = useRef<HTMLVideoElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const v = ref.current;
+    const v = box.current?.querySelector("video");
     if (!v) return;
     v.muted = true;
     v.defaultMuted = true;
-    v.setAttribute("muted", "");
+    const show = () => v.classList.add("is-playing");
     const play = () => {
-      if (v.paused) void v.play().catch(() => {});
+      if (v.paused) void v.play().then(show, () => {});
+      else show();
     };
-    play();
+    if (!v.paused && v.currentTime > 0) show();
+    v.addEventListener("playing", show);
     v.addEventListener("canplay", play);
+    play();
     const onVisible = () => document.visibilityState === "visible" && play();
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("pointerdown", play, { once: true });
     window.addEventListener("touchstart", play, { once: true, passive: true });
+    window.addEventListener("scroll", play, { once: true, passive: true });
     return () => {
+      v.removeEventListener("playing", show);
       v.removeEventListener("canplay", play);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("pointerdown", play);
       window.removeEventListener("touchstart", play);
+      window.removeEventListener("scroll", play);
     };
   }, []);
+  const attr = (x: string) => x.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  const html = `<video class="home-video" src="${attr(src)}" autoplay muted loop playsinline webkit-playsinline preload="auto" disablepictureinpicture disableremoteplayback tabindex="-1" aria-hidden="true"></video>`;
   return (
-    <video
-      ref={ref}
-      className={`home-video ${className ?? ""}`}
-      src={src}
-      poster={poster}
-      autoPlay
-      muted
-      loop
-      playsInline
-      preload="auto"
-      disablePictureInPicture
-      disableRemotePlayback
-      controls={false}
-      tabIndex={-1}
+    <div
+      ref={box}
       aria-hidden
+      className={`home-video-box ${className ?? ""}`}
+      style={{ backgroundImage: `url(${poster})` }}
+      // o HTML fica igual no servidor e no navegador; o React não mexe no vídeo depois
+      dangerouslySetInnerHTML={{ __html: html }}
+      suppressHydrationWarning
     />
   );
 }
@@ -183,7 +187,7 @@ function Hero({ links }: { links: HomeLinks }) {
   return (
     <section ref={root} id="topo" aria-labelledby="hero-title" className="relative isolate flex min-h-[100svh] flex-col overflow-hidden bg-[linear-gradient(180deg,#9fd3f3_0%,#cfeafa_55%,#f5f8fb_100%)] pt-16">
       {/* Céu com rastro de avião (Higgsfield · MAGI-2). O pôster é o primeiro quadro, para nunca ficar um fundo vazio. */}
-      <AutoVideo className="absolute inset-0 -z-20 h-full w-full object-cover" src="/home/ceu.mp4" poster="/home/ceu.jpg" />
+      <AutoVideo className="absolute inset-0 -z-20 h-full w-full" src="/home/ceu.mp4" poster="/home/ceu.jpg" />
       <div className="absolute inset-0 -z-10 bg-[linear-gradient(90deg,rgba(255,255,255,0.88)_0%,rgba(255,255,255,0.6)_38%,rgba(255,255,255,0.08)_70%)] max-lg:bg-[linear-gradient(180deg,rgba(255,255,255,0.85)_0%,rgba(255,255,255,0.55)_55%,rgba(245,248,251,0.95)_100%)]" />
       <div className="absolute inset-x-0 bottom-0 -z-10 h-40 bg-gradient-to-b from-transparent to-canvas" />
 
@@ -439,7 +443,7 @@ function InStore() {
       <div className={`${WRAP} grid items-center gap-12 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:gap-16`}>
         <div className="home-photo overflow-hidden rounded-3xl bg-[#e8eef4]">
           {/* Dona de loja embalando um pedido (Higgsfield · MAGI-2). Ilustrativo. */}
-          <AutoVideo className="aspect-[4/3] h-full w-full object-cover" src="/home/loja.mp4" poster="/home/loja.jpg" />
+          <AutoVideo className="aspect-[4/3] h-full w-full" src="/home/loja.mp4" poster="/home/loja.jpg" />
         </div>
         <div>
           <h2 id="loja-title" className="home-h2">
@@ -784,7 +788,7 @@ const HOME_CSS = `
 /* cartões e quadros sobem 2px; foto/vídeo aproxima de leve dentro da moldura */
 .home-frame, .home-card { transition: transform .25s cubic-bezier(.2,.7,.2,1), box-shadow .25s ease; }
 .home-frame:hover, .home-card:hover { transform: translateY(-2px); }
-.home-photo video { transition: transform .6s cubic-bezier(.2,.7,.2,1); }
+.home-photo video { transition: transform .6s cubic-bezier(.2,.7,.2,1), opacity .5s ease; }
 .home-photo:hover video { transform: scale(1.025); }
 .home-row { transition: background-color .15s ease; }
 .home-row:hover { background: #f8fbfd; }
@@ -802,7 +806,9 @@ const HOME_CSS = `
 @keyframes home-dot { 0%, 80%, 100% { opacity: .3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-2px); } }
 
 /* vídeos decorativos: nunca mostrar os controles nativos (ex.: o botão de play do Safari) */
-.home-video { pointer-events: none; }
+.home-video-box { background-size: cover; background-position: center; overflow: hidden; }
+.home-video { pointer-events: none; display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .5s ease; }
+.home-video.is-playing { opacity: 1; }
 .home-video::-webkit-media-controls,
 .home-video::-webkit-media-controls-panel,
 .home-video::-webkit-media-controls-overlay-play-button,
