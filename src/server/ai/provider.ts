@@ -6,16 +6,31 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { analyzeCustomerMessage, analyzeStaffRequest, normalize, type CustomerAnalysis } from "@/lib/ai-intents";
 import type { ToolCall } from "./tools";
+import { DEFAULT_AI_MODEL, readPanelAiKey } from "./platform-config";
 
 export type PlanInput = { audience: "CUSTOMER" | "STAFF"; message: string; handoffKeywords: string[]; context: { customerId?: string | null; productId?: string | null; customerName?: string | null } ; tools: { name: string; description: string }[] };
 export type Plan = { intent: string; toolCalls: ToolCall[]; blocked?: string | null; analysis?: CustomerAnalysis };
 export type ComposeInput = { audience: "CUSTOMER" | "STAFF"; message: string; plan: Plan; results: { name: string; data: unknown }[]; tone: string };
+
+/** Conversa em que o modelo escolhe as consultas. Quem executa é sempre o servidor (runTool), com as travas. */
+export type ConverseInput = {
+  system: string;
+  /** histórico já em ordem, terminando na mensagem atual do cliente */
+  history: { role: "user" | "assistant"; text: string }[];
+  tools: { name: string; description: string; schema: Record<string, unknown> }[];
+  runTool: (name: string, args: unknown) => Promise<unknown>;
+  /** quantas rodadas de consulta o modelo pode fazer antes de ter de responder */
+  maxRounds: number;
+};
+export type ConverseOutput = { text: string };
 
 export interface AIProvider {
   readonly name: string;
   readonly mode: "demo" | "provider";
   plan(input: PlanInput): Promise<Plan>;
   compose(input: ComposeInput): Promise<string | null>; // null = usar redação determinística
+  /** IA que entende a conversa e escolhe as consultas (só provedores reais que suportam ferramentas) */
+  converse?(input: ConverseInput): Promise<ConverseOutput>;
 }
 
 export class ProviderError extends Error {}
@@ -166,36 +181,96 @@ export class RemoteAIProvider implements AIProvider {
     return text;
   }
 
+  /** Opções comuns das chamadas à Anthropic: esforço baixo (atendimento precisa ser rápido) e modelo reserva em caso de recusa. */
+  private anthropicOpts() {
+    return {
+      model: this.model,
+      max_tokens: 16000,
+      // respostas de atendimento são curtas: esforço baixo reduz espera e custo; o tamanho é pedido no prompt
+      output_config: { effort: "low" as const },
+      // se o modelo recusar por política, a API tenta automaticamente um modelo reserva na mesma chamada.
+      // O Haiku não tem modelo reserva no servidor: a recusa já é tratada abaixo (vai para a equipe).
+      ...(this.model.startsWith("claude-haiku") ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
+    };
+  }
+
   private async composeAnthropic(system: string, user: string): Promise<string> {
-    try {
-      const response = await this.anthropic!.beta.messages.create({
-        model: this.model,
-        max_tokens: 16000,
-        // respostas de atendimento são curtas: esforço baixo reduz espera e custo; o tamanho é pedido no prompt
-        output_config: { effort: "low" },
-        // se o modelo recusar por política, a API tenta automaticamente um modelo reserva na mesma chamada.
-        // O Haiku não tem modelo reserva no servidor: a recusa já é tratada abaixo (vai para a equipe).
-        ...(this.model.startsWith("claude-haiku") ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
-        system,
-        messages: [{ role: "user", content: user }],
-      });
+    return withAnthropicErrors(async () => {
+      const response = await this.anthropic!.beta.messages.create({ ...this.anthropicOpts(), system, messages: [{ role: "user", content: user }] });
       if (response.stop_reason === "refusal") throw new ProviderError("O provedor recusou redigir a resposta.");
-      const text = response.content
-        .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
-        .map((b) => b.text)
-        .join("\n")
-        .trim();
+      const text = textOf(response.content);
       if (!text) throw new ProviderError("Resposta vazia do provedor.");
       return text;
-    } catch (e) {
-      if (e instanceof ProviderError) throw e;
-      // nunca repassar detalhes do provedor (podem conter partes da requisição) para a tela
-      if (e instanceof Anthropic.AuthenticationError) console.error("[ia] chave da Anthropic inválida ou revogada");
-      else if (e instanceof Anthropic.RateLimitError) console.error("[ia] limite de uso da Anthropic atingido");
-      else if (e instanceof Anthropic.APIError) console.error(`[ia] erro da Anthropic ${e.status ?? "sem status"}`);
-      else console.error("[ia] falha de comunicação com a Anthropic");
-      throw new ProviderError("Falha de comunicação com o provedor de IA.");
-    }
+    });
+  }
+
+  /**
+   * Atendimento com IA de verdade: o Claude lê a conversa, decide quais consultas fazer (catálogo, pedido,
+   * base de conhecimento, passar para a equipe) e redige a resposta. Cada consulta é executada pelo servidor
+   * (runTool), que aplica organização, verificação do cliente e regras da loja; o modelo nunca acessa o banco.
+   */
+  async converse(i: ConverseInput): Promise<ConverseOutput> {
+    if (!this.anthropic) throw new ProviderError("Este provedor não suporta consultas.");
+    const tools: Anthropic.Beta.BetaTool[] = i.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema as Anthropic.Beta.BetaTool.InputSchema }));
+    const messages: Anthropic.Beta.BetaMessageParam[] = i.history.map((m) => ({ role: m.role, content: m.text }));
+    return withAnthropicErrors(async () => {
+      for (let round = 0; ; round++) {
+        const last = round >= i.maxRounds;
+        const response = await this.anthropic!.beta.messages.create({
+          ...this.anthropicOpts(),
+          // instruções fixas primeiro (cache), conversa depois
+          system: [{ type: "text", text: i.system, cache_control: { type: "ephemeral" } }],
+          tools,
+          // na última rodada o modelo precisa responder com o que já consultou
+          tool_choice: last ? { type: "none" } : { type: "auto" },
+          messages,
+        });
+        if (response.stop_reason === "refusal") throw new ProviderError("O provedor recusou responder.");
+        if (response.stop_reason === "max_tokens") throw new ProviderError("Resposta interrompida pelo provedor.");
+        const calls = response.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
+        if (response.stop_reason !== "tool_use" || calls.length === 0) {
+          const text = textOf(response.content);
+          if (!text) throw new ProviderError("Resposta vazia do provedor.");
+          return { text };
+        }
+        // conteúdo inteiro de volta (inclui blocos de raciocínio), depois TODOS os resultados numa só mensagem
+        messages.push({ role: "assistant", content: response.content });
+        const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
+        for (const c of calls) {
+          let content: string;
+          let isError = false;
+          try {
+            content = JSON.stringify(await i.runTool(c.name, c.input)).slice(0, 8000);
+          } catch (e) {
+            isError = true;
+            content = e instanceof Error ? e.message : "Consulta indisponível.";
+          }
+          results.push({ type: "tool_result", tool_use_id: c.id, content, ...(isError ? { is_error: true } : {}) });
+        }
+        messages.push({ role: "user", content: results });
+      }
+    });
+  }
+}
+
+const textOf = (content: Anthropic.Beta.BetaContentBlock[]) =>
+  content
+    .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
+    .map((b) => b.text)
+    .join("\n")
+    .trim();
+
+/** Erros da Anthropic viram ProviderError com mensagem segura (nunca repassa partes da requisição para a tela). */
+async function withAnthropicErrors<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof ProviderError) throw e;
+    if (e instanceof Anthropic.AuthenticationError) console.error("[ia] chave da Anthropic inválida ou revogada");
+    else if (e instanceof Anthropic.RateLimitError) console.error("[ia] limite de uso da Anthropic atingido");
+    else if (e instanceof Anthropic.APIError) console.error(`[ia] erro da Anthropic ${e.status ?? "sem status"}`);
+    else console.error("[ia] falha de comunicação com a Anthropic");
+    throw new ProviderError("Falha de comunicação com o provedor de IA.");
   }
 }
 
@@ -207,23 +282,36 @@ export function setAIProviderForTests(p: AIProvider | null) {
 
 let cached: { key: string; provider: AIProvider } | null = null;
 
-export function getAIProvider(): AIProvider {
+function remote(name: "openai-compatible" | "anthropic", key: string, model: string, baseUrl?: string): AIProvider {
+  const cacheKey = `${name}|${model}|${baseUrl ?? ""}|${key.slice(-6)}|${key.length}`;
+  if (cached?.key !== cacheKey) cached = { key: cacheKey, provider: new RemoteAIProvider(name, key, model, baseUrl) };
+  return cached.provider;
+}
+
+/**
+ * IA usada por todas as lojas. Ordem: chave salva no painel /admin (Configurações → IA e e-mail) →
+ * variáveis da hospedagem (AI_MODE=provider + AI_API_KEY) → modo demonstração.
+ */
+export async function getAIProvider(): Promise<AIProvider> {
   if (override) return override;
+  const panel = await readPanelAiKey().catch(() => null);
+  if (panel?.key) return remote("anthropic", panel.key, panel.model);
   if (process.env.AI_MODE === "provider") {
     const name = process.env.AI_PROVIDER === "openai-compatible" ? "openai-compatible" : "anthropic";
-    const model = process.env.AI_MODEL || (name === "anthropic" ? "claude-haiku-5-5" : "");
+    const model = process.env.AI_MODEL || (name === "anthropic" ? DEFAULT_AI_MODEL : "");
     const key = process.env.AI_API_KEY;
-    if (key && model) {
-      const cacheKey = `${name}|${model}|${process.env.AI_BASE_URL ?? ""}|${key.slice(-6)}`;
-      if (cached?.key !== cacheKey) cached = { key: cacheKey, provider: new RemoteAIProvider(name, key, model, process.env.AI_BASE_URL) };
-      return cached.provider;
-    }
+    if (key && model) return remote(name, key, model, process.env.AI_BASE_URL);
     console.warn("[ia] AI_MODE=provider sem AI_API_KEY (ou AI_MODEL): usando o modo de demonstração.");
   }
   return new DemoAIProvider();
 }
 
-export function aiModeLabel() {
-  const p = getAIProvider();
+/** Provedor montado com uma chave ainda não salva (o painel testa antes de salvar). */
+export function providerForKey(key: string, model: string): AIProvider {
+  return new RemoteAIProvider("anthropic", key, model);
+}
+
+export async function aiModeLabel() {
+  const p = await getAIProvider();
   return p.mode === "demo" ? "IA simulada / modo demonstração" : `IA via provedor configurado (${p.name})`;
 }

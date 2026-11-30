@@ -189,7 +189,7 @@ export async function adminSettings() {
     getPlatformSettings(),
     prisma.adminUser.findMany({ orderBy: { createdAt: "asc" }, select: { id: true, name: true, email: true, active: true, lastLoginAt: true, createdAt: true } }),
   ]);
-  return { settings, admins, mode: billingMode(), plans: PLANS, services: platformServices() };
+  return { settings, admins, mode: billingMode(), plans: PLANS, services: await platformServices() };
 }
 
 export { savePlatformSettings };

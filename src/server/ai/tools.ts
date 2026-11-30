@@ -35,7 +35,7 @@ const tool = <A extends z.ZodTypeAny>(t: Tool<A>) => t;
 
 const searchProducts = tool({
   name: "searchProducts",
-  description: "Busca produto/SKU pelo texto e variante (ex.: tamanho 42). Retorna preço e quantidade disponível. Nunca custos.",
+  description: "Busca produto pelo nome ou SKU. Em query vai o nome do produto (sem o tamanho); em variants, tamanhos/variantes citados (ex.: [\"42\"]). Retorna preço e quantidade disponível, ou opções quando houver mais de um produto parecido. Nunca custos.",
   audience: ["CUSTOMER", "STAFF"],
   level: "AUTO",
   args: z.object({ query: z.string().min(1).max(300), variants: z.array(z.string().max(5)).max(5).default([]) }),
@@ -293,4 +293,12 @@ export function toolSpecs(audience: "CUSTOMER" | "STAFF") {
   return Object.values(TOOLS)
     .filter((t) => (t.audience as string[]).includes(audience))
     .map((t) => ({ name: t.name, description: t.description }));
+}
+
+/** Formato dos argumentos de uma ferramenta (JSON Schema), para o modelo saber como chamá-la. */
+export function toolSchema(name: string): Record<string, unknown> {
+  const t = (TOOLS as unknown as Record<string, Tool<z.ZodTypeAny>>)[name];
+  const schema = z.toJSONSchema(t.args, { io: "input" }) as Record<string, unknown>;
+  delete schema.$schema;
+  return schema;
 }

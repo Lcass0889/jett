@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Bot, Copy, Mail, Send, UserPlus, Zap } from "lucide-react";
-import { Badge, Button, Card, CardBody, CardHeader, Field, Input, Modal, Notice, PageHeader, Table, Td, Th, Tr, useToast } from "@/components/ui";
+import { Bot, Copy, KeyRound, Mail, Send, Trash2, UserPlus, Zap } from "lucide-react";
+import { Badge, Button, Card, CardBody, CardHeader, Field, Input, Modal, Notice, PageHeader, Select, Table, Td, Th, Tr, useToast } from "@/components/ui";
 import { formatBRL } from "@/lib/money";
 import { PLAN_IDS, priceOf, type Plan, type PlanId } from "@/lib/plans";
 import { ChangePassword } from "../../_components/ChangePassword";
@@ -14,7 +14,21 @@ export type SettingsData = {
   admins: { id: string; name: string; email: string; active: boolean; lastLoginAt: string | null }[];
   mode: string;
   plans: Record<PlanId, Plan>;
-  services: { ai: { live: boolean; provider: string; model: string; keyFound: boolean }; mail: { live: boolean; host: string | null; from: string | null } };
+  services: {
+    ai: {
+      live: boolean;
+      provider: string;
+      model: string;
+      keyFound: boolean;
+      source: "painel" | "servidor" | null;
+      keyHint: string | null;
+      keyUnreadable: boolean;
+      savedAt: string | null;
+      savedBy: string | null;
+      models: { value: string; label: string }[];
+    };
+    mail: { live: boolean; host: string | null; from: string | null };
+  };
 };
 
 export function SettingsView({ d, meId }: { d: SettingsData; meId: string }) {
@@ -203,7 +217,8 @@ function ServicesCard({ sv }: { sv: SettingsData["services"] }) {
     <Card>
       <CardHeader title="IA e e-mail" subtitle="Incluídos no plano e iguais para todas as lojas. As lojas não veem nem mexem nesta parte." />
       <CardBody>
-        <div className="grid gap-4 lg:grid-cols-2">
+        <AiKeyBox ai={sv.ai} />
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
           <div className="space-y-3 rounded-xl border border-line-2 p-4">
             <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">
               <Bot className="size-4" /> IA no atendimento
@@ -213,9 +228,17 @@ function ServicesCard({ sv }: { sv: SettingsData["services"] }) {
               <dt className="text-ink-3">Provedor</dt>
               <dd className="text-ink">{sv.ai.provider}</dd>
               <dt className="text-ink-3">Modelo</dt>
-              <dd className="break-all text-ink">{sv.ai.model || "—"}</dd>
+              <dd className="break-all text-ink">{sv.ai.models.find((m) => m.value === sv.ai.model)?.label.split(" — ")[0] ?? (sv.ai.model || "—")}</dd>
               <dt className="text-ink-3">Chave</dt>
-              <dd>{sv.ai.keyFound ? <Badge tone="success">Encontrada no servidor</Badge> : <Badge tone="warning">Não encontrada</Badge>}</dd>
+              <dd>
+                {sv.ai.source === "painel" ? (
+                  <Badge tone="success">Salva neste painel</Badge>
+                ) : sv.ai.source === "servidor" ? (
+                  <Badge tone="success">Da hospedagem</Badge>
+                ) : (
+                  <Badge tone="warning">Nenhuma</Badge>
+                )}
+              </dd>
             </dl>
             {!sv.ai.live && <p className="text-[13px] text-ink-2">Sem a IA ligada, as lojas recebem respostas prontas do sistema e as conversas difíceis vão para a equipe delas.</p>}
             <Button size="sm" variant="secondary" icon={<Zap className="size-4" />} disabled={pending} onClick={() => cmd({ type: "testAi" })}>
@@ -240,15 +263,108 @@ function ServicesCard({ sv }: { sv: SettingsData["services"] }) {
           </div>
         </div>
         <p className="mt-4 text-xs text-ink-3">
-          Chaves e senhas ficam guardadas {where} e nunca aparecem nesta tela.
+          Os dados do e-mail ficam guardados {where} e nunca aparecem nesta tela.
           {!demo && (
             <>
               {" "}
-              Variáveis: <code>AI_MODE</code>, <code>AI_PROVIDER</code>, <code>AI_MODEL</code>, <code>AI_API_KEY</code>; <code>MAIL_MODE</code>, <code>SMTP_HOST</code>, <code>SMTP_USER</code>, <code>SMTP_PASS</code>, <code>MAIL_FROM</code>.
+              Variáveis: <code>MAIL_MODE</code>, <code>SMTP_HOST</code>, <code>SMTP_USER</code>, <code>SMTP_PASS</code>, <code>MAIL_FROM</code>.
             </>
           )}
         </p>
       </CardBody>
     </Card>
+  );
+}
+
+/**
+ * Chave da API da Anthropic: alimenta a IA do atendimento de todas as lojas.
+ * Ao salvar, o servidor testa a chave antes; depois ela fica cifrada e a tela só mostra o final.
+ */
+function AiKeyBox({ ai }: { ai: SettingsData["services"]["ai"] }) {
+  const { cmd, pending } = useAdminCmd();
+  const [key, setKey] = useState("");
+  const [model, setModel] = useState(ai.source === "painel" ? ai.model : (ai.models[0]?.value ?? ""));
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const saved = ai.source === "painel";
+  const canSave = key.trim().length > 0 || (saved && model !== ai.model);
+  return (
+    <div className="space-y-4 rounded-xl border border-line-2 p-4">
+      <div className="space-y-1">
+        <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">
+          <KeyRound className="size-4" /> Chave da IA
+          {saved ? <Badge tone="success">Salva · {ai.keyHint}</Badge> : <Badge tone="warning">Não cadastrada</Badge>}
+        </p>
+        <p className="text-[13px] text-ink-2">
+          Esta chave alimenta a IA do atendimento de <strong>todas as lojas</strong>. Os custos de uso aparecem na sua conta da Anthropic.
+          {saved && ai.savedAt && (
+            <span className="text-ink-3">
+              {" "}
+              Salva em {fmtDateTime(ai.savedAt)}
+              {ai.savedBy ? ` por ${ai.savedBy}` : ""}.
+            </span>
+          )}
+        </p>
+      </div>
+      {ai.keyUnreadable && <Notice tone="warning">A chave salva não pode mais ser lida (o segredo do servidor mudou). Cole a chave de novo e salve.</Notice>}
+      {!saved && ai.source === "servidor" && <Notice tone="info">Hoje a IA usa a chave das variáveis da hospedagem. Se salvar uma chave aqui, ela passa a valer no lugar.</Notice>}
+      <form
+        className="grid gap-4 md:grid-cols-[1fr_minmax(0,18rem)]"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const r = await cmd({ type: "saveAiKey", ai: { apiKey: key.trim(), model } });
+          if (r) setKey("");
+        }}
+      >
+        <Field label={saved ? "Trocar a chave" : "Chave da API da Anthropic"} htmlFor="ai-key" hint={<>Começa com sk-ant-. Crie em console.anthropic.com → API Keys.{saved ? " Deixe em branco para manter a atual." : ""}</>}>
+          <Input id="ai-key" type="password" autoComplete="off" spellCheck={false} placeholder={saved ? (ai.keyHint ?? "") : "sk-ant-..."} value={key} onChange={(e) => setKey(e.target.value)} />
+        </Field>
+        <Field label="Modelo" htmlFor="ai-model" hint="Para atendimento, o Haiku basta: responde rápido e custa pouco.">
+          <Select id="ai-model" value={model} onChange={(e) => setModel(e.target.value)}>
+            {ai.models.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <div className="flex flex-wrap items-center gap-2 md:col-span-2">
+          <Button type="submit" disabled={!canSave || pending}>
+            {pending ? "Testando a chave…" : saved && !key.trim() ? "Salvar modelo" : "Testar e salvar"}
+          </Button>
+          {saved && (
+            <Button type="button" variant="ghost" icon={<Trash2 className="size-4" />} disabled={pending} onClick={() => setConfirmRemove(true)}>
+              Remover chave
+            </Button>
+          )}
+          <span className="text-xs text-ink-3">A chave é testada antes de salvar e fica guardada cifrada. Ninguém consegue vê-la de novo, nem por aqui.</span>
+        </div>
+      </form>
+      {confirmRemove && (
+        <Modal
+          open
+          onClose={() => setConfirmRemove(false)}
+          title="Remover a chave da IA?"
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setConfirmRemove(false)}>
+                Cancelar
+              </Button>
+              <Button
+                variant="danger"
+                disabled={pending}
+                onClick={async () => {
+                  await cmd({ type: "removeAiKey" });
+                  setConfirmRemove(false);
+                }}
+              >
+                Remover
+              </Button>
+            </>
+          }
+        >
+          <p className="text-sm text-ink-2">O atendimento de todas as lojas volta para as respostas prontas do sistema (ou para a chave da hospedagem, se houver) até você salvar outra chave.</p>
+        </Modal>
+      )}
+    </div>
   );
 }

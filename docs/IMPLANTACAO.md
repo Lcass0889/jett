@@ -28,9 +28,9 @@ DIRECT_URL=<Supabase → Connect → Session pooler, porta 5432>
 DATABASE_POOL_MAX=2
 SESSION_SECRET=<openssl rand -base64 48>
 APP_URL=https://app.seudominio.com.br
-AI_MODE=provider
-AI_PROVIDER=anthropic
-AI_API_KEY=<sua chave>
+# IA: o jeito simples é colar a chave no painel /admin → Configurações → "Chave da IA"
+# (fica cifrada no banco e vale para todas as lojas). As variáveis abaixo são opcionais:
+# AI_MODE=provider   AI_PROVIDER=anthropic   AI_API_KEY=<sua chave>
 MAIL_MODE=smtp
 SMTP_HOST=<do provedor>   SMTP_PORT=587   SMTP_USER=<...>   SMTP_PASS=<...>
 MAIL_FROM=Jett <nao-responda@seudominio.com.br>

@@ -1,10 +1,12 @@
 /**
  * Motor dos agentes: escolhe quem responde (tabela de assuntos + regras), aplica pausa, modo, horário,
- * limites, exemplos e frases proibidas. As consultas (preço, estoque, prazo, pedido…) continuam com a IA real
- * (respondToCustomer); o agente só decide o que ela pode fazer e como a resposta chega ao cliente.
+ * limites, exemplos e frases proibidas. As consultas (preço, estoque, prazo, pedido…) ficam com a IA
+ * (respondToCustomer): com o provedor ligado, o Claude entende a conversa e escolhe as consultas; o agente
+ * só decide o que ela pode fazer e como a resposta chega ao cliente.
  */
 import { prisma } from "../db";
 import { respondToCustomer, type CustomerTurnResult } from "../ai/orchestrator";
+import { getAIProvider } from "../ai/provider";
 import { getRules } from "../services/settings";
 import type { Source } from "../ai/tools";
 import { formatBRL } from "@/lib/money";
@@ -111,14 +113,17 @@ export async function agentRespond(orgId: string, conv: Conv, text: string, opts
   const src = (p: (typeof products)[number]): Source => ({ type: "Produto", label: `${p.sku} — saldo ${p.tracksStock ? p.quantity : "n/a"}, preço ${formatBRL(p.priceCents)}`, href: `/inventario/sku/${p.id}` });
 
   // 3. resposta própria do agente (quando houver); senão, a IA real responde
+  // com a IA ligada, o que a regra fixa não entende (assunto desconhecido, compra sem produto) fica com ela
+  const aiLive = !!(await getAIProvider()).converse;
   let out: Composed | null = null;
   const injection = analysis.injectionSuspected;
   const example = EXAMPLE_TOPICS.includes(topic) && !injection && intent !== "SOLICITA_TROCA" ? findExample(cfg[target].examples, text) : null;
   if (example) {
     out = { reply: example.answer, reason: "A loja cadastrou uma resposta de exemplo para uma pergunta parecida; o agente usou essa resposta.", sources: [{ type: "Exemplo da loja", label: `“${example.question}”`, href: `/agentes?agente=${target}` }] };
   } else if (intent === "COMPRA") {
-    if (!product) out = { reply: "Claro! Qual produto você quer comprar? Pode mandar o nome ou o código (SKU).", reason: "Intenção de compra sem produto citado: perguntou qual é.", sources: [] };
-    else if (product.tracksStock && product.quantity <= 0) {
+    if (!product) {
+      if (!aiLive) out = { reply: "Claro! Qual produto você quer comprar? Pode mandar o nome ou o código (SKU).", reason: "Intenção de compra sem produto citado: perguntou qual é.", sources: [] };
+    } else if (product.tracksStock && product.quantity <= 0) {
       const alts = products.filter((p) => p.id !== product.id && p.category === product.category && (!p.tracksStock || p.quantity > 0)).slice(0, 2);
       out = {
         reply: `O ${product.name} está sem estoque no momento. ${alts.length ? `Posso sugerir: ${alts.map((p) => `${p.name} (${formatBRL(p.priceCents)})`).join(" ou ")}.` : "Não tenho uma alternativa com estoque na mesma categoria agora."}`,
@@ -143,8 +148,9 @@ export async function agentRespond(orgId: string, conv: Conv, text: string, opts
         sources: [{ type: "Limite do agente", label: `Pode oferecer ${rule}`, href: `/agentes?agente=${ag.routing.DESCONTO}&secao=limites` }, ...(product ? [src(product)] : [])],
       };
     }
-  } else if (intent === "CONHECIMENTO" && !injection && cfg[target].limits.unknownAttempts > 0) {
-    // não entendeu: pede detalhes (quantas vezes a loja definir); depois, a IA real encaminha para uma pessoa
+  } else if (intent === "CONHECIMENTO" && !injection && cfg[target].limits.unknownAttempts > 0 && !aiLive) {
+    // sem IA real: a regra por palavra-chave não reconheceu o assunto e pede detalhes (quantas vezes a loja definir).
+    // Com a IA ligada, ela mesma entende a pergunta (ou pede detalhes, ou passa para uma pessoa).
     let asked = 0;
     for (const m of history) {
       if (m.authorType !== "AI") continue;

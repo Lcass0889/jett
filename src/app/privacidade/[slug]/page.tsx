@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { getAIProvider } from "@/server/ai/provider";
 import { privacyInfo } from "@/server/services/public-chat";
 import { AppError } from "@/server/errors";
 import { PrivacyRequestForm } from "./PrivacyRequestForm";
@@ -24,7 +25,7 @@ export default async function PrivacyPage({ params }: { params: Promise<{ slug: 
     if (e instanceof AppError && e.status === 404) notFound();
     throw e;
   }
-  const externalAI = process.env.AI_MODE === "provider";
+  const externalAI = (await getAIProvider()).mode === "provider";
   const contact = [info.email, info.phone].filter(Boolean).join(" · ") || "pelos canais de atendimento da loja";
   return (
     <main className="min-h-screen bg-canvas px-4 py-10">

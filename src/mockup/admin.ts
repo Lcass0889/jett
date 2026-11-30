@@ -8,6 +8,7 @@ import type { MockState } from "./types";
 import { MockError, nowIso, today, uid } from "./logic";
 import { PLANS, monthlyValueOf, priceOf, type Cycle, type PlanId, type SubStatus } from "@/lib/plans";
 import { INVOICE_DUE_DAYS } from "@/lib/plans";
+import { AI_MODEL_OPTIONS, DEFAULT_AI_MODEL, isAiModel } from "@/lib/ai-models";
 import { addDays, addMonths, daysBetween, nextInvoiceNumber, payInvoice, readBilling, usageOf } from "./billing";
 import { adminSaveChat, readReal } from "./extra-real";
 import type { OverviewData } from "@/app/admin/(painel)/OverviewView";
@@ -40,6 +41,8 @@ export type MAdminPanel = {
   /** quem está "logado" no painel da demonstração */
   session: { adminId: string; mustChangePassword: boolean } | null;
   resets: { token: string; adminId: string; used: boolean }[];
+  /** chave da IA salva no painel (na demonstração só guardamos o final; nenhuma chave de verdade). undefined = a da demonstração */
+  aiKey?: { hint: string; model: string; savedAt: string; savedBy: string } | null;
 };
 
 export const DEMO_STORE_ID = "loja-movimento-demo";
@@ -205,15 +208,32 @@ function chatOf(s: MockState, x: MStore) {
   return x.chat ?? { enabled: x.sub.status === "ATIVA" || x.sub.status === "ATRASADA", greeting: "", autoRegister: true };
 }
 
-/** IA e e-mail da plataforma (na demonstração: ligados, valem para todas as lojas). */
-const DEMO_SERVICES: SettingsData["services"] = {
-  ai: { live: true, provider: "Anthropic (Claude)", model: "claude-haiku-5-5", keyFound: true },
-  mail: { live: true, host: "smtp.provedor-de-email.example", from: "Jett <naoresponda@jett.example>" },
-};
+/** Chave da IA na demonstração: começa "salva" para a loja ver a IA ligada; a equipe pode trocar ou remover. */
+const DEMO_AI_KEY = { hint: "•••• demo", model: DEFAULT_AI_MODEL, savedAt: "2026-11-01T12:00:00.000Z", savedBy: "equipe@jett.example" };
+const aiKeyOf = (a: MAdminPanel) => (a.aiKey === undefined ? DEMO_AI_KEY : a.aiKey);
+
+function demoServices(a: MAdminPanel): SettingsData["services"] {
+  const k = aiKeyOf(a);
+  return {
+    ai: {
+      live: !!k,
+      provider: "Anthropic (Claude)",
+      model: k?.model ?? DEFAULT_AI_MODEL,
+      keyFound: !!k,
+      source: k ? "painel" : null,
+      keyHint: k?.hint ?? null,
+      keyUnreadable: false,
+      savedAt: k?.savedAt ?? null,
+      savedBy: k?.savedBy ?? null,
+      models: AI_MODEL_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
+    },
+    mail: { live: true, host: "smtp.provedor-de-email.example", from: "Jett <naoresponda@jett.example>" },
+  };
+}
 
 export function settingsData(s: MockState): SettingsData {
   const a = readAdmin(s);
-  return { settings: a.settings, admins: a.admins, mode: "manual", plans: PLANS, services: DEMO_SERVICES };
+  return { settings: a.settings, admins: a.admins, mode: "manual", plans: PLANS, services: demoServices(a) };
 }
 
 export const pendingPaymentsCount = (s: MockState) => paymentRows(s, "PENDENTES").length;
@@ -369,7 +389,27 @@ export function runAdminCommand(s: MockState, path: string, body: Record<string,
       return { ok: true, message: c.active ? "Acesso reativado." : "Acesso desativado." };
     }
     case "testAi":
+      if (!aiKeyOf(a)) throw new MockError("A IA está em modo de demonstração: cole a chave da API da Anthropic aqui no painel e salve.");
       return { ok: true, message: "Demonstração: a IA respondeu em 1,2 s." };
+    case "saveAiKey": {
+      const v = (c.ai ?? {}) as { apiKey?: string; model?: string };
+      const key = String(v.apiKey ?? "").trim();
+      const model = String(v.model ?? "");
+      if (!isAiModel(model)) throw new MockError("Escolha um dos modelos da lista.");
+      const cur = aiKeyOf(a);
+      if (!key) {
+        if (!cur) throw new MockError("Cole a chave da API da Anthropic.");
+        a.aiKey = { ...cur, model };
+        return { ok: true, message: "Demonstração: modelo trocado. A IA respondeu em 1,1 s." };
+      }
+      if (!/^sk-ant-[A-Za-z0-9_-]{20,}$/.test(key)) throw new MockError("Isso não parece uma chave da Anthropic. Ela começa com sk-ant- e fica em console.anthropic.com → API Keys.");
+      // na demonstração a chave não é guardada: só o final, para a tela mostrar
+      a.aiKey = { hint: `•••• ${key.slice(-4)}`, model, savedAt: nowIso(), savedBy: me.email };
+      return { ok: true, message: "Demonstração: chave testada e salva. Já valeria para o atendimento de todas as lojas." };
+    }
+    case "removeAiKey":
+      a.aiKey = null;
+      return { ok: true, message: "Chave removida. A IA voltou para o modo demonstração (respostas prontas)." };
     case "testMail":
       return { ok: true, message: `Demonstração: o e-mail de teste iria para ${me.email} (nada é enviado).` };
     case "setChat": {
