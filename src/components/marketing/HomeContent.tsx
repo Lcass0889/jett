@@ -14,6 +14,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
+import { ScrollToPlugin } from "gsap/ScrollToPlugin";
 import {
   ArrowLeftRight,
   ArrowRight,
@@ -21,6 +22,7 @@ import {
   Bot,
   Boxes,
   CalendarClock,
+  ChevronRight,
   Check,
   ClipboardCheck,
   Clock3,
@@ -34,6 +36,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   ShoppingCart,
+  Tag,
   Store,
   Target,
   TrendingDown,
@@ -46,7 +49,7 @@ import { JettMark, JettWordmark } from "@/components/brand/JettLogo";
 import { formatBRL } from "@/lib/money";
 import { PLAN } from "@/lib/plans";
 
-gsap.registerPlugin(useGSAP);
+gsap.registerPlugin(useGSAP, ScrollToPlugin);
 
 /** `demo` e `privacy` só existem na demonstração; sem `demo`, o segundo botão leva ao plano. */
 export type HomeLinks = { signup: string; demo?: string; plans: string; login: string; terms: string; privacy?: string };
@@ -68,8 +71,11 @@ const BTN_MAIN = `${BTN} bg-[#1b78b5] text-white shadow-[0_6px_18px_-6px_rgba(27
 const BTN_SOFT = `${BTN} border border-line bg-surface text-ink hover:border-[#c9d6e3] hover:bg-white focus-visible:outline-brand`;
 
 export function HomeContent({ links }: { links: HomeLinks }) {
+  const root = useRef<HTMLDivElement>(null);
+  useSmoothAnchors(root);
+  useReveal(root);
   return (
-    <div className="home min-h-screen bg-canvas text-ink">
+    <div ref={root} className="home min-h-screen bg-canvas text-ink">
       <a href="#conteudo" className="sr-only z-50 rounded-lg bg-sidebar px-4 py-2 text-white focus:not-sr-only focus:fixed focus:left-4 focus:top-3">
         Pular para o conteúdo
       </a>
@@ -93,38 +99,291 @@ export function HomeContent({ links }: { links: HomeLinks }) {
   );
 }
 
+/* ───────────────────────── movimento da página ───────────────────────── */
+
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/**
+ * Links do menu e da página (#vendas, #estoque…) deslizam até a seção em vez de pular, descontando o cabeçalho fixo.
+ * O endereço não muda: na demonstração o # escolhe a tela inicial, e #atendimento lá é outra tela.
+ * Rolar com o dedo ou a roda do mouse no meio do caminho interrompe o deslize.
+ */
+function useSmoothAnchors(root: React.RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as Element).closest?.("a[href^='#']");
+      const id = a?.getAttribute("href")?.slice(1);
+      if (!a || !id) return;
+      const target = id === "topo" ? document.body : document.getElementById(id);
+      if (!target) return;
+      e.preventDefault();
+      const header = el.querySelector("header")?.getBoundingClientRect().height ?? 64;
+      const y = id === "topo" ? 0 : Math.max(0, target.getBoundingClientRect().top + window.scrollY - header + 1);
+      const dist = Math.abs(window.scrollY - y);
+      if (reducedMotion()) {
+        window.scrollTo(0, y);
+      } else {
+        gsap.killTweensOf(window);
+        gsap.to(window, {
+          scrollTo: { y, autoKill: true },
+          duration: Math.min(1.4, 0.55 + dist / 4500),
+          ease: "power3.inOut",
+        });
+      }
+      // foco vai para a seção (teclado e leitor de tela), sem pular a tela
+      if (id !== "topo") {
+        if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+        target.focus({ preventScroll: true });
+      }
+    };
+    el.addEventListener("click", onClick, true);
+    return () => el.removeEventListener("click", onClick, true);
+  }, [root]);
+}
+
+/**
+ * Ao rolar, o conteúdo de cada seção entra subindo de leve, em sequência (título, texto, telas).
+ * Só esconde o que ainda está abaixo da tela; sem JavaScript ou com "reduzir movimento" tudo fica visível.
+ */
+function useReveal(root: React.RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const el = root.current;
+    if (!el || reducedMotion() || !("IntersectionObserver" in window) || !Element.prototype.animate) return;
+    const items: HTMLElement[] = [];
+    const pick = (node: Element) => {
+      const h = node as HTMLElement;
+      const cls = typeof h.className === "string" ? h.className : "";
+      if (getComputedStyle(h).position === "absolute") return;
+      // coluna de texto: título, parágrafo e listas entram um de cada vez
+      if (h.querySelector(":scope > h2, :scope > h3")) return Array.from(h.children).forEach((c) => items.push(c as HTMLElement));
+      // grades de colunas e listas de destaques: cada parte entra separada
+      if ((h.tagName === "DIV" && /\bgrid\b/.test(cls) && h.children.length >= 2) || (h.tagName === "UL" && /\bgrid\b/.test(cls) && /\bgap-/.test(cls))) {
+        return Array.from(h.children).forEach(pick);
+      }
+      items.push(h);
+    };
+    el.querySelectorAll("main > section:not(#topo)").forEach((sec) => {
+      const wrap = sec.querySelector(":scope > div[class*='max-w-[1200px]']");
+      if (!wrap) return;
+      if (/\bgrid\b/.test(wrap.className)) Array.from(wrap.children).forEach(pick);
+      else Array.from(wrap.children).forEach(pick);
+    });
+    const fold = window.innerHeight * 0.92;
+    const hidden = items.filter((it) => it.getBoundingClientRect().top > fold);
+    hidden.forEach((it) => it.classList.add("home-pre"));
+    let queue: HTMLElement[] = [];
+    let timer = 0;
+    const flush = () => {
+      timer = 0;
+      queue
+        .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top || a.getBoundingClientRect().left - b.getBoundingClientRect().left)
+        .forEach((it, i) => {
+          it.classList.remove("home-pre");
+          const photo = it.classList.contains("relative") && it.querySelector(".home-photo");
+          it.animate(
+            photo
+              ? [{ opacity: 0, transform: "translateY(32px) scale(.97)" }, { opacity: 1, transform: "none" }]
+              : [{ opacity: 0, transform: "translateY(24px)" }, { opacity: 1, transform: "none" }],
+            { duration: photo ? 900 : 750, delay: Math.min(i, 6) * 90, easing: "cubic-bezier(.2,.7,.2,1)", fill: "backwards" },
+          );
+        });
+      queue = [];
+    };
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (!e.isIntersecting) continue;
+          io.unobserve(e.target);
+          queue.push(e.target as HTMLElement);
+        }
+        if (queue.length && !timer) timer = window.setTimeout(flush, 30);
+      },
+      { rootMargin: "0px 0px -8% 0px", threshold: 0.12 },
+    );
+    hidden.forEach((it) => io.observe(it));
+    return () => {
+      io.disconnect();
+      window.clearTimeout(timer);
+      hidden.forEach((it) => it.classList.remove("home-pre"));
+    };
+  }, [root]);
+}
+
 /* ───────────────────────── cabeçalho ───────────────────────── */
 
+const NAV: [string, string][] = [
+  ["Atendimento", "#atendimento"],
+  ["Vendas", "#vendas"],
+  ["Estoque", "#estoque"],
+  ["Loja virtual", "#integracoes"],
+  ["Agentes", "#agentes"],
+  ["Preço", "#preco"],
+];
+
+/** Seção que está na tela agora (a última cujo topo já passou de 40% da altura da janela). */
+function useActiveSection() {
+  const [active, setActive] = useState("");
+  useEffect(() => {
+    const ids = NAV.map(([, h]) => h.slice(1));
+    let raf = 0;
+    const read = () => {
+      raf = 0;
+      const line = window.innerHeight * 0.4;
+      let cur = "";
+      for (const id of ids) {
+        const el = document.getElementById(id);
+        if (el && el.getBoundingClientRect().top <= line) cur = id;
+      }
+      // abaixo do fim da seção de preço (perguntas, fechamento) nenhum item fica marcado
+      const last = document.getElementById(ids[ids.length - 1]);
+      if (cur === ids[ids.length - 1] && last && last.getBoundingClientRect().bottom < line) cur = "";
+      setActive(cur);
+    };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(read);
+    };
+    read();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, []);
+  return active;
+}
+
+const NAV_INFO: Record<string, { Icon: typeof Boxes; text: string }> = {
+  "#atendimento": { Icon: MessageCircle, text: "IA no chat do site, com dados reais" },
+  "#vendas": { Icon: ShoppingBag, text: "Pedidos de todos os canais num lugar" },
+  "#estoque": { Icon: Boxes, text: "Avisos antes de faltar e empacados" },
+  "#integracoes": { Icon: PlugZap, text: "Nuvemshop, Shopify, Tray e outras" },
+  "#agentes": { Icon: Workflow, text: "Regras, testes e automações" },
+  "#preco": { Icon: Tag, text: `${price} por mês, tudo incluído` },
+};
+
 function Header({ links }: { links: HomeLinks }) {
-  const nav = [
-    ["Atendimento", "#atendimento"],
-    ["Vendas", "#vendas"],
-    ["Estoque", "#estoque"],
-    ["Loja virtual", "#integracoes"],
-    ["Agentes", "#agentes"],
-    ["Preço", "#preco"],
-  ];
+  const active = useActiveSection();
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+
+  // menu do celular: fecha com Esc, ao tocar fora, ao rolar a página ou se a tela crescer
+  useEffect(() => {
+    if (!open) return;
+    const y0 = window.scrollY;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        button.current?.focus();
+      }
+    };
+    const onScroll = () => Math.abs(window.scrollY - y0) > 24 && setOpen(false);
+    const mq = window.matchMedia("(min-width: 768px)");
+    const onMq = () => mq.matches && setOpen(false);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    mq.addEventListener("change", onMq);
+    panel.current?.querySelector<HTMLElement>("a")?.focus({ preventScroll: true });
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onScroll);
+      mq.removeEventListener("change", onMq);
+    };
+  }, [open]);
+
   return (
-    <header className="fixed inset-x-0 top-0 z-40 border-b border-white/50 bg-white/75 backdrop-blur-md">
-      <div className={`${WRAP} flex h-16 items-center justify-between gap-4`}>
-        <Link href="#topo" aria-label="Jett, início" className="shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-brand">
-          <JettWordmark className="h-9 w-auto text-[#1b78b5]" />
-        </Link>
-        <nav aria-label="Seções" className="hidden items-center gap-0.5 lg:flex">
-          {nav.map(([label, href]) => (
-            <a key={href} href={href} className="home-link rounded-lg px-3 py-2 text-sm font-semibold text-ink-2 hover:text-ink">
-              {label}
-            </a>
-          ))}
-        </nav>
-        <div className="flex items-center gap-2">
-          <Link href={links.login} className="home-link hidden rounded-lg px-3 py-2 text-sm font-semibold text-ink-2 hover:text-ink sm:inline-flex">
-            Entrar
+    <header className="fixed inset-x-0 top-0 z-40">
+      <div className="relative z-10 border-b border-white/50 bg-white/80 backdrop-blur-md">
+        <div className={`${WRAP} flex h-16 items-center justify-between gap-3`}>
+          <Link href="#topo" aria-label="Jett, início" className="shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-brand">
+            <JettWordmark className="h-8 w-auto text-[#1b78b5] lg:h-9" />
           </Link>
-          <Link href={links.signup} className={`${BTN_MAIN} h-10 rounded-lg px-4 text-sm`}>
-            Assinar o Jett
-          </Link>
+          <nav aria-label="Seções" className="hidden items-center md:flex lg:gap-0.5">
+            {NAV.map(([label, href]) => {
+              const on = active === href.slice(1);
+              return (
+                <a
+                  key={href}
+                  href={href}
+                  aria-current={on ? "true" : undefined}
+                  className={`relative rounded-lg px-2 py-2 text-[13px] font-semibold transition-colors duration-200 lg:px-3 lg:text-sm ${on ? "text-[#1b78b5]" : "text-ink-2 hover:text-ink"}`}
+                >
+                  {label}
+                  <span className={`absolute inset-x-2 bottom-0.5 h-0.5 origin-left rounded-full bg-[#1b78b5] transition-transform duration-300 ease-out lg:inset-x-3 ${on ? "scale-x-100" : "scale-x-0"}`} aria-hidden />
+                </a>
+              );
+            })}
+          </nav>
+          <div className="flex items-center gap-2">
+            <Link href={links.login} className="home-link hidden rounded-lg px-3 py-2 text-sm font-semibold text-ink-2 hover:text-ink lg:inline-flex">
+              Entrar
+            </Link>
+            <Link href={links.signup} className={`${BTN_MAIN} h-10 rounded-lg px-4 text-sm max-[359px]:hidden`}>
+              Assinar o Jett
+            </Link>
+            <button
+              ref={button}
+              type="button"
+              aria-label={open ? "Fechar menu" : "Abrir menu"}
+              aria-expanded={open}
+              aria-controls="home-menu"
+              onClick={() => setOpen((o) => !o)}
+              className="home-burger grid size-10 place-items-center rounded-lg border border-line bg-white text-ink transition-[transform,background-color] duration-150 active:scale-[0.95] md:hidden"
+              data-open={open || undefined}
+            >
+              <span className="relative block h-3.5 w-[18px]" aria-hidden>
+                <i />
+                <i />
+                <i />
+              </span>
+            </button>
+          </div>
         </div>
+      </div>
+
+      {/* menu do celular: desce do cabeçalho; os itens entram em sequência */}
+      <div className="home-menu-veil md:hidden" data-open={open || undefined} onClick={() => setOpen(false)} aria-hidden />
+      <div ref={panel} id="home-menu" className="home-menu md:hidden" data-open={open || undefined} inert={!open}>
+        <nav aria-label="Seções" className="px-3 pb-3 pt-2">
+          <ul className="grid gap-0.5">
+            {NAV.map(([label, href], i) => {
+              const on = active === href.slice(1);
+              const { Icon, text } = NAV_INFO[href];
+              return (
+                <li key={href} className="home-menu-item" style={{ ["--i" as string]: i }}>
+                  <a
+                    href={href}
+                    onClick={() => setOpen(false)}
+                    aria-current={on ? "true" : undefined}
+                    className={`flex items-center gap-3.5 rounded-xl px-3 py-2.5 transition-[background-color,transform] duration-150 active:scale-[0.98] ${on ? "bg-[#1b78b5]/[0.08]" : "active:bg-canvas"}`}
+                  >
+                    <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${on ? "bg-[#1b78b5] text-white" : "bg-brand-50 text-[#1b78b5]"}`} aria-hidden>
+                      <Icon className="size-[18px]" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className={`block text-[15px] font-bold ${on ? "text-[#1b78b5]" : "text-ink"}`}>{label}</span>
+                      <span className="block truncate text-[13px] text-ink-3">{text}</span>
+                    </span>
+                    <ChevronRight className="size-4 shrink-0 text-ink-3" aria-hidden />
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="home-menu-item mt-2 grid grid-cols-2 gap-2 border-t border-line-2 px-1 pt-3" style={{ ["--i" as string]: NAV.length }}>
+            <Link href={links.login} onClick={() => setOpen(false)} className={`${BTN_SOFT} h-11 text-sm`}>
+              Entrar
+            </Link>
+            <Link href={links.signup} onClick={() => setOpen(false)} className={`${BTN_MAIN} h-11 px-3 text-sm`}>
+              Assinar o Jett
+            </Link>
+          </div>
+        </nav>
       </div>
     </header>
   );
@@ -396,7 +655,7 @@ function ChatFrame() {
         </span>
         <span className="text-xs font-semibold text-ink-3">Jett · Atendimento</span>
       </div>
-      <div className="grid min-h-[380px] grid-cols-1 sm:grid-cols-[200px_minmax(0,1fr)]">
+      <div className="grid min-h-[300px] grid-cols-1 sm:min-h-[380px] sm:grid-cols-[200px_minmax(0,1fr)]">
         {/* lista de conversas */}
         <ul className="hidden border-r border-line-2 bg-[#fbfcfe] py-2 sm:block" aria-label="Conversas">
           {contacts.map((c) => (
@@ -606,19 +865,19 @@ function Overview() {
           </h2>
           <p className="max-w-sm text-[15px] leading-relaxed text-ink-2">Tudo conversa entre si: a venda baixa o estoque, o estoque abastece a resposta da IA, a conversa vira histórico do cliente.</p>
         </div>
-        <ol className="mt-10 grid gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-2 lg:grid-cols-5">
+        <ol className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line sm:mt-10 lg:grid-cols-5">
           {PILLARS.map(({ n, title, text, href, Icon }) => (
-            <li key={n} className="bg-white">
-              <a href={href} className="home-pillar group flex h-full gap-4 p-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand sm:flex-col sm:gap-3 sm:p-6">
+            <li key={n} className="bg-white last:col-span-2 lg:last:col-span-1">
+              <a href={href} className="home-pillar group flex h-full flex-col gap-3 p-4 transition-transform duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand active:scale-[0.98] sm:p-6">
                 <span className="flex shrink-0 items-center justify-between">
                   <span className="grid size-10 place-items-center rounded-xl bg-brand-50 text-[#1b78b5] transition-colors duration-200 group-hover:bg-[#1b78b5] group-hover:text-white" aria-hidden>
                     <Icon className="size-5" />
                   </span>
-                  <span className="font-figures text-xs font-bold text-ink-3 max-sm:hidden">{n}</span>
+                  <span className="font-figures text-xs font-bold text-ink-3">{n}</span>
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col gap-1 sm:gap-3">
-                  <span className="text-[16px] font-bold text-ink sm:mt-2">{title}</span>
-                  <span className="text-sm leading-relaxed text-ink-2">{text}</span>
+                  <span className="text-[15px] font-bold leading-snug text-ink sm:mt-2 sm:text-[16px]">{title}</span>
+                  <span className="text-sm leading-relaxed text-ink-2 max-sm:hidden">{text}</span>
                   <span className="mt-auto inline-flex items-center gap-1 pt-2 text-[13px] font-bold text-[#1b78b5] max-sm:hidden">
                     Ver como funciona <ArrowRight className="size-3.5 transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden />
                   </span>
@@ -814,7 +1073,7 @@ function Sales() {
     { Icon: Target, t: "Funil de vendas", d: "Orçamentos e oportunidades num quadro, do primeiro contato ao fechado." },
   ];
   return (
-    <section id="vendas" aria-labelledby="vendas-title" className="scroll-mt-16 bg-canvas py-20 sm:py-28">
+    <section id="vendas" aria-labelledby="vendas-title" className="scroll-mt-16 bg-canvas py-16 sm:py-28">
       <div className={WRAP}>
         <div className="grid grid-cols-[minmax(0,1fr)] items-center gap-12 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-16">
           <div>
@@ -1048,7 +1307,7 @@ function Stock() {
     { Icon: FileSpreadsheet, t: "Inventário para o contador", d: "Contagem de fim de ano e planilha com quantidade e custo, prontas para enviar." },
   ];
   return (
-    <section id="estoque" aria-labelledby="estoque-title" className="scroll-mt-16 bg-white py-20 sm:py-28">
+    <section id="estoque" aria-labelledby="estoque-title" className="scroll-mt-16 bg-white py-16 sm:py-28">
       <div className={WRAP}>
         <div className="grid grid-cols-[minmax(0,1fr)] items-center gap-12 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:gap-16">
           <div className="relative order-last lg:order-first">
@@ -1111,12 +1370,14 @@ function ReorderMath() {
           </span>
           <span className="mt-1 block text-[11px] text-ink-3">7 para chegar + 3 de folga</span>
         </span>
-        <span className={op} aria-hidden>
-          =
-        </span>
-        <span className="rounded-xl bg-[#1b78b5] px-3 py-2 text-white">
-          <span className="block font-figures text-lg font-bold leading-none">15 peças</span>
-          <span className="mt-1 block text-[11px] text-white/70">hora de comprar</span>
+        <span className="inline-flex items-center gap-2.5">
+          <span className={op} aria-hidden>
+            =
+          </span>
+          <span className="rounded-xl bg-[#1b78b5] px-3 py-2 text-white">
+            <span className="block font-figures text-lg font-bold leading-none">15 peças</span>
+            <span className="mt-1 block text-[11px] text-white/70">hora de comprar</span>
+          </span>
         </span>
       </div>
       <p className="mt-4 text-sm leading-relaxed text-ink-2">Hoje tem 6. O aviso já saiu, com a sugestão de comprar 30 para cobrir os próximos 20 dias. Você pode mudar a sugestão e dizer quando ela errou.</p>
@@ -1261,7 +1522,7 @@ function Integrations() {
     ["Fica em dia sozinho", "Pedidos, pagamentos, envios, devoluções e estoque vão e voltam entre o Jett e a loja."],
   ];
   return (
-    <section id="integracoes" aria-labelledby="integra-title" className="scroll-mt-16 bg-canvas py-20 sm:py-28">
+    <section id="integracoes" aria-labelledby="integra-title" className="scroll-mt-16 bg-canvas py-16 sm:py-28">
       <div className={`${WRAP} grid grid-cols-[minmax(0,1fr)] items-start gap-12 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-16`}>
         <div>
           <p className="home-kicker">Loja virtual conectada</p>
@@ -1406,7 +1667,7 @@ function Agents() {
   const [id, setId] = useState<(typeof AGENTS)[number]["id"]>("atendimento");
   const a = AGENTS.find((x) => x.id === id)!;
   return (
-    <section id="agentes" aria-labelledby="agentes-title" className="scroll-mt-16 bg-white py-20 sm:py-28">
+    <section id="agentes" aria-labelledby="agentes-title" className="scroll-mt-16 bg-white py-16 sm:py-28">
       <div className={WRAP}>
         <div className="grid grid-cols-[minmax(0,1fr)] items-center gap-12 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-16">
           <div>
@@ -1695,9 +1956,29 @@ function Footer({ links }: { links: HomeLinks }) {
 /* ───────────────────────── estilos da página ───────────────────────── */
 
 const HOME_CSS = `
-.home { scroll-behavior: smooth; }
+.home-pre { opacity: 0; }
+
+/* botão do menu: três traços viram um X */
+.home-burger i { position: absolute; left: 0; width: 100%; height: 2px; border-radius: 2px; background: currentColor; transition: transform 220ms cubic-bezier(.23,1,.32,1), opacity 150ms ease; }
+.home-burger i:nth-child(1) { top: 0; }
+.home-burger i:nth-child(2) { top: 6px; }
+.home-burger i:nth-child(3) { top: 12px; }
+.home-burger[data-open] i:nth-child(1) { transform: translateY(6px) rotate(45deg); }
+.home-burger[data-open] i:nth-child(2) { opacity: 0; transform: scaleX(.4); }
+.home-burger[data-open] i:nth-child(3) { transform: translateY(-6px) rotate(-45deg); }
+
+/* menu do celular: desce do cabeçalho (entra em 260ms, sai mais rápido) */
+.home-menu { position: absolute; left: 8px; right: 8px; top: calc(100% + 6px); border-radius: 18px; background: #fff; border: 1px solid var(--color-line-2);
+  box-shadow: 0 24px 48px -20px rgba(14,42,71,.35), 0 2px 8px rgba(14,42,71,.06);
+  transform-origin: top right; opacity: 0; transform: translateY(-8px) scale(.97); visibility: hidden; pointer-events: none;
+  transition: opacity 160ms ease, transform 180ms cubic-bezier(.23,1,.32,1), visibility 0s linear 180ms; }
+.home-menu[data-open] { opacity: 1; transform: none; visibility: visible; pointer-events: auto; transition: opacity 200ms ease, transform 260ms cubic-bezier(.23,1,.32,1), visibility 0s; }
+.home-menu-item { opacity: 0; transform: translateY(-6px); transition: opacity 120ms ease, transform 120ms ease; }
+.home-menu[data-open] .home-menu-item { opacity: 1; transform: none; transition: opacity 260ms ease, transform 320ms cubic-bezier(.23,1,.32,1); transition-delay: calc(40ms + var(--i) * 35ms); }
+.home-menu-veil { position: fixed; inset: 0; top: 0; z-index: -1; background: rgba(14,42,71,.18); opacity: 0; pointer-events: none; transition: opacity 200ms ease; }
+.home-menu-veil[data-open] { opacity: 1; pointer-events: auto; }
 .home-screen { display: flex; align-items: center; min-height: 100svh; padding-block: 6rem; }
-@media (max-width: 1023px) { .home-screen { min-height: 0; padding-block: 4.5rem; } }
+@media (max-width: 1023px) { .home-screen { min-height: 0; padding-block: 4rem; } }
 .home-h2 { font-size: clamp(32px, 4vw, 46px); line-height: 1.08; letter-spacing: -0.022em; font-weight: 700; color: var(--color-sidebar); text-wrap: balance; }
 .home-lead { margin-top: 1.25rem; max-width: 34rem; font-size: 17px; line-height: 1.65; color: var(--color-ink-2); text-wrap: pretty; }
 .home h1 { text-wrap: balance; }
@@ -1767,7 +2048,7 @@ const HOME_CSS = `
 .home-close-photo { animation: home-still 30s ease-in-out infinite alternate; }
 
 @media (prefers-reduced-motion: reduce) {
-  .home { scroll-behavior: auto; }
+  .home-pre { opacity: 1; }
   .home *, .home *::before, .home *::after { animation: none !important; transition: none !important; }
   .home-pulse { display: none; }
   .home video, .home .home-video-anim { display: none; }
