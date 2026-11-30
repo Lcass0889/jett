@@ -20,7 +20,7 @@ function sections(id: AgentId, hasLimits: boolean) {
     { id: "jeito", label: "Jeito de falar" },
     ...(talks ? [{ id: "pessoa", label: "Quando chamar uma pessoa" }] : []),
     ...(hasLimits ? [{ id: "limites", label: "Limites" }] : []),
-    { id: "recentes", label: id === "FORNECEDORES" ? "Rascunhos recentes" : "Respostas recentes" },
+    { id: "recentes", label: "Respostas recentes" },
   ];
 }
 
@@ -109,15 +109,6 @@ function ComoResponde({ d, id }: { d: Data; id: AgentId }) {
   const cfg = ag.config[id];
   const a = AGENTS[id];
   const sug = d.suggestions[id];
-  if (id === "FORNECEDORES")
-    return (
-      <Card id="responde" className="scroll-mt-28">
-        <CardHeader title="Como responde" />
-        <CardBody>
-          <p className="text-sm text-ink-2">Sempre em rascunho. Quando uma venda deixa um produto no estoque mínimo (ou abaixo), ele escreve o pedido de reposição e o rascunho vai para Aprovações. Ninguém recebe nada: depois de aprovado, alguém da equipe envia ao fornecedor.</p>
-        </CardBody>
-      </Card>
-    );
   return (
     <Card id="responde" className="scroll-mt-28">
       <CardHeader title="Como responde" subtitle="Vale a partir da próxima mensagem do cliente." />
@@ -558,31 +549,6 @@ type Recent = { id: string; conversationId: string; lab: boolean; who: string; a
 
 function Recentes({ d, id }: { d: Data; id: AgentId }) {
   const st = d.stats[id];
-  if (id === "FORNECEDORES") {
-    const drafts = d.supplierDrafts;
-    return (
-      <Card id="recentes" className="scroll-mt-28">
-        <CardHeader title="Rascunhos recentes" actions={drafts.some((x) => x.state === "PENDENTE") ? <Link href="/configuracoes?tab=aprovacoes" className="text-[13px] font-semibold text-brand-700 hover:underline">Abrir Aprovações</Link> : undefined} />
-        {drafts.length ? (
-          <ul className="divide-y divide-line-2 border-t border-line-2">
-            {drafts.map((x) => (
-              <li key={x.id} className="px-5 py-3 text-sm">
-                <div className="flex items-center gap-3">
-                  <p className="min-w-0 flex-1 truncate font-medium text-ink">{String(x.payload.sku ?? "")} · {String(x.payload.supplierName ?? "fornecedor")}</p>
-                  <Badge tone={x.state === "PENDENTE" ? "warning" : x.state === "REJEITADA" ? "neutral" : "success"}>{x.state === "PENDENTE" ? "Aguardando" : x.state === "REJEITADA" ? "Descartado" : "Liberado"}</Badge>
-                </div>
-                <p className="mt-1 line-clamp-2 text-[13px] text-ink-2">{String(x.payload.text ?? x.reason)}</p>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <CardBody>
-            <EmptyState title="Nenhum rascunho ainda" description="Ele escreve um quando uma venda deixa um produto no estoque mínimo." />
-          </CardBody>
-        )}
-      </Card>
-    );
-  }
   const msgs = (d.recent[id] ?? []) as Recent[];
   return (
     <Card id="recentes" className="scroll-mt-28">

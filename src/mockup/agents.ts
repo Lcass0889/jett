@@ -1,8 +1,9 @@
 /**
  * Agentes da demonstração e Laboratório de testes.
  *
- * Quatro agentes dividem o atendimento: Atendimento (dúvidas), Vendas (compra e desconto), Pós-venda (pedido e
- * troca) e Fornecedores (rascunhos de reposição, nunca fala com cliente). Cada resposta passa por:
+ * Três agentes dividem o atendimento: Atendimento (dúvidas), Vendas (compra e desconto) e Pós-venda (pedido e
+ * troca). Não existe agente de fornecedores: o Jett nunca escreve, anota nem envia nada para fornecedor.
+ * Cada resposta passa por:
  *   1. intenção (as mesmas regras da IA simulada) e assunto;
  *   2. roteamento pela tabela "quem cuida de cada assunto" + regras (Vendas segura a conversa, agente desligado,
  *      pedido em verificação) + pausa geral;
@@ -26,7 +27,7 @@ const fail = (msg: string): never => {
 
 type Src = NonNullable<MMessage["sources"]>[number];
 
-export const AGENT_ORDER: MAgentId[] = ["ATENDIMENTO", "VENDAS", "POS_VENDA", "FORNECEDORES"];
+export const AGENT_ORDER: MAgentId[] = ["ATENDIMENTO", "VENDAS", "POS_VENDA"];
 /** Agentes que falam com clientes (podem receber assuntos). */
 export const CUSTOMER_AGENTS: MAgentId[] = ["ATENDIMENTO", "VENDAS", "POS_VENDA"];
 
@@ -48,12 +49,6 @@ export const AGENTS: Record<MAgentId, { name: string; role: string; color: strin
     role: "Consulta pedidos (só depois de conferir número e e-mail) e recebe pedidos de troca, devolução e reembolso, que sempre vão para uma pessoa decidir.",
     color: "#7C3AED",
     soft: "#F1EAFE",
-  },
-  FORNECEDORES: {
-    name: "Fornecedores",
-    role: "Quando um produto chega ao estoque mínimo, escreve um rascunho de pedido de reposição para o fornecedor. Nunca envia nada sozinho.",
-    color: "#B45309",
-    soft: "#FDF3E4",
   },
 };
 
@@ -106,7 +101,6 @@ function defaultAgents(): MAgents {
       ATENDIMENTO: baseConfig("AUTO", "Cordial, objetivo e transparente. Frases curtas, sem gírias."),
       VENDAS: { ...baseConfig("AUTO", "Animado sem exagero. Nunca pressiona o cliente a comprar."), forbidden: ["garanto", "última unidade"] },
       POS_VENDA: baseConfig("AUTO", "Calmo e acolhedor. Reconhece o problema antes de explicar o próximo passo."),
-      FORNECEDORES: baseConfig("RASCUNHO", "Profissional e direto, como um e-mail de compras."),
     },
     paused: false,
     pausedAt: null,
@@ -124,6 +118,7 @@ function defaultAgents(): MAgents {
 /** Completa um estado salvo antes destas opções existirem (o navegador pode ter uma versão antiga da demonstração). */
 function complete(a: MAgents): MAgents {
   const d = defaultAgents();
+  delete (a.config as Record<string, unknown>).FORNECEDORES; // agente removido (demonstrações salvas antes)
   for (const id of AGENT_ORDER) {
     const c = (a.config[id] ?? {}) as Partial<MAgentConfig>;
     a.config[id] = { ...d.config[id], ...c, limits: { ...d.config[id].limits, ...(c.limits ?? {}) }, forbidden: c.forbidden ?? d.config[id].forbidden, examples: c.examples ?? [] };
@@ -164,7 +159,6 @@ export function withinHours(s: MockState, a: MAgents = readAgents(s)) {
 /** Modo que vale agora para o agente (fora do horário pode ser outro). */
 export function effectiveMode(s: MockState, id: MAgentId, a: MAgents = readAgents(s)): { mode: MAgentMode; outOfHours: boolean } {
   const c = a.config[id];
-  if (id === "FORNECEDORES") return { mode: "RASCUNHO", outOfHours: false };
   const out = a.hours.enabled && c.outMode !== null && !withinHours(s, a);
   return { mode: out ? (c.outMode as MAgentMode) : c.mode, outOfHours: out };
 }
@@ -176,12 +170,10 @@ export function setAgentOn(s: MockState, id: MAgentId, on: boolean) {
   audit(s, on ? "agente.ligar" : "agente.desligar", "Agente", AGENTS[id].name);
 }
 export function setAgentMode(s: MockState, id: MAgentId, mode: MAgentMode) {
-  if (id === "FORNECEDORES") fail("O agente de Fornecedores trabalha sempre em rascunho.");
   agents(s).config[id].mode = mode;
   audit(s, "agente.modo", "Agente", `${AGENTS[id].name}: ${MODE_LABEL[mode]}`);
 }
 export function setOutMode(s: MockState, id: MAgentId, mode: MAgentMode | null) {
-  if (id === "FORNECEDORES") fail("O agente de Fornecedores trabalha sempre em rascunho.");
   agents(s).config[id].outMode = mode;
   audit(s, "agente.modo_fora", "Agente", `${AGENTS[id].name}: fora do horário ${mode ? MODE_LABEL[mode] : "igual ao normal"}`);
 }
@@ -192,7 +184,7 @@ export function setPaused(s: MockState, paused: boolean) {
   audit(s, paused ? "agente.pausar_todos" : "agente.retomar_todos", "Agentes", paused ? "Todos os agentes pausados: as conversas vão para a equipe." : "Agentes retomados.");
 }
 export function setRouting(s: MockState, topic: MTopic, id: MAgentId) {
-  if (!CUSTOMER_AGENTS.includes(id)) fail("O agente de Fornecedores não fala com clientes.");
+  if (!CUSTOMER_AGENTS.includes(id)) fail("Esse agente não atende clientes.");
   agents(s).routing[topic] = id;
   audit(s, "agente.assunto", "Agentes", `${TOPIC_LABEL[topic].name} → ${AGENTS[id].name}`);
 }
@@ -597,7 +589,7 @@ function compose(s: MockState, c: MLabConversation, text: string, intent: string
   return null;
 }
 
-/** Anota quem respondeu, aplica o modo do agente, lembra o produto e chama o agente de Fornecedores se preciso. */
+/** Anota quem respondeu, aplica o modo do agente e lembra o produto citado. */
 function finish(s: MockState, c: MLabConversation, m: MMessage, agent: MAgentId, prev: MAgentId | null, route: string, intent: string) {
   const ag = agents(s);
   const cfg = ag.config;
@@ -636,26 +628,6 @@ function finish(s: MockState, c: MLabConversation, m: MMessage, agent: MAgentId,
   }
   audit(s, "agente.responder", "Laboratório", `${AGENTS[agent].name}${m.transferredFrom ? ` (transferido de ${AGENTS[m.transferredFrom].name})` : ""}: ${AGENT_INTENT_LABEL[intent] ?? intent}${mode === "RASCUNHO" ? " — rascunho" : ""}`, "AI");
 
-  // estoque no mínimo: o agente de Fornecedores escreve um rascunho de reposição
-  const p = s.products.find((x) => x.id === (hit.kind === "EXATO" ? hit.product.id : null));
-  if (p && p.tracksStock && p.quantity <= p.minQuantity && cfg.FORNECEDORES.on) {
-    const pending = s.approvals.some((x) => x.actionType === "RASCUNHO_FORNECEDOR" && x.state === "PENDENTE" && x.payload.productId === p.id);
-    if (!pending) {
-      const purchase = [...s.purchases].reverse().find((pu) => pu.items.some((i) => i.productId === p.id));
-      const supplier = s.suppliers.find((x) => x.id === purchase?.supplierId)?.name ?? "fornecedor";
-      const qty = Math.max(p.minQuantity * 2 - p.quantity, p.minQuantity, 1);
-      requestApproval(s, {
-        actionType: "RASCUNHO_FORNECEDOR",
-        summary: `Reposição de ${p.name} (${p.sku}) — estoque ${p.quantity}, mínimo ${p.minQuantity}`,
-        payload: {
-          productId: p.id,
-          text: `Olá, ${supplier}! Precisamos repor o ${p.name} (SKU ${p.sku}). Estoque atual: ${p.quantity}; mínimo: ${p.minQuantity}. Podem nos enviar preço e prazo para ${qty} unidade(s)? Obrigado, ${storeName(s)}.`,
-        },
-        reason: "Estoque no mínimo ou abaixo. O agente de Fornecedores só escreve o rascunho; nada é enviado.",
-        requestedByType: "AI",
-      });
-    }
-  }
 }
 
 function toHuman(s: MockState, c: MLabConversation, reason: string) {
@@ -711,7 +683,6 @@ export function agentStats(s: MockState): Record<MAgentId, Quality> {
       }
     }
   for (const id of AGENT_ORDER) out[id].okRate = out[id].evaluated ? out[id].ok / out[id].evaluated : null;
-  out.FORNECEDORES.drafts = s.approvals.filter((a) => a.actionType === "RASCUNHO_FORNECEDOR" && a.state === "PENDENTE").length;
   return out;
 }
 
@@ -746,14 +717,6 @@ export function readiness(s: MockState, id: MAgentId): ReadyItem[] {
         { label: "Consulta de pedido liberada", ok: s.rules["ai.answerOrderStatus"] !== "false", fix: cfgRules },
         { label: "Clientes com e-mail (para conferir pedidos)", ok: s.customers.some((c) => !!c.email), fix: { label: "Abrir clientes", href: `${B}/crm` } },
       ];
-    case "FORNECEDORES": {
-      const withMin = s.products.filter((p) => p.active && p.tracksStock && p.minQuantity > 0).length;
-      const tracked = s.products.filter((p) => p.active && p.tracksStock).length;
-      return [
-        { label: "Fornecedores cadastrados", ok: s.suppliers.length > 0, detail: `${s.suppliers.length} fornecedor(es)`, fix: { label: "Abrir compras", href: `${B}/inventario?tab=compras` } },
-        { label: "Estoque mínimo nos produtos", ok: withMin === tracked && tracked > 0, detail: `${withMin} de ${tracked} produtos com mínimo`, fix: { label: "Abrir estoque", href: `${B}/inventario?tab=produtos` } },
-      ];
-    }
   }
 }
 
@@ -765,7 +728,6 @@ const PROMOTE_AT = 10;
 export function suggestion(s: MockState, id: MAgentId): Suggestion {
   const a = readAgents(s);
   const cfg = a.config[id];
-  if (id === "FORNECEDORES") return { kind: "OK", text: "Trabalha sempre em rascunho: você aprova cada pedido ao fornecedor." };
   const ready = readiness(s, id);
   const missing = ready.filter((r) => !r.ok);
   const q = agentStats(s)[id];
@@ -789,7 +751,7 @@ export function weekSummary(s: MockState) {
   const since = Date.now() - 7 * DAY;
   const convs = a.lab.filter((c) => new Date(c.createdAt).getTime() >= since && c.messages.some((m) => m.author === "AI" || m.author === "SYSTEM"));
   const handed = (c: MLabConversation) => c.status !== "AI" || c.messages.some((m) => m.author === "SYSTEM" && m.content.startsWith("Encaminhado"));
-  const agentTypes = ["RESPOSTA_RASCUNHO", "RASCUNHO_FORNECEDOR", "ENCAMINHADO_HUMANO", "TROCA_DEVOLUCAO"];
+  const agentTypes = ["RESPOSTA_RASCUNHO", "ENCAMINHADO_HUMANO", "TROCA_DEVOLUCAO"];
   return {
     total: convs.length,
     semPessoa: convs.filter((c) => !handed(c)).length,

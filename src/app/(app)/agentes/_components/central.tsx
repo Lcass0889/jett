@@ -36,7 +36,7 @@ export function Central({ d, onTest }: { d: Data; onTest: () => void }) {
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-ink-2">
-            <strong className="text-ink">{active} de 4</strong> agentes ligados. As mudanças valem a partir da próxima mensagem.
+            <strong className="text-ink">{active} de {AGENT_IDS.length}</strong> agentes ligados. As mudanças valem a partir da próxima mensagem.
           </p>
           <span className="flex flex-wrap gap-2">
             <Button variant="secondary" icon={<Play className="size-4" />} onClick={onTest}>
@@ -132,7 +132,7 @@ function AgentCard({ d, id }: { d: Data; id: AgentId }) {
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base font-semibold text-ink">{a.name}</h2>
               <Badge tone={!cfg.on ? "neutral" : ag.paused ? "danger" : "success"}>{!cfg.on ? "Desligado" : ag.paused ? "Pausado" : "Ligado"}</Badge>
-              {cfg.on && id !== "FORNECEDORES" && (
+              {cfg.on && (
                 <Badge tone="info" withIcon={false}>
                   {MODE_LABEL[eff.mode]}
                   {eff.outOfHours ? " · fora do horário" : ""}
@@ -167,7 +167,7 @@ function AgentCard({ d, id }: { d: Data; id: AgentId }) {
         <div className={cx("flex flex-wrap items-start gap-2 rounded-lg border px-3 py-2 text-[13px]", S.tone)}>
           <S.Icon className="mt-0.5 size-4 shrink-0" aria-hidden />
           <p className="min-w-0 flex-1 basis-48 text-ink-2">{sug.text}</p>
-          {sug.to && cfg.on && d.perms.edit && id !== "FORNECEDORES" && (
+          {sug.to && cfg.on && d.perms.edit && (
             <Button size="sm" variant="secondary" className="shrink-0" loading={pending} onClick={() => cmd({ type: "mode", agent: id, mode: sug.to! }, `${a.name}: ${MODE_LABEL[sug.to!]}.`)}>
               {sug.to === "AUTO" ? "Passar para automático" : "Voltar para rascunho"}
             </Button>
@@ -176,14 +176,8 @@ function AgentCard({ d, id }: { d: Data; id: AgentId }) {
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-2 pt-3">
           <p className="text-xs text-ink-3">
-            {id === "FORNECEDORES" ? (
-              <>{st.drafts} rascunho(s) de reposição aguardando</>
-            ) : (
-              <>
-                {st.sent} resposta(s) enviada(s) · {st.drafts} aguardando
-                {st.evaluated ? ` · ${Math.round((100 * st.ok) / st.evaluated)}% aprovadas sem edição (${st.evaluated})` : ""}
-              </>
-            )}
+            {st.sent} resposta(s) enviada(s) · {st.drafts} aguardando
+            {st.evaluated ? ` · ${Math.round((100 * st.ok) / st.evaluated)}% aprovadas sem edição (${st.evaluated})` : ""}
           </p>
           <span className="flex gap-1.5">
             {d.perms.edit ? (

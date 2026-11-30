@@ -6,7 +6,7 @@ import { APPROVAL_TYPE_LABEL } from "@/lib/constants";
 import { maxDiscountPct } from "./settings";
 
 export type ApprovalInput = {
-  actionType: "DESCONTO_EXCECIONAL" | "ENVIO_EMAIL" | "ENVIO_CAMPANHA" | "AJUSTE_ESTOQUE" | "DEVOLUCAO" | "RESPOSTA_RASCUNHO" | "RASCUNHO_FORNECEDOR";
+  actionType: "DESCONTO_EXCECIONAL" | "ENVIO_EMAIL" | "ENVIO_CAMPANHA" | "AJUSTE_ESTOQUE" | "DEVOLUCAO" | "RESPOSTA_RASCUNHO";
   payload: Record<string, unknown>;
   reason: string;
   version?: number;
@@ -96,10 +96,8 @@ export async function reviewApproval(ctx: Ctx, id: string, approve: boolean, not
 
 async function execute(ctx: Ctx, type: string, p: Record<string, unknown>, note?: string): Promise<string> {
   if (type === "RESPOSTA_RASCUNHO") return publishDraftReply(ctx, p, note);
-  if (type === "RASCUNHO_FORNECEDOR") {
-    const text = (note ?? "").trim() || String(p.text ?? "");
-    return `Rascunho liberado para envio manual ao fornecedor${p.supplierName ? ` ${String(p.supplierName)}` : ""} (nada foi enviado pelo sistema): “${text.slice(0, 400)}”`;
-  }
+  // itens antigos do agente de Fornecedores (removido): só fecham, nada é enviado nem guardado para fornecedor
+  if (type === "RASCUNHO_FORNECEDOR") return "Item antigo arquivado. O Jett não trabalha mais com rascunhos para fornecedor; nada foi enviado.";
   if (type === "DESCONTO_EXCECIONAL") {
     const pct = Number(p.pct);
     const limit = await maxDiscountPct(ctx.orgId, ctx.role);

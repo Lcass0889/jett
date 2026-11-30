@@ -1,11 +1,12 @@
 /**
- * Agentes da loja (Atendimento, Vendas, Pós-venda, Fornecedores): configuração, rótulos e regras puras.
+ * Agentes da loja (Atendimento, Vendas, Pós-venda): configuração, rótulos e regras puras.
+ * O Jett não tem agente de fornecedores: nunca escreve, anota nem envia nada para fornecedor.
  * Compartilhado entre o servidor (motor e API) e as telas. Nada aqui acessa banco.
  */
 import { z } from "zod";
 import { normalize } from "./ai-intents";
 
-export const AGENT_IDS = ["ATENDIMENTO", "VENDAS", "POS_VENDA", "FORNECEDORES"] as const;
+export const AGENT_IDS = ["ATENDIMENTO", "VENDAS", "POS_VENDA"] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
 /** Agentes que falam com clientes (podem receber assuntos). */
 export const CUSTOMER_AGENTS: AgentId[] = ["ATENDIMENTO", "VENDAS", "POS_VENDA"];
@@ -37,12 +38,6 @@ export const AGENTS: Record<AgentId, { name: string; role: string; color: string
     role: "Consulta pedidos (só para cliente verificado) e recebe pedidos de troca, devolução e reembolso, que sempre vão para uma pessoa decidir.",
     color: "#7C3AED",
     soft: "#F1EAFE",
-  },
-  FORNECEDORES: {
-    name: "Fornecedores",
-    role: "Quando um produto chega ao estoque mínimo, escreve um rascunho de pedido de reposição para o fornecedor. Nunca envia nada sozinho.",
-    color: "#B45309",
-    soft: "#FDF3E4",
   },
 };
 
@@ -105,7 +100,6 @@ export const agentsSettingsSchema = z.object({
       ATENDIMENTO: agentConfigSchema("AUTO", "Cordial, objetivo e transparente. Frases curtas, sem gírias.").prefault({}),
       VENDAS: agentConfigSchema("AUTO", "Animado sem exagero. Nunca pressiona o cliente a comprar.", ["garanto", "última unidade"]).prefault({}),
       POS_VENDA: agentConfigSchema("AUTO", "Calmo e acolhedor. Reconhece o problema antes de explicar o próximo passo.").prefault({}),
-      FORNECEDORES: agentConfigSchema("RASCUNHO", "Profissional e direto, como um e-mail de compras.").prefault({}),
     })
     .prefault({}),
   paused: z.boolean().default(false),
@@ -159,7 +153,6 @@ export function withinHours(a: AgentsSettings, tz: string, simulate: HoursSimula
 
 /** Modo que vale agora para o agente (fora do horário pode ser outro). */
 export function effectiveMode(a: AgentsSettings, id: AgentId, tz: string, simulate: HoursSimulation = "AGORA"): { mode: AgentMode; outOfHours: boolean } {
-  if (id === "FORNECEDORES") return { mode: "RASCUNHO", outOfHours: false };
   const c = a.config[id];
   const out = a.hours.enabled && c.outMode !== null && !withinHours(a, tz, simulate);
   return { mode: out ? (c.outMode as AgentMode) : c.mode, outOfHours: out };

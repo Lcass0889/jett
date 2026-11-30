@@ -387,7 +387,6 @@ function LabNotes({ d, conv, m, agent }: { d: Data; conv: Any; m: Any; agent: Ag
         </div>
       )}
       {fixed &&
-        agent !== "FORNECEDORES" &&
         (saved ? (
           <p className="mt-1.5 text-[11px] font-medium text-ok">
             Virou exemplo do agente {AGENTS[agent].name}.{" "}

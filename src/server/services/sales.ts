@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { supplierRestockCheckSafe } from "../agents/restock";
 import { Prisma } from "@prisma/client";
 import { prisma, type Tx } from "../db";
 import { assertCan, type Ctx } from "../context";
@@ -146,8 +145,6 @@ export async function confirmOrder(ctx: Ctx, orderId: string, opts: { at?: Date 
   const res = await prisma.$transaction((tx) => confirmOrderTx(tx, ctx, orderId, at));
   if (res.productIds.length) {
     await recomputeProductsSafe(ctx.orgId, res.productIds);
-    // agente de Fornecedores: rascunho de reposição para o que chegou ao mínimo (nunca envia nada)
-    await supplierRestockCheckSafe(ctx.orgId, res.productIds);
   }
   return { order: res.order, already: res.already };
 }
@@ -225,8 +222,6 @@ export async function createAndConfirmOrder(ctx: Ctx, raw: z.input<typeof orderI
   });
   if (res.productIds.length) {
     await recomputeProductsSafe(ctx.orgId, res.productIds);
-    // agente de Fornecedores: rascunho de reposição para o que chegou ao mínimo (nunca envia nada)
-    await supplierRestockCheckSafe(ctx.orgId, res.productIds);
   }
   return { order: res.order, approvalId: res.approvalId, confirmed: res.confirmed };
 }
@@ -313,8 +308,6 @@ export async function registerReceipt(ctx: Ctx, orderId: string, raw: z.input<ty
   });
   if (res.productIds.length) {
     await recomputeProductsSafe(ctx.orgId, res.productIds);
-    // agente de Fornecedores: rascunho de reposição para o que chegou ao mínimo (nunca envia nada)
-    await supplierRestockCheckSafe(ctx.orgId, res.productIds);
   }
   return res;
 }

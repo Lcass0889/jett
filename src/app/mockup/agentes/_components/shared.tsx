@@ -1,12 +1,12 @@
 "use client";
 
-import { MessagesSquare, PackageCheck, ShoppingCart, Truck, type LucideIcon } from "lucide-react";
+import { MessagesSquare, PackageCheck, ShoppingCart, type LucideIcon } from "lucide-react";
 import { cx } from "@/components/ui";
 import { formatDateTime } from "@/lib/dates";
 import { AGENTS } from "@/mockup/agents";
 import type { MAgentId } from "@/mockup/types";
 
-export const ICON: Record<MAgentId, LucideIcon> = { ATENDIMENTO: MessagesSquare, VENDAS: ShoppingCart, POS_VENDA: PackageCheck, FORNECEDORES: Truck };
+export const ICON: Record<MAgentId, LucideIcon> = { ATENDIMENTO: MessagesSquare, VENDAS: ShoppingCart, POS_VENDA: PackageCheck };
 export const hm = (iso: string) => formatDateTime(iso).slice(11).trim();
 
 export function AgentChip({ id, small }: { id: MAgentId; small?: boolean }) {

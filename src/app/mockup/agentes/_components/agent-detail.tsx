@@ -45,7 +45,7 @@ function sections(id: MAgentId, hasLimits: boolean) {
     { id: "jeito", label: "Jeito de falar" },
     ...(talks ? [{ id: "pessoa", label: "Quando chamar uma pessoa" }] : []),
     ...(hasLimits ? [{ id: "limites", label: "Limites" }] : []),
-    { id: "recentes", label: id === "FORNECEDORES" ? "Rascunhos recentes" : "Respostas recentes" },
+    { id: "recentes", label: "Respostas recentes" },
   ];
 }
 const scrollTo = (sid: string) => document.getElementById(sid)?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -134,15 +134,6 @@ function ComoResponde({ id }: { id: MAgentId }) {
   const cfg = ag.config[id];
   const a = AGENTS[id];
   const sug = suggestion(state, id);
-  if (id === "FORNECEDORES")
-    return (
-      <Card id="responde" className="scroll-mt-24">
-        <CardHeader title="Como responde" />
-        <CardBody>
-          <p className="text-sm text-ink-2">Sempre em rascunho. Quando um produto chega ao estoque mínimo, ele escreve o pedido de reposição e o rascunho vai para Aprovações. Ninguém recebe nada até alguém da equipe revisar e enviar.</p>
-        </CardBody>
-      </Card>
-    );
   return (
     <Card id="responde" className="scroll-mt-24">
       <CardHeader title="Como responde" subtitle="Vale a partir da próxima mensagem do cliente." />
@@ -429,90 +420,86 @@ function JeitoDeFalar({ id }: { id: MAgentId }) {
       <CardBody className="space-y-5">
         <ToneForm key={cfg.tone} id={id} saved={cfg.tone} />
 
-        {id !== "FORNECEDORES" && (
-          <div className="space-y-2 border-t border-line-2 pt-4">
-            <p className="text-sm font-semibold text-ink">Frases que ele nunca usa</p>
-            <p className="text-[13px] text-ink-2">Se uma resposta tiver uma delas, ela não é enviada: vira rascunho para alguém revisar.</p>
-            <TagList label="Frases proibidas" items={cfg.forbidden} onRemove={(x) => run((d) => setForbidden(d, id, cfg.forbidden.filter((f) => f !== x)), "Frase removida.")} />
-            <form
-              className="flex gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (phrase.trim().length < 3) return;
-                if (run((d) => (setForbidden(d, id, [...cfg.forbidden, phrase]), true), "Frase adicionada.")) setPhrase("");
-              }}
-            >
-              <Input aria-label="Nova frase proibida" placeholder="Ex.: sem problemas, garanto" value={phrase} onChange={(e) => setPhrase(e.target.value)} maxLength={60} />
-              <Button size="sm" variant="secondary" type="submit" icon={<Plus className="size-4" />} disabled={phrase.trim().length < 3}>
-                Adicionar
-              </Button>
-            </form>
-          </div>
-        )}
+        <div className="space-y-2 border-t border-line-2 pt-4">
+          <p className="text-sm font-semibold text-ink">Frases que ele nunca usa</p>
+          <p className="text-[13px] text-ink-2">Se uma resposta tiver uma delas, ela não é enviada: vira rascunho para alguém revisar.</p>
+          <TagList label="Frases proibidas" items={cfg.forbidden} onRemove={(x) => run((d) => setForbidden(d, id, cfg.forbidden.filter((f) => f !== x)), "Frase removida.")} />
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (phrase.trim().length < 3) return;
+              if (run((d) => (setForbidden(d, id, [...cfg.forbidden, phrase]), true), "Frase adicionada.")) setPhrase("");
+            }}
+          >
+            <Input aria-label="Nova frase proibida" placeholder="Ex.: sem problemas, garanto" value={phrase} onChange={(e) => setPhrase(e.target.value)} maxLength={60} />
+            <Button size="sm" variant="secondary" type="submit" icon={<Plus className="size-4" />} disabled={phrase.trim().length < 3}>
+              Adicionar
+            </Button>
+          </form>
+        </div>
 
-        {id !== "FORNECEDORES" && (
-          <div className="space-y-3 border-t border-line-2 pt-4">
-            <div>
-              <p className="text-sm font-semibold text-ink">Respostas de exemplo</p>
-              <p className="text-[13px] text-ink-2">Quando um cliente perguntar algo parecido, ele responde assim. Vale para entrega, pagamento, horário, troca e dúvidas gerais; preço, estoque e pedidos vêm sempre do cadastro.</p>
-            </div>
-            {cfg.examples.length ? (
+        <div className="space-y-3 border-t border-line-2 pt-4">
+          <div>
+            <p className="text-sm font-semibold text-ink">Respostas de exemplo</p>
+            <p className="text-[13px] text-ink-2">Quando um cliente perguntar algo parecido, ele responde assim. Vale para entrega, pagamento, horário, troca e dúvidas gerais; preço, estoque e pedidos vêm sempre do cadastro.</p>
+          </div>
+          {cfg.examples.length ? (
+            <ul className="space-y-2">
+              {cfg.examples.map((ex) => (
+                <li key={ex.id} className="rounded-xl border border-line px-3 py-2.5 text-[13px]">
+                  <div className="flex items-start gap-2">
+                    <p className="min-w-0 flex-1 font-medium text-ink">“{ex.question}”</p>
+                    {ex.origin === "CORRECAO" && <Badge tone="info" withIcon={false}>da correção</Badge>}
+                    <button type="button" onClick={() => run((d) => removeExample(d, id, ex.id), "Exemplo removido.")} className="grid size-6 shrink-0 place-items-center rounded-md text-ink-3 hover:bg-canvas hover:text-ink" aria-label="Remover exemplo">
+                      <X className="size-3.5" aria-hidden />
+                    </button>
+                  </div>
+                  <p className="mt-1 text-ink-2">{ex.answer}</p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-[13px] text-ink-3">Nenhum exemplo ainda.</p>
+          )}
+
+          {corrections.length > 0 && (
+            <div className="rounded-xl border border-dashed border-line px-3 py-2.5">
+              <p className="mb-1.5 text-[13px] font-semibold text-ink-2">Correções do laboratório</p>
               <ul className="space-y-2">
-                {cfg.examples.map((ex) => (
-                  <li key={ex.id} className="rounded-xl border border-line px-3 py-2.5 text-[13px]">
-                    <div className="flex items-start gap-2">
-                      <p className="min-w-0 flex-1 font-medium text-ink">“{ex.question}”</p>
-                      {ex.origin === "CORRECAO" && <Badge tone="info" withIcon={false}>da correção</Badge>}
-                      <button type="button" onClick={() => run((d) => removeExample(d, id, ex.id), "Exemplo removido.")} className="grid size-6 shrink-0 place-items-center rounded-md text-ink-3 hover:bg-canvas hover:text-ink" aria-label="Remover exemplo">
-                        <X className="size-3.5" aria-hidden />
-                      </button>
-                    </div>
-                    <p className="mt-1 text-ink-2">{ex.answer}</p>
+                {corrections.slice(0, 4).map((x) => (
+                  <li key={x.msgId} className="flex items-start gap-2 text-[13px]">
+                    <p className="min-w-0 flex-1 text-ink-2">
+                      <span className="font-medium text-ink">“{x.question}”</span> → {x.answer}
+                    </p>
+                    <Button size="sm" variant="ghost" className="shrink-0" onClick={() => run((d) => exampleFromCorrection(d, x.labId, x.msgId), "Correção salva como exemplo.")}>
+                      Usar
+                    </Button>
                   </li>
                 ))}
               </ul>
-            ) : (
-              <p className="text-[13px] text-ink-3">Nenhum exemplo ainda.</p>
-            )}
+            </div>
+          )}
 
-            {corrections.length > 0 && (
-              <div className="rounded-xl border border-dashed border-line px-3 py-2.5">
-                <p className="mb-1.5 text-[13px] font-semibold text-ink-2">Correções do laboratório</p>
-                <ul className="space-y-2">
-                  {corrections.slice(0, 4).map((x) => (
-                    <li key={x.msgId} className="flex items-start gap-2 text-[13px]">
-                      <p className="min-w-0 flex-1 text-ink-2">
-                        <span className="font-medium text-ink">“{x.question}”</span> → {x.answer}
-                      </p>
-                      <Button size="sm" variant="ghost" className="shrink-0" onClick={() => run((d) => exampleFromCorrection(d, x.labId, x.msgId), "Correção salva como exemplo.")}>
-                        Usar
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            <form
-              className="space-y-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (run((d) => (addExample(d, id, q, ans), true), "Exemplo adicionado.")) {
-                  setQ("");
-                  setAns("");
-                }
-              }}
-            >
-              <Input aria-label="Pergunta do cliente" placeholder="Pergunta do cliente" value={q} onChange={(e) => setQ(e.target.value)} maxLength={300} />
-              <Textarea aria-label="Resposta do agente" placeholder="Como o agente deve responder" rows={2} value={ans} onChange={(e) => setAns(e.target.value)} maxLength={1000} />
-              <div className="flex justify-end">
-                <Button size="sm" variant="secondary" type="submit" icon={<Plus className="size-4" />} disabled={q.trim().length < 3 || ans.trim().length < 3}>
-                  Adicionar exemplo
-                </Button>
-              </div>
-            </form>
-          </div>
-        )}
+          <form
+            className="space-y-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (run((d) => (addExample(d, id, q, ans), true), "Exemplo adicionado.")) {
+                setQ("");
+                setAns("");
+              }
+            }}
+          >
+            <Input aria-label="Pergunta do cliente" placeholder="Pergunta do cliente" value={q} onChange={(e) => setQ(e.target.value)} maxLength={300} />
+            <Textarea aria-label="Resposta do agente" placeholder="Como o agente deve responder" rows={2} value={ans} onChange={(e) => setAns(e.target.value)} maxLength={1000} />
+            <div className="flex justify-end">
+              <Button size="sm" variant="secondary" type="submit" icon={<Plus className="size-4" />} disabled={q.trim().length < 3 || ans.trim().length < 3}>
+                Adicionar exemplo
+              </Button>
+            </div>
+          </form>
+        </div>
       </CardBody>
     </Card>
   );
@@ -599,28 +586,6 @@ function Recentes({ id }: { id: MAgentId }) {
   const { state } = useMock();
   const ag = readAgents(state);
   const st = agentStats(state)[id];
-  if (id === "FORNECEDORES") {
-    const drafts = state.approvals.filter((x) => x.actionType === "RASCUNHO_FORNECEDOR").slice(0, 5);
-    return (
-      <Card id="recentes" className="scroll-mt-24">
-        <CardHeader title="Rascunhos recentes" />
-        {drafts.length ? (
-          <ul className="divide-y divide-line-2 border-t border-line-2">
-            {drafts.map((d) => (
-              <li key={d.id} className="flex items-center gap-3 px-5 py-3 text-sm">
-                <p className="min-w-0 flex-1 truncate text-ink">{d.summary}</p>
-                <Badge tone={d.state === "PENDENTE" ? "warning" : d.state === "REJEITADA" ? "neutral" : "success"}>{d.state === "PENDENTE" ? "Aguardando" : d.state === "REJEITADA" ? "Descartado" : "Liberado"}</Badge>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <CardBody>
-            <EmptyState title="Nenhum rascunho ainda" description="Ele escreve um quando um produto chega ao estoque mínimo." />
-          </CardBody>
-        )}
-      </Card>
-    );
-  }
   const msgs = ag.lab
     .flatMap((c) => c.messages.map((m, i) => ({ c, m, q: [...c.messages.slice(0, i)].reverse().find((x) => x.author === "CUSTOMER")?.content })))
     .filter(({ m }) => m.author === "AI" && m.agent === id)

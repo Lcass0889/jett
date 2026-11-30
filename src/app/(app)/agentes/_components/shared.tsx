@@ -3,7 +3,7 @@
 import { usePathname, useSearchParams } from "next/navigation";
 import { useNavRouter } from "@/components/shell/nav-progress";
 import { useCallback } from "react";
-import { MessagesSquare, PackageCheck, ShoppingCart, Truck, type LucideIcon } from "lucide-react";
+import { MessagesSquare, PackageCheck, ShoppingCart, type LucideIcon } from "lucide-react";
 import { cx } from "@/components/ui";
 import { api, useAction } from "@/lib/api";
 import { formatDateTime } from "@/lib/dates";
@@ -14,7 +14,7 @@ import type { AgentsPageData } from "@/server/agents/insights";
 /** Dados da página já serializados (datas viram texto). */
 export type Data = AgentsPageData;
 
-export const ICON: Record<AgentId, LucideIcon> = { ATENDIMENTO: MessagesSquare, VENDAS: ShoppingCart, POS_VENDA: PackageCheck, FORNECEDORES: Truck };
+export const ICON: Record<AgentId, LucideIcon> = { ATENDIMENTO: MessagesSquare, VENDAS: ShoppingCart, POS_VENDA: PackageCheck };
 export const hm = (iso: string | Date) => formatDateTime(iso).slice(11).trim();
 
 /** Um comando da Central (/api/agents), com aviso de sucesso e atualização da página. */

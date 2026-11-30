@@ -12,7 +12,7 @@ const FEATURES = [
   { icon: MessagesSquare, title: "Atendimento com IA", text: "Chat no site da loja que responde preço, estoque, prazo e pedido com os dados reais. Quando não sabe, chama uma pessoa." },
   { icon: Bot, title: "Agentes da loja", text: "Atendimento, Vendas e Pós-venda, cada um com seu jeito de falar, limites de desconto e horário. Você testa tudo antes no laboratório." },
   { icon: ShoppingCart, title: "Vendas e clientes", text: "Pedidos, orçamentos e histórico de cada cliente no mesmo lugar, com e-mails que só saem depois de aprovados." },
-  { icon: Boxes, title: "Estoque que avisa", text: "Mostra o que está parado, o que vai faltar e prepara o pedido de reposição para o fornecedor." },
+  { icon: Boxes, title: "Estoque que avisa", text: "Mostra o que está parado, o que vai faltar e quanto vale a pena comprar." },
 ];
 
 const money = (c: number) => formatBRL(c).replace(",00", "");

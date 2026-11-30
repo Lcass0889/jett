@@ -160,7 +160,7 @@ export type MMessage = {
 
 // ------------------------------------------------------------------ agentes (demonstração)
 
-export type MAgentId = "VENDAS" | "ATENDIMENTO" | "POS_VENDA" | "FORNECEDORES";
+export type MAgentId = "VENDAS" | "ATENDIMENTO" | "POS_VENDA";
 /** AUTO: envia; RASCUNHO: espera aprovação; HUMANO: passa direto para uma pessoa da loja. */
 export type MAgentMode = "AUTO" | "RASCUNHO" | "HUMANO";
 

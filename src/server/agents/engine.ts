@@ -30,7 +30,6 @@ import {
 } from "@/lib/agents";
 import { getAgents } from "./config";
 import { planAllowsAgents } from "../billing/service";
-import { supplierRestockCheckSafe } from "./restock";
 
 export type AgentTurn = CustomerTurnResult & { meta: AgentMessageMeta };
 type Conv = { id: string; customerId: string | null; verifiedCustomer: boolean };
@@ -213,9 +212,6 @@ export async function agentRespond(orgId: string, conv: Conv, text: string, opts
     return { ...toHuman(reason, meta), intent, injection: turn.injection };
   }
   if (mode === "RASCUNHO") meta.draft = "PENDENTE";
-
-  // estoque no mínimo: o agente de Fornecedores escreve um rascunho de reposição
-  if (named) await supplierRestockCheckSafe(orgId, [named.id]);
 
   return { ...turn, intent, meta };
 }

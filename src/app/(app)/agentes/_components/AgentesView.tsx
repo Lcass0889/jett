@@ -25,7 +25,7 @@ export function AgentesView({ tab, agent, d, labs, conv, pendingCount }: { tab: 
     <div className="mx-auto max-w-[1400px]">
       <PageHeader
         title="Agentes"
-        subtitle="Quatro agentes dividem o atendimento da loja. Aqui você vê se cada um está pronto, escolhe como responde e testa tudo no laboratório antes de colocar para clientes."
+        subtitle="Três agentes dividem o atendimento da loja. Aqui você vê se cada um está pronto, escolhe como responde e testa tudo no laboratório antes de colocar para clientes."
       />
       <Tabs
         className="mb-5"

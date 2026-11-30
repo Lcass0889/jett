@@ -310,10 +310,10 @@ export function KnowledgeTab() {
 const STATE_TONE: Record<MApproval["state"], Tone> = { PENDENTE: "warning", APROVADA: "info", REJEITADA: "neutral", EXECUTADA: "success", FALHOU: "danger" };
 
 /** Itens criados pelos agentes: texto editável e nome da ação de aprovar. */
-const LAB_TEXT_TYPES = ["RESPOSTA_RASCUNHO", "RASCUNHO_FORNECEDOR"];
+const LAB_TEXT_TYPES = ["RESPOSTA_RASCUNHO"];
 function approveLabel(a: MApproval) {
   if (a.actionType === "RESPOSTA_RASCUNHO") return "Aprovar e publicar";
-  if (a.actionType === "RASCUNHO_FORNECEDOR") return "Aprovar rascunho";
+  if (a.actionType === "RASCUNHO_FORNECEDOR") return "Arquivar"; // item antigo: o agente de Fornecedores foi removido
   if (typeof a.payload.labId === "string") return "Concluir";
   return "Aprovar";
 }
@@ -451,7 +451,7 @@ export function ApprovalsTab() {
             {decision.approve && decision.a.actionType === "RESPOSTA_RASCUNHO" ? (
               <Notice tone="info">O texto abaixo vai para o cliente na conversa de teste. Se você editar, a mensagem aparece como “Corrigida” e o texto original do agente fica guardado.</Notice>
             ) : decision.approve && decision.a.actionType === "RASCUNHO_FORNECEDOR" ? (
-              <Notice tone="info">Aprovar só libera o texto para você enviar pelo seu canal com o fornecedor. Nada é enviado pelo sistema.</Notice>
+              <Notice tone="neutral">Item antigo de um agente que foi removido. O Jett não trabalha mais com fornecedores: arquivar só fecha o item, nada é enviado.</Notice>
             ) : decision.approve && typeof decision.a.payload.labId === "string" ? (
               <Notice tone="info">Concluir registra a decisão. Se você escrever uma resposta, ela entra na conversa como mensagem da equipe. O sistema nunca faz reembolso nem concede desconto.</Notice>
             ) : decision.approve ? (
@@ -467,9 +467,7 @@ export function ApprovalsTab() {
                   ? "Motivo da rejeição"
                   : decision.a.actionType === "RESPOSTA_RASCUNHO"
                     ? "Texto que será publicado (pode editar)"
-                    : decision.a.actionType === "RASCUNHO_FORNECEDOR"
-                      ? "Texto para o fornecedor (pode editar)"
-                      : typeof decision.a.payload.labId === "string"
+                    : typeof decision.a.payload.labId === "string"
                         ? "Resposta ao cliente (opcional)"
                         : "Observação (opcional)"
               }

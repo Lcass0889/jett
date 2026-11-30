@@ -58,7 +58,6 @@ export async function agentsPageData(ctx: Ctx) {
     }
   }
   for (const id of AGENT_IDS) stats[id].okRate = stats[id].evaluated ? stats[id].ok / stats[id].evaluated : null;
-  stats.FORNECEDORES.drafts = await prisma.approvalRequest.count({ where: { organizationId: ctx.orgId, actionType: "RASCUNHO_FORNECEDOR", state: "PENDENTE" } });
 
   // pergunta do cliente antes de cada resposta (só para as que aparecem na tela)
   const questionOf = async (r: (typeof rows)[number]) =>
@@ -94,7 +93,6 @@ export async function agentsPageData(ctx: Ctx) {
     interests,
     recent: recentByAgent,
     corrections,
-    supplierDrafts: (await prisma.approvalRequest.findMany({ where: { organizationId: ctx.orgId, actionType: "RASCUNHO_FORNECEDOR" }, orderBy: { createdAt: "desc" }, take: 5 })).map((a) => ({ id: a.id, state: a.state, reason: a.reason, at: a.createdAt, payload: JSON.parse(a.payload) as Record<string, unknown> })),
     handoffKeywords: keywords,
     exchangeDays: rules["policy.exchangeDays"] ?? "7",
     perms: { edit: can(ctx.role, "settings:write"), rules: can(ctx.role, "rules:write"), approvals: can(ctx.role, "approvals:review") },
@@ -139,17 +137,6 @@ async function readiness(ctx: Ctx, a: AgentsSettings, id: AgentId, rules: Record
         { label: "Clientes com e-mail (para confirmar a identidade)", ok: withEmail > 0, detail: `${withEmail} clientes`, fix: { label: "Abrir clientes", href: "/crm" } },
       ];
     }
-    case "FORNECEDORES": {
-      const [suppliers, tracked, withMin] = await Promise.all([
-        prisma.supplier.count({ where: { organizationId: org } }),
-        prisma.product.count({ where: { organizationId: org, active: true, tracksStock: true } }),
-        prisma.product.count({ where: { organizationId: org, active: true, tracksStock: true, minQuantity: { gt: 0 } } }),
-      ]);
-      return [
-        { label: "Fornecedores cadastrados", ok: suppliers > 0, detail: `${suppliers} fornecedor(es)`, fix: { label: "Abrir compras", href: "/inventario?tab=compras" } },
-        { label: "Estoque mínimo nos produtos", ok: tracked > 0 && withMin === tracked, detail: `${withMin} de ${tracked} produtos com mínimo`, fix: { label: "Abrir estoque", href: "/inventario?tab=produtos" } },
-      ];
-    }
   }
 }
 
@@ -158,7 +145,6 @@ const PROMOTE_AT = 10;
 
 /** Sugestão de modo com base no que falta cadastrar e nas avaliações. */
 function suggestion(a: AgentsSettings, id: AgentId, q: Quality, ready: ReadyItem[]): Suggestion {
-  if (id === "FORNECEDORES") return { kind: "OK", text: "Trabalha sempre em rascunho: você aprova cada pedido ao fornecedor." };
   const mode = a.config[id].mode;
   const missing = ready.filter((r) => !r.ok);
   const pct = (x: number | null) => `${Math.round((x ?? 0) * 100)}%`;
@@ -184,7 +170,7 @@ async function weekSummary(orgId: string) {
     select: { status: true, handoffReason: true },
   });
   const handed = (c: { status: string; handoffReason: string | null }) => !!c.handoffReason || c.status === "WAITING_HUMAN" || c.status === "HUMAN";
-  const pendentes = await prisma.approvalRequest.count({ where: { organizationId: orgId, state: "PENDENTE", OR: [{ actionType: { in: ["RESPOSTA_RASCUNHO", "RASCUNHO_FORNECEDOR"] } }, { requestedByType: "AI" }] } });
+  const pendentes = await prisma.approvalRequest.count({ where: { organizationId: orgId, state: "PENDENTE", OR: [{ actionType: "RESPOSTA_RASCUNHO" }, { requestedByType: "AI" }] } });
   return { total: convs.length, semPessoa: convs.filter((c) => !handed(c)).length, comEquipe: convs.filter(handed).length, pendentes };
 }
 

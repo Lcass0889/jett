@@ -448,7 +448,7 @@ function payloadSummary(a: Any) {
 }
 
 /** Rascunhos escritos pelos agentes: o texto aparece no campo para revisar e editar antes de aprovar. */
-const DRAFT_TYPES = ["RESPOSTA_RASCUNHO", "RASCUNHO_FORNECEDOR"];
+const DRAFT_TYPES = ["RESPOSTA_RASCUNHO"];
 
 function ApprovalsTab({ rows, reviewer, filter, onFilter }: { rows: Any[]; reviewer: boolean; filter: string; onFilter: (v: string) => void }) {
   const { run, pending } = useAction();
@@ -563,7 +563,7 @@ function ApprovalsTab({ rows, reviewer, filter, onFilter }: { rows: Any[]; revie
               Voltar
             </Button>
             <Button variant={decision?.approve ? "primary" : "danger"} loading={pending} onClick={decide}>
-              {!decision?.approve ? "Rejeitar" : decision.a.actionType === "RESPOSTA_RASCUNHO" ? "Aprovar e publicar" : decision.a.actionType === "RASCUNHO_FORNECEDOR" ? "Liberar rascunho" : "Aprovar e executar"}
+              {!decision?.approve ? "Rejeitar" : decision.a.actionType === "RESPOSTA_RASCUNHO" ? "Aprovar e publicar" : decision.a.actionType === "RASCUNHO_FORNECEDOR" ? "Arquivar" : "Aprovar e executar"}
             </Button>
           </>
         }
@@ -574,7 +574,7 @@ function ApprovalsTab({ rows, reviewer, filter, onFilter }: { rows: Any[]; revie
             {decision.approve && decision.a.actionType === "RESPOSTA_RASCUNHO" ? (
               <Notice tone="info">A resposta vai para o cliente assim que você aprovar. Se editar o texto, a versão editada é publicada e a original fica registrada como correção.</Notice>
             ) : decision.approve && decision.a.actionType === "RASCUNHO_FORNECEDOR" ? (
-              <Notice tone="info">Nada é enviado pelo sistema: o rascunho fica liberado para alguém da equipe mandar ao fornecedor.</Notice>
+              <Notice tone="neutral">Item antigo de um agente que foi removido. O Jett não trabalha mais com fornecedores: arquivar só fecha o item, nada é enviado.</Notice>
             ) : !decision.approve && decision.a.actionType === "RESPOSTA_RASCUNHO" ? (
               <Notice tone="neutral">O cliente não vê a resposta e a conversa vai para uma pessoa da equipe.</Notice>
             ) : decision.approve ? (

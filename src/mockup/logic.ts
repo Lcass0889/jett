@@ -912,6 +912,7 @@ export function reviewApproval(s: MockState, id: string, approve: boolean, note?
   a.state = "APROVADA";
   try {
     if (typeof a.payload.labId === "string" || a.actionType === "RASCUNHO_FORNECEDOR") {
+      // RASCUNHO_FORNECEDOR: só itens antigos de demonstrações salvas (o agente foi removido)
       labOnApprove(s, a, note);
     } else if (a.actionType === "DESCONTO_EXCECIONAL") {
       const pct = Number(a.payload.pct);
@@ -966,10 +967,7 @@ function labOnApprove(s: MockState, a: MApproval, note?: string) {
     return;
   }
   if (a.actionType === "RASCUNHO_FORNECEDOR") {
-    const final = (note?.trim() || String(a.payload.text ?? "")).trim();
-    if (!final) throw new MockError("O texto para o fornecedor não pode ficar vazio.");
-    a.payload.text = final;
-    a.result = `Rascunho liberado para você enviar pelo seu canal com o fornecedor. Nenhum envio externo foi feito. “${final.length > 120 ? `${final.slice(0, 120)}…` : final}”`;
+    a.result = "Item antigo arquivado. O Jett não trabalha mais com rascunhos para fornecedor; nada foi enviado.";
     return;
   }
   // encaminhamento, troca/devolução e desconto: concluir; a resposta escrita entra na conversa como mensagem da equipe

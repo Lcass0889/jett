@@ -128,7 +128,7 @@ export const APPROVAL_TYPE_LABEL: Record<string, string> = {
   AJUSTE_ESTOQUE: "Ajuste de estoque",
   DEVOLUCAO: "Devolução",
   RESPOSTA_RASCUNHO: "Resposta em rascunho",
-  RASCUNHO_FORNECEDOR: "Rascunho para fornecedor",
+  RASCUNHO_FORNECEDOR: "Item antigo (agente de fornecedores removido)",
   ENCAMINHADO_HUMANO: "Encaminhado para pessoa",
   TROCA_DEVOLUCAO: "Troca / devolução / reembolso",
 };

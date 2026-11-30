@@ -31,7 +31,7 @@ export function Central({ onTest }: { onTest: () => void }) {
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-ink-2">
-            <strong className="text-ink">{active} de 4</strong> agentes ligados. As mudanças valem a partir da próxima mensagem.
+            <strong className="text-ink">{active} de {AGENT_ORDER.length}</strong> agentes ligados. As mudanças valem a partir da próxima mensagem.
           </p>
           <span className="flex flex-wrap gap-2">
             <Button variant="secondary" icon={<Play className="size-4" />} onClick={onTest}>
@@ -126,7 +126,7 @@ function AgentCard({ id }: { id: MAgentId }) {
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base font-semibold text-ink">{a.name}</h2>
               <Badge tone={!cfg.on ? "neutral" : ag.paused ? "danger" : "success"}>{!cfg.on ? "Desligado" : ag.paused ? "Pausado" : "Ligado"}</Badge>
-              {cfg.on && id !== "FORNECEDORES" && <Badge tone="info" withIcon={false}>{MODE_LABEL[eff.mode]}{eff.outOfHours ? " · fora do horário" : ""}</Badge>}
+              {cfg.on && <Badge tone="info" withIcon={false}>{MODE_LABEL[eff.mode]}{eff.outOfHours ? " · fora do horário" : ""}</Badge>}
             </div>
             <p className="mt-1 text-sm text-ink-2">{a.role}</p>
           </div>
@@ -163,14 +163,8 @@ function AgentCard({ id }: { id: MAgentId }) {
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-2 pt-3">
           <p className="text-xs text-ink-3">
-            {id === "FORNECEDORES" ? (
-              <>{st.drafts} rascunho(s) de reposição aguardando</>
-            ) : (
-              <>
-                {st.sent} resposta(s) enviada(s) · {st.drafts} aguardando
-                {st.evaluated ? ` · ${Math.round((100 * st.ok) / st.evaluated)}% aprovadas sem edição (${st.evaluated})` : ""}
-              </>
-            )}
+            {st.sent} resposta(s) enviada(s) · {st.drafts} aguardando
+            {st.evaluated ? ` · ${Math.round((100 * st.ok) / st.evaluated)}% aprovadas sem edição (${st.evaluated})` : ""}
           </p>
           <span className="flex gap-1.5">
             <Button size="sm" variant="ghost" onClick={() => run((d) => setAgentOn(d, id, !cfg.on), cfg.on ? `${a.name} desligado.` : `${a.name} ligado.`)}>

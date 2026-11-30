@@ -22,7 +22,6 @@ import { createEmailDraftTx } from "../services/mailx";
 import { getOrg } from "../services/settings";
 import { isLocked, syncSubscription } from "../billing/service";
 import { recomputeProductsSafe } from "../services/intelligence";
-import { supplierRestockCheckSafe } from "../agents/restock";
 import { hint, randomToken, seal, sealJson, sha256, unseal, unsealJson } from "./crypto";
 import { StoreApiError, cleanStoreUrl } from "./http";
 import { parseOptions, storeOptionsSchema, STORE_OPTION_LABEL, type StoreOptions } from "./options";
@@ -496,7 +495,6 @@ export async function ingestOrder(L: Loaded, ext: ExtOrder): Promise<{ result: I
   if (!draft) await shiftStoreSnapshot(L, lines, -1);
   if (res.productIds.length) {
     await recomputeProductsSafe(orgId, res.productIds);
-    await supplierRestockCheckSafe(orgId, res.productIds);
   }
   return { result: draft ? "RASCUNHO" : "CRIADO", orderId: res.order.id };
 }
