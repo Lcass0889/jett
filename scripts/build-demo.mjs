@@ -63,6 +63,10 @@ const js = await build({
   logLevel: "error",
 });
 let code = js.outputFiles[0].text.replace(/<\/script/gi, "<\\/script");
+// vídeos, pôsteres e ícones da página inicial (public/home) vão como arquivos ao lado da página publicada:
+// caminho relativo "home/…" em vez de "/home/…"
+code = code.replace(/(["'`(])\/home\//g, "$1home/");
+fs.cpSync(path.join(root, "public", "home"), path.join(out, "home"), { recursive: true });
 
 // ---------------------------------------------------------------- CSS (Tailwind v4)
 const cssFile = path.join(root, "src", "app", "globals.css");

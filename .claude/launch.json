@@ -39,6 +39,20 @@
       }
     },
     {
+      "name": "jett-home",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "next",
+        "dev",
+        "-p",
+        "3005"
+      ],
+      "port": 3005,
+      "env": {
+        "NEXT_DIST_DIR": ".next-home"
+      }
+    },
+    {
       "name": "xiters-perf",
       "runtimeExecutable": "npx",
       "runtimeArgs": [

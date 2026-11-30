@@ -1,0 +1,38 @@
+[
+  {
+    "file": "shopify.svg",
+    "icon": "logos:shopify",
+    "name": "Shopify",
+    "kind": "colour",
+    "source": "gilbarbara/logos@d6960edc1b7309d392c76e40d3a320df7f9ff85c",
+    "author": "Gil Barbara",
+    "licence": "CC0-1.0",
+    "url": "https://github.com/gilbarbara/logos",
+    "trademark": true,
+    "markUrl": "https://shopify.com/"
+  },
+  {
+    "file": "vtex.svg",
+    "icon": "si:vtex",
+    "name": "VTEX",
+    "kind": "mono",
+    "source": "simple-icons@16.30.0",
+    "author": "Simple Icons Collaborators",
+    "licence": "CC0-1.0",
+    "url": "https://github.com/simple-icons/simple-icons",
+    "trademark": true,
+    "colour": "one-colour fallback in the brand hex"
+  },
+  {
+    "file": "woocommerce.svg",
+    "icon": "logos:woocommerce-icon",
+    "name": "WooCommerce",
+    "kind": "colour",
+    "source": "gilbarbara/logos@d6960edc1b7309d392c76e40d3a320df7f9ff85c",
+    "author": "Gil Barbara",
+    "licence": "CC0-1.0",
+    "url": "https://github.com/gilbarbara/logos",
+    "trademark": true,
+    "markUrl": "https://www.woothemes.com/woocommerce/"
+  }
+]

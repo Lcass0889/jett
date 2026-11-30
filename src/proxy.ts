@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PAGES = ["/login", "/chat/", "/privacidade/", "/descadastro/", "/favicon", "/planos", "/termos", "/cadastro", "/esqueci-senha", "/redefinir-senha", "/jett-icon.svg", "/jett-chat.js"]; // páginas sem login (jett-chat.js: botão do chat colado na loja virtual)
+const PUBLIC_PAGES = ["/inicio", "/home/", "/login","/chat/", "/privacidade/", "/descadastro/", "/favicon", "/planos", "/termos", "/cadastro", "/esqueci-senha", "/redefinir-senha", "/jett-icon.svg", "/jett-chat.js"]; // páginas sem login (jett-chat.js: botão do chat colado na loja virtual)
 const MOCKUP_ENABLED = process.env.NODE_ENV !== "production" || process.env.ENABLE_MOCKUP === "true";
 
 /**
@@ -44,6 +44,12 @@ export function proxy(req: NextRequest) {
     return NextResponse.next();
   }
   if (!req.cookies.get("xiters_session")) {
+    // quem não entrou e abre a raiz vê a página inicial do Jett (o endereço continua "/")
+    if (pathname === "/") {
+      const home = req.nextUrl.clone();
+      home.pathname = "/inicio";
+      return NextResponse.rewrite(home);
+    }
     const url = req.nextUrl.clone();
     url.pathname = "/login";
     url.search = pathname === "/" ? "" : `?next=${encodeURIComponent(pathname + req.nextUrl.search)}`;

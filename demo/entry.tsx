@@ -49,6 +49,9 @@ document.addEventListener("click", (e) => {
 
 // Atalhos pelo link compartilhado: ...#chat, #uso-real, #privacidade, #cadastro, #entrar
 const START: Record<string, string> = {
+  inicio: "/mockup-publico",
+  site: "/mockup-publico",
+  painel: "/mockup",
   "uso-real": "/mockup/uso-real",
   chat: "/mockup-publico/chat/loja-movimento",
   privacidade: "/mockup-publico/privacidade",
@@ -64,8 +67,9 @@ const START: Record<string, string> = {
   laboratorio: "/mockup/agentes?tab=laboratorio",
   automacoes: "/mockup/agentes?tab=automacoes",
 };
-const start = START[location.hash.replace(/^#/, "")];
-if (start) navigate(start, true);
+// sem atalho, a demonstração abre na página inicial do site (como um visitante chegando)
+const start = START[location.hash.replace(/^#/, "")] ?? "/mockup-publico";
+navigate(start, true);
 
 function NotFound() {
   return (
