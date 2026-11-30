@@ -3,10 +3,10 @@
 import { describeAction, describeEntity, describeMetadata } from "@/lib/audit-labels";
 import Link from "next/link";
 import { useState } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useNavRouter } from "@/components/shell/nav-progress";
-import { BookOpen, Building2, Check, Lock, MessageCircleQuestion, Pencil, Plus, Save, ShieldCheck, SlidersHorizontal, Users, X } from "lucide-react";
-import { Badge, Button, ButtonLink, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Input, Modal, Notice, PageHeader, Pagination, Select, Table, Tabs, Td, Textarea, Th, Tr, useToast, type Tone } from "@/components/ui";
+import { BookOpen, Building2, CalendarDays, Check, KeyRound, Lock, MessageCircleQuestion, Pencil, Plus, Save, ShieldCheck, SlidersHorizontal, Users, X } from "lucide-react";
+import { Badge, Button, ButtonLink, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Input, Modal, Notice, PageHeader, Pagination, Select, SubTabs, Table, Tabs, Td, Textarea, Th, Tr, useToast, type Tone } from "@/components/ui";
 import { BillingTab } from "./BillingTab";
 import { StoreTab } from "./StoreTab";
 import { APPROVAL_STATE_LABEL, APPROVAL_TYPE_LABEL, PRIVACY_STATUS_LABEL, PRIVACY_TYPE_LABEL, ROLES, ROLE_LABEL, type Role } from "@/lib/constants";
@@ -32,6 +32,25 @@ function useNav() {
   };
 }
 
+/**
+ * Tópico aberto dentro de uma aba (?topico=…). Troca na hora, sem buscar a página de novo no servidor:
+ * só atualiza o endereço para o link continuar apontando para o mesmo tópico.
+ */
+function useTopic<K extends string>(keys: readonly K[], fallback: K): [K, (k: string) => void] {
+  const sp = useSearchParams();
+  const fromUrl = sp.get("topico") ?? "";
+  const [topic, setTopic] = useState<K>((keys as readonly string[]).includes(fromUrl) ? (fromUrl as K) : fallback);
+  const set = (k: string) => {
+    if (!(keys as readonly string[]).includes(k)) return;
+    setTopic(k as K);
+    const url = new URL(window.location.href);
+    if (k === fallback) url.searchParams.delete("topico");
+    else url.searchParams.set("topico", k);
+    window.history.replaceState(window.history.state, "", url);
+  };
+  return [topic, set];
+}
+
 function ReadOnlyNotice({ text }: { text: string }) {
   return (
     <Notice tone="info" title="Somente leitura para o seu perfil" className="mb-4">
@@ -53,28 +72,31 @@ export function ConfigView({ tab, org, data, role, perms, matrix, filters, store
         active={tab}
         onChange={(k) => nav({ tab: k === "empresa" ? null : k }, true)}
         items={[
-          { key: "empresa", label: "Empresa" },
-          { key: "loja", label: "Loja virtual" },
-          { key: "regras", label: "Regras da IA" },
-          { key: "conhecimento", label: "Base de conhecimento" },
+          // em ordem alfabética
+          { key: "acesso", label: "Acesso" },
           { key: "aprovacoes", label: "Aprovações" },
-          { key: "usuarios", label: "Usuários e permissões" },
-          { key: "privacidade", label: "Privacidade (LGPD)" },
-          { key: "parametros", label: "Parâmetros" },
           { key: "auditoria", label: "Auditoria" },
+          { key: "conhecimento", label: "Base de conhecimento" },
+          { key: "empresa", label: "Empresa" },
+          { key: "equipe", label: "Equipe" },
+          { key: "loja", label: "Loja virtual" },
+          { key: "parametros", label: "Parâmetros" },
           { key: "plano", label: "Plano e cobrança" },
+          { key: "privacidade", label: "Privacidade (LGPD)" },
+          { key: "regras", label: "Regras da IA" },
         ]}
       />
-      {tab === "empresa" && <CompanyTab org={org} editable={perms.settings} />}
-      {tab === "loja" && <StoreTab editable={perms.settings} canPublish={perms.inventory} fromSignup={storeNotice.fromSignup} notice={storeNotice} />}
-      {tab === "regras" && <RulesTab rules={data.rules} isAdmin={perms.rules} role={role} />}
-      {tab === "conhecimento" && <KnowledgeTab rows={data.knowledge} gaps={data.gaps ?? []} editable={perms.knowledge} />}
+      {tab === "acesso" && <AccessTab members={data.members} matrix={matrix} />}
       {tab === "aprovacoes" && <ApprovalsTab rows={data.approvals} reviewer={perms.approvals} filter={filters.aprov} onFilter={(v) => nav({ aprov: v === "pendentes" ? null : v })} />}
-      {tab === "usuarios" && <UsersTab members={data.members} admin={perms.users} matrix={matrix} />}
-      {tab === "privacidade" && (perms.privacy ? <PrivacyTab rows={data.privacy ?? []} slug={org.slug} /> : <ReadOnlyNotice text="Pedidos de privacidade são tratados por gestores e administradores." />)}
-      {tab === "parametros" && <ParamsTab settings={org.settings} editable={perms.settings} />}
       {tab === "auditoria" && (perms.audit ? <AuditTab audit={data.audit} filters={filters} nav={nav} /> : <AuditDenied />)}
+      {tab === "conhecimento" && <KnowledgeTab rows={data.knowledge} gaps={data.gaps ?? []} editable={perms.knowledge} />}
+      {tab === "empresa" && <CompanyTab org={org} editable={perms.settings} />}
+      {tab === "equipe" && <TeamTab members={data.members} admin={perms.users} />}
+      {tab === "loja" && <StoreTab editable={perms.settings} canPublish={perms.inventory} fromSignup={storeNotice.fromSignup} notice={storeNotice} />}
+      {tab === "parametros" && <ParamsTab settings={org.settings} editable={perms.settings} />}
       {tab === "plano" && <BillingTab b={data.billing} />}
+      {tab === "privacidade" && (perms.privacy ? <PrivacyTab rows={data.privacy ?? []} slug={org.slug} /> : <ReadOnlyNotice text="Pedidos de privacidade são tratados por gestores e administradores." />)}
+      {tab === "regras" && <RulesTab rules={data.rules} isAdmin={perms.rules} role={role} />}
     </div>
   );
 }
@@ -189,17 +211,24 @@ function CompanyInfoCard({ org, editable }: { org: Any; editable: boolean }) {
 
 // ------------------------------------------------------------------ Regras
 
+const RULE_TOPICS = [
+  { key: "ia", label: "Comportamento da IA", title: "Comportamento da IA", subtitle: "O que a IA pode fazer sozinha e quando passa a conversa para a equipe", match: (k: string) => k.startsWith("ai.") },
+  { key: "descontos", label: "Descontos", title: "Limites de desconto", subtitle: "Acima do limite de cada função, o desconto vai para aprovação", match: (k: string) => k.startsWith("sales.") },
+  { key: "entrega", label: "Entrega e troca", title: "Entrega e troca", subtitle: "Prazos que a IA informa aos clientes", match: (k: string) => k.startsWith("policy.") },
+] as const;
+
 function RulesTab({ rules, isAdmin, role }: { rules: Record<string, string>; isAdmin: boolean; role: Role }) {
   const { run, pending } = useAction();
+  const [topic, setTopic] = useTopic(["ia", "descontos", "entrega"] as const, "ia");
   const [values, setValues] = useState<Record<string, string>>(() => ({ ...rules }));
-  const dirty = Object.keys(DEFAULT_RULES).some((k) => (values[k] ?? "") !== (rules[k] ?? ""));
-  const groups: [string, string[]][] = [
-    ["Comportamento da IA", Object.keys(DEFAULT_RULES).filter((k) => k.startsWith("ai."))],
-    ["Políticas comerciais", Object.keys(DEFAULT_RULES).filter((k) => !k.startsWith("ai."))],
-  ];
+  const allKeys = Object.keys(DEFAULT_RULES);
+  const changed = (k: string) => (values[k] ?? "") !== (rules[k] ?? "");
+  const dirty = allKeys.filter(changed).length;
+  const t = RULE_TOPICS.find((x) => x.key === topic) ?? RULE_TOPICS[0];
+  const keys = allKeys.filter(t.match);
   const save = () => {
-    const changed = Object.fromEntries(Object.entries(values).filter(([k, v]) => rules[k] !== v));
-    run(() => api<{ changed: number }>("/api/rules", { method: "PUT", body: { values: changed } }), (r) => `${r.changed} regra(s) atualizada(s) e auditada(s).`);
+    const changedValues = Object.fromEntries(Object.entries(values).filter(([k, v]) => rules[k] !== v));
+    run(() => api<{ changed: number }>("/api/rules", { method: "PUT", body: { values: changedValues } }), (r) => `${r.changed} regra(s) atualizada(s) e auditada(s).`);
   };
   return (
     <div className="space-y-5">
@@ -208,52 +237,56 @@ function RulesTab({ rules, isAdmin, role }: { rules: Record<string, string>; isA
           Seu perfil ({ROLE_LABEL[role]}) pode consultar as regras, mas o backend rejeita alterações (HTTP 403).
         </Notice>
       )}
-      {groups.map(([title, keys]) => (
-        <Card key={title}>
-          <CardHeader title={title} icon={title.startsWith("Comp") ? <ShieldCheck className="size-4" /> : <SlidersHorizontal className="size-4" />} />
-          <div className="divide-y divide-line-2">
-            {keys.map((k) => {
-              const def = DEFAULT_RULES[k];
-              const v = values[k] ?? def.value;
-              return (
-                <div key={k} className="grid gap-2 px-5 py-4 md:grid-cols-[minmax(0,1fr)_minmax(0,360px)] md:items-center">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-ink">{def.label}</p>
-                    <p className="text-xs text-ink-3">{def.help}</p>
-                    
-                  </div>
-                  {def.kind === "booleano" ? (
-                    <label className="flex items-center gap-2 text-sm text-ink-2">
-                      <input
-                        type="checkbox"
-                        role="switch"
-                        className="size-4 accent-[var(--color-brand)]"
-                        checked={v === "true"}
-                        disabled={!isAdmin}
-                        onChange={(e) => setValues({ ...values, [k]: e.target.checked ? "true" : "false" })}
-                        aria-label={def.label}
-                      />
-                      {v === "true" ? "Permitido" : "Não permitido"}
-                    </label>
-                  ) : (
-                    <Input
-                      aria-label={def.label}
-                      value={v}
-                      disabled={!isAdmin}
-                      type={def.kind === "texto" ? "text" : "number"}
-                      min={def.kind === "percentual" ? 0 : undefined}
-                      max={def.kind === "percentual" ? 50 : undefined}
-                      onChange={(e) => setValues({ ...values, [k]: e.target.value })}
-                    />
-                  )}
+      <SubTabs
+        label="Tópicos das regras da IA"
+        active={topic}
+        onChange={setTopic}
+        items={RULE_TOPICS.map((x) => ({ key: x.key, label: x.label, count: allKeys.filter(x.match).filter(changed).length || undefined }))}
+      />
+      <Card>
+        <CardHeader title={t.title} subtitle={t.subtitle} icon={topic === "ia" ? <ShieldCheck className="size-4" /> : <SlidersHorizontal className="size-4" />} />
+        <div className="divide-y divide-line-2">
+          {keys.map((k) => {
+            const def = DEFAULT_RULES[k];
+            const v = values[k] ?? def.value;
+            return (
+              <div key={k} className="grid gap-2 px-5 py-4 md:grid-cols-[minmax(0,1fr)_minmax(0,360px)] md:items-center">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-ink">{def.label}</p>
+                  <p className="text-xs text-ink-3">{def.help}</p>
                 </div>
-              );
-            })}
-          </div>
-        </Card>
-      ))}
+                {def.kind === "booleano" ? (
+                  <label className="flex items-center gap-2 text-sm text-ink-2">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      className="size-4 accent-[var(--color-brand)]"
+                      checked={v === "true"}
+                      disabled={!isAdmin}
+                      onChange={(e) => setValues({ ...values, [k]: e.target.checked ? "true" : "false" })}
+                      aria-label={def.label}
+                    />
+                    {v === "true" ? "Permitido" : "Não permitido"}
+                  </label>
+                ) : (
+                  <Input
+                    aria-label={def.label}
+                    value={v}
+                    disabled={!isAdmin}
+                    type={def.kind === "texto" ? "text" : "number"}
+                    min={def.kind === "percentual" ? 0 : undefined}
+                    max={def.kind === "percentual" ? 50 : undefined}
+                    onChange={(e) => setValues({ ...values, [k]: e.target.value })}
+                  />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </Card>
       {isAdmin && (
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {dirty > 0 && <p className="mr-auto text-xs text-ink-3">{dirty === 1 ? "1 alteração não salva" : `${dirty} alterações não salvas`}</p>}
           <Button variant="secondary" disabled={!dirty} onClick={() => setValues({ ...rules })}>
             Descartar
           </Button>
@@ -597,6 +630,7 @@ function ApprovalsTab({ rows, reviewer, filter, onFilter }: { rows: Any[]; revie
 const PERM_LABEL: Record<string, string> = {
   "rules:write": "Alterar regras da IA e políticas comerciais",
   "users:manage": "Gerenciar usuários e funções",
+  "billing:manage": "Gerenciar plano e cobrança",
   "settings:write": "Editar dados da empresa e parâmetros",
   "knowledge:write": "Editar base de conhecimento",
   "approvals:review": "Aprovar/rejeitar solicitações",
@@ -618,8 +652,11 @@ const PERM_LABEL: Record<string, string> = {
   "privacy:erase": "Anonimizar dados de clientes (LGPD)",
 };
 
-function UsersTab({ members, admin, matrix }: { members: Any[]; admin: boolean; matrix: [string, string[]][] }) {
+function TeamTab({ members, admin }: { members: Any[]; admin: boolean }) {
   const { run, pending } = useAction();
+  const [topic, setTopic] = useTopic(["ativas", "desativadas"] as const, "ativas");
+  const activeCount = members.filter((u) => u.active).length;
+  const rows = members.filter((u) => (topic === "ativas" ? u.active : !u.active));
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ name: "", email: "", role: "OPERADOR" as Role });
   const [secret, setSecret] = useState<{ email: string; password: string; title: string } | null>(null);
@@ -637,10 +674,19 @@ function UsersTab({ members, admin, matrix }: { members: Any[]; admin: boolean; 
   };
   return (
     <div className="space-y-5">
+      <SubTabs
+        label="Tópicos da equipe"
+        active={topic}
+        onChange={setTopic}
+        items={[
+          { key: "ativas", label: "Pessoas ativas", count: activeCount },
+          { key: "desativadas", label: "Desativadas", count: members.length - activeCount || undefined },
+        ]}
+      />
       <Card>
         <CardHeader
-          title="Usuários da organização"
-          subtitle="Quem entra no sistema e com qual função. Alterar a função ou desativar encerra as sessões abertas da pessoa."
+          title={topic === "ativas" ? "Pessoas da equipe" : "Acessos desativados"}
+          subtitle={topic === "ativas" ? "Quem entra no sistema e com qual função. Alterar a função ou desativar encerra as sessões abertas da pessoa." : "Essas pessoas não entram mais no sistema. O histórico delas continua guardado e dá para reativar."}
           icon={<Users className="size-4" />}
           actions={
             admin ? (
@@ -666,7 +712,14 @@ function UsersTab({ members, admin, matrix }: { members: Any[]; admin: boolean; 
             </tr>
           </thead>
           <tbody>
-            {members.map((u) => (
+            {rows.length === 0 && (
+              <tr>
+                <Td colSpan={admin ? 5 : 4}>
+                  <EmptyState title={topic === "ativas" ? "Nenhuma pessoa ativa" : "Nenhum acesso desativado"} />
+                </Td>
+              </tr>
+            )}
+            {rows.map((u) => (
               <Tr key={u.userId}>
                 <Td className="font-medium">
                   {u.name}{" "}
@@ -812,44 +865,82 @@ function UsersTab({ members, admin, matrix }: { members: Any[]; admin: boolean; 
           </>
         }
       />
-      <Card>
-        <CardHeader title="Matriz de permissões" subtitle="A mesma tabela usada pelo backend (src/server/auth/permissions.ts)" icon={<ShieldCheck className="size-4" />} />
-        <Table>
-          <thead>
-            <tr>
-              <Th>Capacidade</Th>
-              {ROLES.map((r) => (
-                <Th key={r} align="center">
-                  {ROLE_LABEL[r]}
-                </Th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {matrix.map(([perm, roles]) => (
-              <Tr key={perm}>
-                <Td>
-                  {PERM_LABEL[perm] ?? perm}
-                  
-                </Td>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ Acesso
+
+function AccessTab({ members, matrix }: { members: Any[]; matrix: [string, string[]][] }) {
+  const [topic, setTopic] = useTopic(["permissoes", "senha"] as const, "permissoes");
+  const me = members.find((u) => u.isMe);
+  const count = (r: Role) => members.filter((u) => u.role === r && u.active).length;
+  return (
+    <div className="space-y-5">
+      <SubTabs
+        label="Tópicos de acesso"
+        active={topic}
+        onChange={setTopic}
+        items={[
+          { key: "permissoes", label: "Permissões por função" },
+          { key: "senha", label: "Sua senha" },
+        ]}
+      />
+      {topic === "permissoes" && (
+        <Card>
+          <CardHeader title="Permissões por função" subtitle="O que cada função pode fazer. A função de cada pessoa é escolhida na aba Equipe." icon={<ShieldCheck className="size-4" />} />
+          <Table>
+            <thead>
+              <tr>
+                <Th>Capacidade</Th>
                 {ROLES.map((r) => (
-                  <Td key={r} align="center">
-                    {roles.includes(r) ? (
-                      <span className="inline-flex items-center gap-1 text-ok">
-                        <Check className="size-4" aria-hidden /> <span className="text-xs">Sim</span>
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-ink-3">
-                        <X className="size-4" aria-hidden /> <span className="text-xs">Não</span>
-                      </span>
-                    )}
-                  </Td>
+                  <Th key={r} align="center">
+                    {ROLE_LABEL[r]}
+                    <span className="block text-[11px] font-normal normal-case tracking-normal text-ink-3">{count(r) === 1 ? "1 pessoa" : `${count(r)} pessoas`}</span>
+                  </Th>
                 ))}
-              </Tr>
-            ))}
-          </tbody>
-        </Table>
-      </Card>
+              </tr>
+            </thead>
+            <tbody>
+              {matrix.map(([perm, roles]) => (
+                <Tr key={perm}>
+                  <Td>{PERM_LABEL[perm] ?? perm}</Td>
+                  {ROLES.map((r) => (
+                    <Td key={r} align="center">
+                      {roles.includes(r) ? (
+                        <span className="inline-flex items-center gap-1 text-ok">
+                          <Check className="size-4" aria-hidden /> <span className="text-xs">Sim</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-ink-3">
+                          <X className="size-4" aria-hidden /> <span className="text-xs">Não</span>
+                        </span>
+                      )}
+                    </Td>
+                  ))}
+                </Tr>
+              ))}
+            </tbody>
+          </Table>
+        </Card>
+      )}
+      {topic === "senha" && (
+        <Card>
+          <CardHeader
+            title="Sua senha"
+            subtitle={me ? `${me.name} · ${me.email}` : undefined}
+            icon={<KeyRound className="size-4" />}
+            actions={
+              <ButtonLink size="sm" variant="secondary" href="/trocar-senha">
+                Trocar senha
+              </ButtonLink>
+            }
+          />
+          <CardBody>
+            <p className="text-sm text-ink-2">Ninguém vê a sua senha, nem os administradores. Esqueceu a senha? Na tela de entrada há o link “Esqueci minha senha”.</p>
+          </CardBody>
+        </Card>
+      )}
     </div>
   );
 }
@@ -858,6 +949,7 @@ function UsersTab({ members, admin, matrix }: { members: Any[]; admin: boolean; 
 
 function ParamsTab({ settings, editable }: { settings: Any; editable: boolean }) {
   const { run, pending } = useAction();
+  const [topic, setTopic] = useTopic(["estoque", "clientes", "calculos"] as const, "estoque");
   const toast = useToast();
   const [inv, setInv] = useState(settings.inventory as Record<string, number>);
   const [crm, setCrm] = useState(settings.crm as Record<string, number>);
@@ -882,48 +974,69 @@ function ParamsTab({ settings, editable }: { settings: Any; editable: boolean })
   return (
     <div className="space-y-5">
       {!editable && <ReadOnlyNotice text="Gestores e administradores alteram parâmetros." />}
-      <Card>
-        <CardHeader title="Inventário inteligente" subtitle="Critérios do motor determinístico (estoque parado, giro e fila de prioridades). Alterar recalcula os indicadores." icon={<SlidersHorizontal className="size-4" />} />
-        <CardBody className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Field label="Janela de vendas" htmlFor="p-jan" hint="Usada em velocidade, cobertura e giro.">
-            <Select id="p-jan" value={inv.salesWindowDays} disabled={!editable} onChange={(e) => setInv({ ...inv, salesWindowDays: Number(e.target.value) })}>
-              {[30, 60, 90].map((n) => (
-                <option key={n} value={n}>
-                  {n} dias
-                </option>
-              ))}
-            </Select>
-          </Field>
-          {intField("Lote parado acima de (dias)", "p-idade", inv.stagnantAgeDays, (n) => setInv({ ...inv, stagnantAgeDays: n }))}
-          {intField("SKU sem venda há (dias)", "p-sv", inv.noSaleDays, (n) => setInv({ ...inv, noSaleDays: n }))}
-          {intField("Excesso de cobertura acima de (dias)", "p-cob", inv.excessCoverageDays, (n) => setInv({ ...inv, excessCoverageDays: n }))}
-          <Field label="Lote de alto valor a partir de (R$)" htmlFor="p-alto" hint={`Atual: ${formatBRL(settings.inventory.highValueLotCents)}`}>
-            <Input id="p-alto" inputMode="decimal" value={highValue} disabled={!editable} onChange={(e) => setHighValue(e.target.value)} />
-          </Field>
-          {intField("Parcela próxima em até (dias)", "p-venc", inv.dueSoonDays, (n) => setInv({ ...inv, dueSoonDays: n }))}
-          <Field label="Data de referência dos cálculos" htmlFor="p-ref" hint={`Vazio = hoje no fuso da organização. Atual: ${settings.referenceDate ? formatDate(settings.referenceDate) : "hoje"}.`}>
-            <div className="flex gap-2">
-              <Input id="p-ref" type="date" value={ref} disabled={!editable} onChange={(e) => setRef(e.target.value)} />
-              {ref && editable && (
-                <Button variant="ghost" size="sm" className="h-10" onClick={() => setRef("")}>
-                  Hoje
-                </Button>
-              )}
-            </div>
-          </Field>
-        </CardBody>
-      </Card>
-      <Card>
-        <CardHeader title="Etiquetas de clientes (CRM)" subtitle="Critérios efetivamente implementados para Novo, Recorrente, Inativo e VIP (VIP também por atribuição manual)" />
-        <CardBody className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {intField("Novo: cadastro há até (dias)", "c-novo", crm.newCustomerDays, (n) => setCrm({ ...crm, newCustomerDays: n }), "e no máximo 1 compra")}
-          {intField("Recorrente: compras mínimas", "c-rec", crm.recurringMinOrders, (n) => setCrm({ ...crm, recurringMinOrders: n }))}
-          {intField("Inativo: sem compra há mais de (dias)", "c-inat", crm.inactiveDays, (n) => setCrm({ ...crm, inactiveDays: n }))}
-          <Field label="VIP: total comprado a partir de (R$)" htmlFor="c-vip" hint={`Atual: ${formatBRL(settings.crm.vipMinTotalCents)}`}>
-            <Input id="c-vip" inputMode="decimal" value={vip} disabled={!editable} onChange={(e) => setVip(e.target.value)} />
-          </Field>
-        </CardBody>
-      </Card>
+      <SubTabs
+        label="Tópicos dos parâmetros"
+        active={topic}
+        onChange={setTopic}
+        items={[
+          { key: "estoque", label: "Estoque" },
+          { key: "clientes", label: "Clientes (CRM)" },
+          { key: "calculos", label: "Cálculos" },
+        ]}
+      />
+      {topic === "estoque" && (
+        <Card>
+          <CardHeader title="Estoque" subtitle="Quando um produto conta como parado, sem venda ou em excesso nos avisos e na fila de prioridades. Alterar recalcula os indicadores." icon={<SlidersHorizontal className="size-4" />} />
+          <CardBody className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {intField("Lote parado acima de (dias)", "p-idade", inv.stagnantAgeDays, (n) => setInv({ ...inv, stagnantAgeDays: n }))}
+            {intField("SKU sem venda há (dias)", "p-sv", inv.noSaleDays, (n) => setInv({ ...inv, noSaleDays: n }))}
+            {intField("Excesso de cobertura acima de (dias)", "p-cob", inv.excessCoverageDays, (n) => setInv({ ...inv, excessCoverageDays: n }))}
+            <Field label="Lote de alto valor a partir de (R$)" htmlFor="p-alto" hint={`Atual: ${formatBRL(settings.inventory.highValueLotCents)}`}>
+              <Input id="p-alto" inputMode="decimal" value={highValue} disabled={!editable} onChange={(e) => setHighValue(e.target.value)} />
+            </Field>
+            {intField("Parcela próxima em até (dias)", "p-venc", inv.dueSoonDays, (n) => setInv({ ...inv, dueSoonDays: n }))}
+          </CardBody>
+        </Card>
+      )}
+      {topic === "clientes" && (
+        <Card>
+          <CardHeader title="Etiquetas de clientes (CRM)" subtitle="Critérios para Novo, Recorrente, Inativo e VIP (VIP também pode ser marcado à mão)" icon={<Users className="size-4" />} />
+          <CardBody className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {intField("Novo: cadastro há até (dias)", "c-novo", crm.newCustomerDays, (n) => setCrm({ ...crm, newCustomerDays: n }), "e no máximo 1 compra")}
+            {intField("Recorrente: compras mínimas", "c-rec", crm.recurringMinOrders, (n) => setCrm({ ...crm, recurringMinOrders: n }))}
+            {intField("Inativo: sem compra há mais de (dias)", "c-inat", crm.inactiveDays, (n) => setCrm({ ...crm, inactiveDays: n }))}
+            <Field label="VIP: total comprado a partir de (R$)" htmlFor="c-vip" hint={`Atual: ${formatBRL(settings.crm.vipMinTotalCents)}`}>
+              <Input id="c-vip" inputMode="decimal" value={vip} disabled={!editable} onChange={(e) => setVip(e.target.value)} />
+            </Field>
+          </CardBody>
+        </Card>
+      )}
+      {topic === "calculos" && (
+        <Card>
+          <CardHeader title="Cálculos" subtitle="Período e data usados em velocidade de venda, cobertura e giro" icon={<CalendarDays className="size-4" />} />
+          <CardBody className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Field label="Janela de vendas" htmlFor="p-jan" hint="Usada em velocidade, cobertura e giro.">
+              <Select id="p-jan" value={inv.salesWindowDays} disabled={!editable} onChange={(e) => setInv({ ...inv, salesWindowDays: Number(e.target.value) })}>
+                {[30, 60, 90].map((n) => (
+                  <option key={n} value={n}>
+                    {n} dias
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Data de referência dos cálculos" htmlFor="p-ref" hint={`Vazio = hoje no fuso da organização. Atual: ${settings.referenceDate ? formatDate(settings.referenceDate) : "hoje"}.`}>
+              <div className="flex gap-2">
+                <Input id="p-ref" type="date" value={ref} disabled={!editable} onChange={(e) => setRef(e.target.value)} />
+                {ref && editable && (
+                  <Button variant="ghost" size="sm" className="h-10" onClick={() => setRef("")}>
+                    Hoje
+                  </Button>
+                )}
+              </div>
+            </Field>
+          </CardBody>
+        </Card>
+      )}
       {editable && (
         <div className="flex justify-end">
           <Button loading={pending} icon={<Save className="size-4" />} onClick={save}>
@@ -1018,23 +1131,51 @@ function AuditTab({ audit, filters, nav }: { audit: Any; filters: { origem: stri
 
 const PRIVACY_TONE: Record<string, Tone> = { ABERTO: "warning", EM_ANDAMENTO: "info", CONCLUIDO: "success", RECUSADO: "neutral" };
 
-function PrivacyTab({ rows, slug }: { rows: Any[]; slug: string }) {
+function PrivacyTab({ rows: all, slug }: { rows: Any[]; slug: string }) {
   const [sel, setSel] = useState<Any | null>(null);
-  const open = rows.filter((r) => r.status === "ABERTO" || r.status === "EM_ANDAMENTO");
+  const isOpen = (r: Any) => r.status === "ABERTO" || r.status === "EM_ANDAMENTO";
+  const open = all.filter(isOpen);
+  const [topic, setTopic] = useTopic(["abertos", "respondidos", "aviso"] as const, "abertos");
+  const rows = topic === "abertos" ? open : all.filter((r) => !isOpen(r));
   const now = Date.now();
   return (
     <div className="space-y-5">
+      <SubTabs
+        label="Tópicos de privacidade"
+        active={topic}
+        onChange={setTopic}
+        items={[
+          { key: "abertos", label: "Pedidos em aberto", count: open.length || undefined },
+          { key: "respondidos", label: "Pedidos respondidos", count: all.length - open.length || undefined },
+          { key: "aviso", label: "Aviso de privacidade" },
+        ]}
+      />
+      {topic === "aviso" ? (
+        <Card>
+          <CardHeader title="Aviso de privacidade" subtitle="Página pública que explica aos clientes como os dados deles são usados" icon={<ShieldCheck className="size-4" />} />
+          <CardBody className="space-y-3 text-sm text-ink-2">
+            <p>
+              Os clientes leem o aviso e fazem pedidos sobre os próprios dados (ver, corrigir ou apagar) em{" "}
+              <a href={`/privacidade/${slug}`} target="_blank" rel="noopener" className="font-medium text-brand-700 hover:underline">
+                /privacidade/{slug}
+              </a>
+              . Cada pedido feito lá aparece em “Pedidos em aberto” e gera uma notificação.
+            </p>
+            <p>O prazo de resposta usado aqui é de 15 dias.</p>
+          </CardBody>
+        </Card>
+      ) : (
       <Card>
         <CardHeader
-          title="Pedidos de privacidade"
-          subtitle="Pedidos dos titulares (LGPD art. 18) feitos pelo formulário do aviso de privacidade. Prazo de resposta: 15 dias."
+          title={topic === "abertos" ? "Pedidos em aberto" : "Pedidos respondidos"}
+          subtitle={topic === "abertos" ? "Pedidos dos titulares (LGPD art. 18) feitos pelo formulário do aviso de privacidade. Prazo de resposta: 15 dias." : "Pedidos já concluídos ou recusados, com a resposta registrada."}
           icon={<Lock className="size-4" />}
-          actions={<Badge tone={open.length ? "warning" : "success"}>{open.length} em aberto</Badge>}
+          actions={topic === "abertos" ? <Badge tone={open.length ? "warning" : "success"}>{open.length} em aberto</Badge> : undefined}
         />
         {rows.length === 0 ? (
           <CardBody>
             <EmptyState
-              title="Nenhum pedido recebido"
+              title={topic === "abertos" ? (all.length ? "Nenhum pedido em aberto" : "Nenhum pedido recebido") : "Nenhum pedido respondido ainda"}
               description={
                 <>
                   Clientes fazem pedidos pelo formulário em{" "}
@@ -1085,6 +1226,7 @@ function PrivacyTab({ rows, slug }: { rows: Any[]; slug: string }) {
           </Table>
         )}
       </Card>
+      )}
       {sel && <PrivacyRequestModal req={sel} onClose={() => setSel(null)} />}
     </div>
   );

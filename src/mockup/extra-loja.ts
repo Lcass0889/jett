@@ -95,7 +95,8 @@ export const STORE_PLATFORMS: Record<StorePlatform, PlatformInfo> = {
 export type StoreOptions = {
   catalog: boolean;
   stock: boolean;
-  stockSource: "JETT" | "LOJA";
+  /** Quem vale quando os saldos diferem. AMBOS: o que muda no Jett vai para a loja e o ajuste feito na loja vem para o Jett. */
+  stockSource: "AMBOS" | "JETT" | "LOJA";
   orders: boolean;
   /** Pedidos pagos dos últimos 12 meses entram como histórico (sem mexer no estoque). */
   history: boolean;
@@ -107,11 +108,11 @@ export type StoreOptions = {
 };
 export type StoreOptionKey = Exclude<keyof StoreOptions, "stockSource">;
 
-export const DEFAULT_STORE_OPTIONS: StoreOptions = { catalog: true, stock: true, stockSource: "JETT", orders: true, history: true, customers: true, fulfillment: true, cancellations: true, carts: true, chat: true };
+export const DEFAULT_STORE_OPTIONS: StoreOptions = { catalog: true, stock: true, stockSource: "AMBOS", orders: true, history: true, customers: true, fulfillment: true, cancellations: true, carts: true, chat: true };
 
 export const STORE_OPTION_INFO: { key: StoreOptionKey; label: string; desc: string; where: string }[] = [
   { key: "catalog", label: "Produtos", desc: "Produtos da loja entram no Jett, ligados pelo SKU. Os que só existem na loja são criados aqui com o preço e, quando a plataforma guarda, o custo.", where: "Estoque" },
-  { key: "stock", label: "Estoque", desc: "Cada venda, compra recebida, devolução ou ajuste atualiza o saldo na loja na hora, para não vender o que acabou.", where: "Estoque" },
+  { key: "stock", label: "Estoque", desc: "Cada venda da loja baixa o saldo no Jett. Compra recebida, devolução ou ajuste no Jett atualiza a loja na hora, e o ajuste feito direto no painel da loja vem para o Jett.", where: "Estoque" },
   { key: "orders", label: "Pedidos", desc: "Cada pedido pago na loja entra em Vendas sozinho: baixa o estoque, registra o recebimento e prepara o e-mail de confirmação. Se a loja vender algo que no Jett está zerado, a venda entra mesmo assim e o saldo é acertado, com aviso para conferir.", where: "Vendas" },
   { key: "history", label: "Vendas antigas", desc: "Os pedidos pagos dos últimos 12 meses entram em Vendas como histórico, para relatórios, clientes e avisos de estoque já começarem certos. Não mexem no estoque: o saldo da loja já desconta essas vendas.", where: "Vendas e Relatórios" },
   { key: "customers", label: "Clientes", desc: "Quem compra ou se cadastra na loja entra em Clientes. Se o e-mail já existe, junta no mesmo cadastro.", where: "Clientes" },
@@ -334,14 +335,14 @@ function initialImport(s: MockState, l: MStoreLink): ConnectSummary {
       const p = s.products.find((x) => x.sku === sku);
       if (!p || !l.products.some((x) => x.productId === p.id)) continue;
       const storeQty = Math.max(0, p.quantity + d);
-      if (o.stockSource === "JETT") diffs.push(`${sku}: loja tinha ${storeQty}, agora ${p.quantity}`);
+      if (o.stockSource !== "LOJA") diffs.push(`${sku}: loja tinha ${storeQty}, agora ${p.quantity}`);
       else {
         diffs.push(`${sku}: Jett tinha ${p.quantity}, agora ${storeQty}`);
         setJettBalance(s, p, storeQty, "Saldo igualado ao da loja virtual na conexão");
       }
       sum.stockFixed++;
     }
-    log(l, "ESTOQUE", diffs.length ? `Saldos conferidos. ${diffs.length} diferença(s) corrigida(s) ${o.stockSource === "JETT" ? "na loja" : "no Jett"} — ${diffs.join("; ")}.` : "Saldos conferidos: loja e Jett iguais.");
+    log(l, "ESTOQUE", diffs.length ? `Saldos conferidos. ${diffs.length} diferença(s) corrigida(s) ${o.stockSource !== "LOJA" ? "na loja" : "no Jett"} — ${diffs.join("; ")}.` : "Saldos conferidos: loja e Jett iguais.");
   }
   if (o.customers) {
     for (const c of STORE_CUSTOMERS) {
@@ -422,6 +423,12 @@ function importHistory(s: MockState, l: MStoreLink): { count: number; cents: num
 
 // ------------------------------------------------------------------ ajustes
 
+const STOCK_SOURCE_LOG: Record<StoreOptions["stockSource"], string> = {
+  AMBOS: "Estoque nos dois sentidos: o que muda no Jett vai para a loja, e o ajuste feito direto na loja vem para o Jett.",
+  JETT: "O Jett passa a mandar no estoque: o saldo daqui é enviado para a loja.",
+  LOJA: "A loja passa a mandar no estoque: o saldo da loja é copiado para o Jett.",
+};
+
 export function setStoreOptions(s: MockState, patch: Partial<StoreOptions>) {
   assertCan(s, "settings:write", "Somente administradores e gestores alteram a integração.");
   const l = link(s);
@@ -429,7 +436,7 @@ export function setStoreOptions(s: MockState, patch: Partial<StoreOptions>) {
   Object.assign(l.options, patch);
   const changed = STORE_OPTION_INFO.filter((x) => before[x.key] !== l.options[x.key]);
   for (const x of changed) log(l, "CONEXAO", `${x.label}: ${l.options[x.key] ? "ligado" : "desligado"} por ${me(s).name}.`);
-  if (before.stockSource !== l.options.stockSource) log(l, "ESTOQUE", l.options.stockSource === "JETT" ? "O Jett passa a mandar no estoque: o saldo daqui é enviado para a loja." : "A loja passa a mandar no estoque: o saldo da loja é copiado para o Jett.");
+  if (before.stockSource !== l.options.stockSource) log(l, "ESTOQUE", STOCK_SOURCE_LOG[l.options.stockSource]);
   if (patch.chat && !before.chat) chatLog(s, l);
   if (l.options.history && l.options.orders && !l.historyImported) importHistory(s, l);
   audit(s, "loja.opcoes", "Loja virtual", changed.map((x) => `${x.label}: ${l.options[x.key] ? "sim" : "não"}`).join(", ") || "estoque");
@@ -554,6 +561,27 @@ export function simulateStoreOrder(s: MockState) {
   const second = prods.filter((p) => p.id !== first.id);
   if (second.length && Math.random() < 0.45) items.push({ productId: pick(second).id, quantity: 1 });
   return ingestStoreOrder(s, l, { warehouseId: w.id, items, ...pickBuyer(s, l) });
+}
+
+/** Alguém corrigiu o estoque direto no painel da loja (contagem, peça avariada, mercadoria lançada lá). */
+export function simulateStoreStockEdit(s: MockState) {
+  const l = active(s);
+  if (!l.options.stock) fail("Ligue “Estoque” para trocar saldos com a loja.");
+  const linked = new Set(l.products.map((x) => x.productId));
+  const prods = s.products.filter((p) => p.active && p.tracksStock && linked.has(p.id));
+  if (!prods.length) fail("Nenhum produto da loja controla estoque.");
+  const p = pick(prods);
+  const delta = p.quantity > 2 && Math.random() < 0.5 ? -1 : 3;
+  const storeQty = Math.max(0, p.quantity + delta);
+  const why = delta > 0 ? `${delta} peças lançadas na loja` : "1 peça dada como avariada na loja";
+  if (l.options.stockSource === "JETT") {
+    log(l, "ESTOQUE", `${p.sku}: a loja mostrou ${storeQty} (${why}), mas o Jett manda no estoque e devolveu o saldo para ${p.quantity}. Para aceitar ajustes feitos na loja, escolha “Os dois” em Quem manda no estoque.`, false, `${B}/inventario/sku/${p.id}`);
+    return { sku: p.sku, delta: 0, qty: p.quantity };
+  }
+  setJettBalance(s, p, storeQty, l.options.stockSource === "AMBOS" ? "Ajuste feito na loja virtual" : "Saldo igualado ao da loja virtual");
+  log(l, "ESTOQUE", `Ajuste feito direto na loja trazido para o Jett: ${p.sku} ${delta > 0 ? "+" : ""}${delta} (${why}). Saldo agora ${p.quantity}, com o motivo no histórico do produto.`, true, `${B}/inventario/sku/${p.id}`);
+  audit(s, "estoque.ajustar", `Produto ${p.sku}`, `${delta > 0 ? "+" : ""}${delta} — ajuste feito na loja virtual`, "SYSTEM");
+  return { sku: p.sku, delta, qty: p.quantity };
 }
 
 /** A loja vende algo que, no Jett, tem menos saldo do que o vendido (alguém esqueceu de registrar uma entrada). */

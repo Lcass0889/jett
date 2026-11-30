@@ -99,15 +99,17 @@ function Inner({ user, orgName, dataMode, aiMode, billing, children }: { user: U
         { key: "laboratorio", label: "Laboratório de testes" },
       ],
       "/configuracoes": [
-        { key: "empresa", label: "Empresa" },
-        { key: "regras", label: "Regras da IA" },
-        { key: "conhecimento", label: "Base de conhecimento" },
+        { key: "acesso", label: "Acesso" },
         { key: "aprovacoes", label: "Aprovações" },
-        { key: "usuarios", label: "Usuários e permissões" },
-        ...only(can(user.role, "privacy:manage"), [{ key: "privacidade", label: "Privacidade (LGPD)" }]),
-        { key: "parametros", label: "Parâmetros" },
         ...only(can(user.role, "audit:read"), [{ key: "auditoria", label: "Auditoria" }]),
+        { key: "conhecimento", label: "Base de conhecimento" },
+        { key: "empresa", label: "Empresa", isDefault: true },
+        { key: "equipe", label: "Equipe" },
+        { key: "loja", label: "Loja virtual" },
+        { key: "parametros", label: "Parâmetros" },
         { key: "plano", label: "Plano e cobrança" },
+        ...only(can(user.role, "privacy:manage"), [{ key: "privacidade", label: "Privacidade (LGPD)" }]),
+        { key: "regras", label: "Regras da IA" },
       ],
     };
     return subs;

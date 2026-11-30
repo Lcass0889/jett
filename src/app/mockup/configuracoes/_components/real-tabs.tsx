@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Bot, Check, Copy, ExternalLink, FlaskConical, KeyRound, Link2, Lock, Mail, MessageCircle, RefreshCw, Send, ShieldCheck, Store, UserPlus, Users, X } from "lucide-react";
-import { Badge, Button, ButtonLink, Card, CardBody, CardHeader, EmptyState, Field, Input, Modal, Notice, Select, Table, Td, Textarea, Th, Tr, cx, useToast, type Tone } from "@/components/ui";
+import { Badge, Button, ButtonLink, Card, CardBody, CardHeader, EmptyState, Field, Input, Modal, Notice, Select, SubTabs, Table, Td, Textarea, Th, Tr, cx, useToast, type Tone } from "@/components/ui";
 import { ROLES, ROLE_LABEL, type Role } from "@/lib/constants";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { useMock } from "@/mockup/store";
@@ -32,7 +32,7 @@ import {
 
 import { StoreCard, StoreStatusPill } from "./store-tab";
 import { STORE_PLATFORMS, readStore } from "@/mockup/extra-loja";
-import { useQueryParam } from "@/mockup/hooks";
+import { useQueryParam, useTopic } from "@/mockup/hooks";
 import { B } from "@/mockup/base";
 
 const PUB = "/mockup-publico";
@@ -91,39 +91,49 @@ function PasswordChecklist({ pw, email }: { pw: string; email?: string }) {
 
 // ================================================================== Equipe
 
-export function TeamSection() {
+export function TeamTab() {
+  const [topic, setTopic] = useTopic(["pessoas", "convites"] as const, "pessoas");
   const { state, run } = useMock();
   const r = readReal(state);
   const admin = can(state, "users:manage");
   const [inviteOpen, setInviteOpen] = useState(false);
   const [form, setForm] = useState({ name: "", email: "", role: "OPERADOR" as Role });
   const [linkModal, setLinkModal] = useState<{ title: string; text: string; href: string } | null>(null);
-  const [pwOpen, setPwOpen] = useState(false);
-  const [pw, setPw] = useState({ current: "", next: "", confirm: "" });
-  const me = state.users.find((u) => u.id === state.currentUserId)!;
+  const pendingInvites = r.invites.filter((i) => inviteStatus(i) === "PENDENTE").length;
 
   const submitInvite = () => {
     const inv = run((d) => inviteUser(d, form), "Convite criado.");
     if (!inv) return;
     setInviteOpen(false);
     setForm({ name: "", email: "", role: "OPERADOR" });
+    setTopic("convites");
     setLinkModal({ title: "Convite enviado", text: `${inv.name} vai receber um e-mail em ${inv.email} com o link abaixo, válido por 72 horas. Na demonstração, nenhum e-mail sai: abra o link para ver o que a pessoa verá.`, href: `${PUB}/convite/${inv.id}` });
   };
 
+  const inviteButton = admin && (
+    <Button size="sm" icon={<UserPlus className="size-4" />} onClick={() => setInviteOpen(true)}>
+      Convidar pessoa
+    </Button>
+  );
+
   return (
     <div className="space-y-5">
+      <SubTabs
+        label="Tópicos da equipe"
+        active={topic}
+        onChange={(k) => setTopic(k as typeof topic)}
+        items={[
+          { key: "pessoas", label: "Pessoas", count: state.users.length },
+          { key: "convites", label: "Convites", count: pendingInvites || undefined },
+        ]}
+      />
+      {topic === "pessoas" && (
       <Card>
         <CardHeader
-          title="Pessoas com acesso"
+          title="Pessoas da equipe"
           subtitle="Cada pessoa entra com o próprio e-mail e senha. Ninguém vê ou define a senha de outra pessoa."
           icon={<Users className="size-4" />}
-          actions={
-            admin && (
-              <Button size="sm" icon={<UserPlus className="size-4" />} onClick={() => setInviteOpen(true)}>
-                Convidar pessoa
-              </Button>
-            )
-          }
+          actions={inviteButton}
         />
         {!admin && (
           <CardBody className="pb-0">
@@ -195,9 +205,11 @@ export function TeamSection() {
           </tbody>
         </Table>
       </Card>
+      )}
 
+      {topic === "convites" && (
       <Card>
-        <CardHeader title="Convites" subtitle="Links individuais, válidos por 72 horas e usados uma única vez" icon={<Link2 className="size-4" />} />
+        <CardHeader title="Convites" subtitle="Links individuais, válidos por 72 horas e usados uma única vez" icon={<Link2 className="size-4" />} actions={inviteButton} />
         {r.invites.length === 0 ? (
           <CardBody>
             <EmptyState icon={<UserPlus className="size-5" />} title="Nenhum convite ainda" description={admin ? "Use “Convidar pessoa” para chamar alguém da equipe." : "O administrador ainda não convidou ninguém."} />
@@ -254,13 +266,7 @@ export function TeamSection() {
           </Table>
         )}
       </Card>
-
-      <Card>
-        <CardHeader title="Sua senha" subtitle={`${me.name} · ${me.email}`} icon={<KeyRound className="size-4" />} actions={<Button size="sm" variant="secondary" onClick={() => setPwOpen(true)}>Trocar senha</Button>} />
-        <CardBody>
-          <p className="text-sm text-ink-2">Ao trocar a senha, as outras sessões abertas com a sua conta são encerradas. Esqueceu a senha? Na tela de entrada há o link “Esqueci minha senha”.</p>
-        </CardBody>
-      </Card>
+      )}
 
       <Modal
         open={inviteOpen}
@@ -298,6 +304,112 @@ export function TeamSection() {
       </Modal>
 
       <Modal
+        open={!!linkModal}
+        onClose={() => setLinkModal(null)}
+        title={linkModal?.title ?? ""}
+        footer={
+          <Button variant="secondary" onClick={() => setLinkModal(null)}>
+            Fechar
+          </Button>
+        }
+      >
+        {linkModal && (
+          <div className="space-y-3">
+            <p className="text-sm text-ink-2">{linkModal.text}</p>
+            <div className="break-all rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-xs">{absolute(linkModal.href)}</div>
+            <div className="flex flex-wrap gap-2">
+              <a href={linkModal.href} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-[13px] font-medium text-white hover:bg-brand-600">
+                <ExternalLink className="size-4" /> Abrir como a pessoa veria
+              </a>
+              <CopyButton text={absolute(linkModal.href)} />
+            </div>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}
+
+// ================================================================== Acesso
+
+const MATRIX: [string, Role[]][] = [
+  ["Configurar organização, usuários e regras da IA", ["ADMIN"]],
+  ["Editar dados da empresa, parâmetros e base de conhecimento", ["ADMIN", "GESTOR"]],
+  ["Aprovar descontos, devoluções, e-mails e campanhas", ["ADMIN", "GESTOR"]],
+  ["Ver custos, compras, pagamentos e capital imobilizado", ["ADMIN", "GESTOR"]],
+  ["Cadastrar produtos, compras, ajustes e transferências", ["ADMIN", "GESTOR"]],
+  ["Cancelar venda confirmada", ["ADMIN", "GESTOR"]],
+  ["Atender clientes, registrar vendas e recebimentos", ["ADMIN", "GESTOR", "OPERADOR"]],
+  ["Criar rascunhos de e-mail, tarefas e solicitações", ["ADMIN", "GESTOR", "OPERADOR"]],
+  ["Consultar estoque (sem custos) e clientes", ["ADMIN", "GESTOR", "OPERADOR"]],
+];
+
+export function AccessTab() {
+  const { state, run } = useMock();
+  const [topic, setTopic] = useTopic(["permissoes", "senha"] as const, "permissoes");
+  const [pwOpen, setPwOpen] = useState(false);
+  const [pw, setPw] = useState({ current: "", next: "", confirm: "" });
+  const me = state.users.find((u) => u.id === state.currentUserId)!;
+  const count = (ro: Role) => state.users.filter((u) => u.role === ro && isUserActive(state, u.id)).length;
+  return (
+    <div className="space-y-5">
+      <SubTabs
+        label="Tópicos de acesso"
+        active={topic}
+        onChange={(k) => setTopic(k as typeof topic)}
+        items={[
+          { key: "permissoes", label: "Permissões por função" },
+          { key: "senha", label: "Sua senha" },
+        ]}
+      />
+      {topic === "permissoes" && (
+        <Card>
+          <CardHeader title="Permissões por função" subtitle="O que cada função pode fazer. A função de cada pessoa é escolhida na aba Equipe." icon={<ShieldCheck className="size-4" />} />
+          <Table>
+            <thead>
+              <tr>
+                <Th>Capacidade</Th>
+                {ROLES.map((ro) => (
+                  <Th key={ro} align="center">
+                    {ROLE_LABEL[ro]}
+                    <span className="block text-[11px] font-normal normal-case tracking-normal text-ink-3">{count(ro) === 1 ? "1 pessoa" : `${count(ro)} pessoas`}</span>
+                  </Th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {MATRIX.map(([cap, roles]) => (
+                <Tr key={cap}>
+                  <Td>{cap}</Td>
+                  {ROLES.map((ro) => (
+                    <Td key={ro} align="center">
+                      {roles.includes(ro) ? (
+                        <span className="inline-flex items-center gap-1 text-ok">
+                          <Check className="size-4" aria-hidden /> <span className="text-xs">Sim</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-ink-3">
+                          <X className="size-4" aria-hidden /> <span className="text-xs">Não</span>
+                        </span>
+                      )}
+                    </Td>
+                  ))}
+                </Tr>
+              ))}
+            </tbody>
+          </Table>
+        </Card>
+      )}
+      {topic === "senha" && (
+        <Card>
+          <CardHeader title="Sua senha" subtitle={`${me.name} · ${me.email}`} icon={<KeyRound className="size-4" />} actions={<Button size="sm" variant="secondary" onClick={() => setPwOpen(true)}>Trocar senha</Button>} />
+          <CardBody>
+            <p className="text-sm text-ink-2">Ao trocar a senha, as outras sessões abertas com a sua conta são encerradas. Esqueceu a senha? Na tela de entrada há o link “Esqueci minha senha”.</p>
+          </CardBody>
+        </Card>
+      )}
+
+      <Modal
         open={pwOpen}
         onClose={() => setPwOpen(false)}
         title="Trocar senha"
@@ -332,30 +444,6 @@ export function TeamSection() {
           </Field>
           <SimNote>Na demonstração a senha atual não é conferida e nada é guardado. No sistema real, a senha é guardada só como código irreversível (hash).</SimNote>
         </div>
-      </Modal>
-
-      <Modal
-        open={!!linkModal}
-        onClose={() => setLinkModal(null)}
-        title={linkModal?.title ?? ""}
-        footer={
-          <Button variant="secondary" onClick={() => setLinkModal(null)}>
-            Fechar
-          </Button>
-        }
-      >
-        {linkModal && (
-          <div className="space-y-3">
-            <p className="text-sm text-ink-2">{linkModal.text}</p>
-            <div className="break-all rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-xs">{absolute(linkModal.href)}</div>
-            <div className="flex flex-wrap gap-2">
-              <a href={linkModal.href} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-[13px] font-medium text-white hover:bg-brand-600">
-                <ExternalLink className="size-4" /> Abrir como a pessoa veria
-              </a>
-              <CopyButton text={absolute(linkModal.href)} />
-            </div>
-          </div>
-        )}
       </Modal>
     </div>
   );
@@ -531,6 +619,7 @@ export function PrivacyTab() {
   const [note, setNote] = useState("");
   const todayIso = new Date().toISOString().slice(0, 10);
   const openCount = r.privacyRequests.filter((x) => x.state === "ABERTO").length;
+  const [topic, setTopic] = useTopic(["politica", "pedidos", "consentimentos"] as const, "politica");
 
   const resolve = (approve: boolean) => {
     if (!open) return;
@@ -544,6 +633,17 @@ export function PrivacyTab() {
 
   return (
     <div className="space-y-5">
+      <SubTabs
+        label="Tópicos de privacidade"
+        active={topic}
+        onChange={(k) => setTopic(k as typeof topic)}
+        items={[
+          { key: "politica", label: "Política de privacidade" },
+          { key: "pedidos", label: "Pedidos dos titulares", count: openCount || undefined },
+          { key: "consentimentos", label: "Consentimentos", count: r.consents.length || undefined },
+        ]}
+      />
+      {topic === "politica" && (
       <Card>
         <CardHeader
           title="Política de privacidade"
@@ -599,7 +699,9 @@ export function PrivacyTab() {
           <SimNote>O texto da política é um modelo para revisão. Antes de usar com clientes reais, peça a um advogado ou contador que confira.</SimNote>
         </CardBody>
       </Card>
+      )}
 
+      {topic === "pedidos" && (
       <Card>
         <CardHeader title="Pedidos dos titulares" subtitle="A LGPD dá ao cliente o direito de saber, corrigir e apagar os próprios dados. Prazo de resposta usado aqui: 15 dias." icon={<Users className="size-4" />} actions={openCount ? <Badge tone="warning">{openCount} em aberto</Badge> : null} />
         {r.privacyRequests.length === 0 ? (
@@ -644,7 +746,9 @@ export function PrivacyTab() {
           </Table>
         )}
       </Card>
+      )}
 
+      {topic === "consentimentos" && (
       <Card>
         <CardHeader title="Registro de consentimentos" subtitle="Quem aceitou o quê, quando e por qual canal — prova exigida pela LGPD" icon={<Check className="size-4" />} />
         {r.consents.length === 0 ? (
@@ -676,6 +780,7 @@ export function PrivacyTab() {
           </Table>
         )}
       </Card>
+      )}
 
       <Modal
         open={!!open}

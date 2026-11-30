@@ -1,20 +1,19 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { BookOpen, Building2, Check, Lock, MessageCircleQuestion, Pencil, Plus, Save, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
+import { BookOpen, Building2, CalendarDays, Check, Lock, MessageCircleQuestion, Pencil, Plus, Save, ShieldCheck, SlidersHorizontal, Users, X } from "lucide-react";
 import Link from "next/link";
 import { B } from "@/mockup/base";
-import { Badge, Button, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Input, Modal, Notice, Select, Table, Td, Textarea, Th, Tr, useToast, type Tone } from "@/components/ui";
-import { APPROVAL_STATE_LABEL, APPROVAL_TYPE_LABEL, ROLES, ROLE_LABEL, type Role } from "@/lib/constants";
+import { Badge, Button, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Input, Modal, Notice, Select, SubTabs, Table, Td, Textarea, Th, Tr, useToast, type Tone } from "@/components/ui";
+import { APPROVAL_STATE_LABEL, APPROVAL_TYPE_LABEL, ROLE_LABEL } from "@/lib/constants";
 import { DEFAULT_RULES } from "@/lib/rules";
 import { formatBRL, parseBRL } from "@/lib/money";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { useMock } from "@/mockup/store";
-import { useQueryParam } from "@/mockup/hooks";
+import { useQueryParam, useTopic } from "@/mockup/hooks";
 import { can, me, reviewApproval } from "@/mockup/logic";
 import { closeGap, saveKnowledge, saveRules, toggleKnowledge, updateCompany, updateInventorySettings } from "@/mockup/extra-atendimento";
 import type { MApproval } from "@/mockup/types";
-import { TeamSection } from "./real-tabs";
 
 function ReadOnlyNotice({ text }: { text: string }) {
   return (
@@ -72,15 +71,23 @@ export function CompanyTab() {
 
 // ------------------------------------------------------------------ Regras
 
+type RuleTopic = "ia" | "descontos" | "entrega";
+const RULE_TOPICS: { key: RuleTopic; label: string; title: string; subtitle: string; match: (k: string) => boolean }[] = [
+  { key: "ia", label: "Comportamento da IA", title: "Comportamento da IA", subtitle: "O que a IA pode fazer sozinha e quando passa a conversa para a equipe", match: (k) => k.startsWith("ai.") },
+  { key: "descontos", label: "Descontos", title: "Limites de desconto", subtitle: "Acima do limite de cada função, o desconto vai para aprovação", match: (k) => k.startsWith("sales.") },
+  { key: "entrega", label: "Entrega e troca", title: "Entrega e troca", subtitle: "Prazos que a IA informa aos clientes", match: (k) => k.startsWith("policy.") },
+];
+
 export function RulesTab() {
   const { state, run } = useMock();
+  const [topic, setTopic] = useTopic(RULE_TOPICS.map((t) => t.key), "ia");
   const [values, setValues] = useState<Record<string, string>>(() => ({ ...state.rules }));
   const isAdmin = can(state, "rules:write");
-  const dirty = Object.keys(DEFAULT_RULES).some((k) => (values[k] ?? "") !== (state.rules[k] ?? ""));
-  const groups: [string, string[]][] = [
-    ["Comportamento da IA", Object.keys(DEFAULT_RULES).filter((k) => k.startsWith("ai."))],
-    ["Políticas comerciais", Object.keys(DEFAULT_RULES).filter((k) => !k.startsWith("ai."))],
-  ];
+  const changed = (k: string) => (values[k] ?? "") !== (state.rules[k] ?? "");
+  const allKeys = Object.keys(DEFAULT_RULES);
+  const dirty = allKeys.filter(changed).length;
+  const t = RULE_TOPICS.find((x) => x.key === topic)!;
+  const keys = allKeys.filter(t.match);
   return (
     <div className="space-y-5">
       {!isAdmin && (
@@ -88,52 +95,56 @@ export function RulesTab() {
           Seu perfil ({ROLE_LABEL[me(state).role]}) pode consultar as regras, mas o backend rejeita alterações. Troque para a administradora no menu do perfil para editar.
         </Notice>
       )}
-      {groups.map(([title, keys]) => (
-        <Card key={title}>
-          <CardHeader title={title} icon={title.startsWith("Comp") ? <ShieldCheck className="size-4" /> : <SlidersHorizontal className="size-4" />} />
-          <div className="divide-y divide-line-2">
-            {keys.map((k) => {
-              const def = DEFAULT_RULES[k];
-              const v = values[k] ?? def.value;
-              return (
-                <div key={k} className="grid gap-2 px-5 py-4 md:grid-cols-[minmax(0,1fr)_minmax(0,360px)] md:items-center">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-ink">{def.label}</p>
-                    <p className="text-xs text-ink-3">{def.help}</p>
-                    <p className="mt-0.5 font-mono text-[11px] text-ink-3">{k}</p>
-                  </div>
-                  {def.kind === "booleano" ? (
-                    <label className="flex items-center gap-2 text-sm text-ink-2">
-                      <input
-                        type="checkbox"
-                        role="switch"
-                        className="size-4 accent-[var(--color-brand)]"
-                        checked={v === "true"}
-                        disabled={!isAdmin}
-                        onChange={(e) => setValues({ ...values, [k]: e.target.checked ? "true" : "false" })}
-                        aria-label={def.label}
-                      />
-                      {v === "true" ? "Permitido" : "Não permitido"}
-                    </label>
-                  ) : (
-                    <Input
-                      aria-label={def.label}
-                      value={v}
-                      disabled={!isAdmin}
-                      type={def.kind === "texto" ? "text" : "number"}
-                      min={def.kind === "percentual" ? 0 : undefined}
-                      max={def.kind === "percentual" ? 50 : undefined}
-                      onChange={(e) => setValues({ ...values, [k]: e.target.value })}
-                    />
-                  )}
+      <SubTabs
+        label="Tópicos das regras da IA"
+        active={topic}
+        onChange={(k) => setTopic(k as RuleTopic)}
+        items={RULE_TOPICS.map((x) => ({ key: x.key, label: x.label, count: allKeys.filter(x.match).filter(changed).length || undefined }))}
+      />
+      <Card>
+        <CardHeader title={t.title} subtitle={t.subtitle} icon={topic === "ia" ? <ShieldCheck className="size-4" /> : <SlidersHorizontal className="size-4" />} />
+        <div className="divide-y divide-line-2">
+          {keys.map((k) => {
+            const def = DEFAULT_RULES[k];
+            const v = values[k] ?? def.value;
+            return (
+              <div key={k} className="grid gap-2 px-5 py-4 md:grid-cols-[minmax(0,1fr)_minmax(0,360px)] md:items-center">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-ink">{def.label}</p>
+                  <p className="text-xs text-ink-3">{def.help}</p>
                 </div>
-              );
-            })}
-          </div>
-        </Card>
-      ))}
+                {def.kind === "booleano" ? (
+                  <label className="flex items-center gap-2 text-sm text-ink-2">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      className="size-4 accent-[var(--color-brand)]"
+                      checked={v === "true"}
+                      disabled={!isAdmin}
+                      onChange={(e) => setValues({ ...values, [k]: e.target.checked ? "true" : "false" })}
+                      aria-label={def.label}
+                    />
+                    {v === "true" ? "Permitido" : "Não permitido"}
+                  </label>
+                ) : (
+                  <Input
+                    aria-label={def.label}
+                    value={v}
+                    disabled={!isAdmin}
+                    type={def.kind === "texto" ? "text" : "number"}
+                    min={def.kind === "percentual" ? 0 : undefined}
+                    max={def.kind === "percentual" ? 50 : undefined}
+                    onChange={(e) => setValues({ ...values, [k]: e.target.value })}
+                  />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </Card>
       {isAdmin && (
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {dirty > 0 && <p className="mr-auto text-xs text-ink-3">{dirty === 1 ? "1 alteração não salva" : `${dirty} alterações não salvas`}</p>}
           <Button variant="secondary" disabled={!dirty} onClick={() => setValues({ ...state.rules })}>
             Descartar
           </Button>
@@ -490,67 +501,13 @@ export function ApprovalsTab() {
   );
 }
 
-// ------------------------------------------------------------------ Usuários
-
-const MATRIX: [string, Role[]][] = [
-  ["Configurar organização, usuários e regras da IA", ["ADMIN"]],
-  ["Editar dados da empresa, parâmetros e base de conhecimento", ["ADMIN", "GESTOR"]],
-  ["Aprovar descontos, devoluções, e-mails e campanhas", ["ADMIN", "GESTOR"]],
-  ["Ver custos, compras, pagamentos e capital imobilizado", ["ADMIN", "GESTOR"]],
-  ["Cadastrar produtos, compras, ajustes e transferências", ["ADMIN", "GESTOR"]],
-  ["Cancelar venda confirmada", ["ADMIN", "GESTOR"]],
-  ["Atender clientes, registrar vendas e recebimentos", ["ADMIN", "GESTOR", "OPERADOR"]],
-  ["Criar rascunhos de e-mail, tarefas e solicitações", ["ADMIN", "GESTOR", "OPERADOR"]],
-  ["Consultar estoque (sem custos) e clientes", ["ADMIN", "GESTOR", "OPERADOR"]],
-];
-
-export function UsersTab() {
-  return (
-    <div className="space-y-5">
-      <TeamSection />
-      <Card>
-        <CardHeader title="Matriz de permissões" subtitle="Aplicada em cada ação (no MVP, pelo backend a partir da sessão)" icon={<ShieldCheck className="size-4" />} />
-        <Table>
-          <thead>
-            <tr>
-              <Th>Capacidade</Th>
-              {ROLES.map((r) => (
-                <Th key={r} align="center">
-                  {ROLE_LABEL[r]}
-                </Th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {MATRIX.map(([cap, roles]) => (
-              <Tr key={cap}>
-                <Td>{cap}</Td>
-                {ROLES.map((r) => (
-                  <Td key={r} align="center">
-                    {roles.includes(r) ? (
-                      <span className="inline-flex items-center gap-1 text-ok">
-                        <Check className="size-4" aria-hidden /> <span className="text-xs">Sim</span>
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-ink-3">
-                        <X className="size-4" aria-hidden /> <span className="text-xs">Não</span>
-                      </span>
-                    )}
-                  </Td>
-                ))}
-              </Tr>
-            ))}
-          </tbody>
-        </Table>
-      </Card>
-    </div>
-  );
-}
-
 // ------------------------------------------------------------------ Parâmetros (inventário + CRM)
+
+type ParamTopic = "estoque" | "clientes" | "calculos";
 
 export function InventoryParamsTab() {
   const { state, run } = useMock();
+  const [topic, setTopic] = useTopic(["estoque", "clientes", "calculos"] as ParamTopic[], "estoque");
   const editable = can(state, "settings:write");
   const [inv, setInv] = useState(state.settings.inventory);
   const [crm, setCrm] = useState(state.settings.crm);
@@ -572,48 +529,69 @@ export function InventoryParamsTab() {
   return (
     <div className="space-y-5">
       {!editable && <ReadOnlyNotice text="Gestores e administradores alteram parâmetros." />}
-      <Card>
-        <CardHeader title="Inventário inteligente" subtitle="Critérios do motor determinístico (estoque parado, giro e fila de prioridades)" icon={<SlidersHorizontal className="size-4" />} />
-        <CardBody className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Field label="Janela de vendas" htmlFor="p-jan" hint="Usada em velocidade, cobertura e giro.">
-            <Select id="p-jan" value={inv.salesWindowDays} disabled={!editable} onChange={(e) => setInv({ ...inv, salesWindowDays: Number(e.target.value) })}>
-              {[30, 60, 90].map((n) => (
-                <option key={n} value={n}>
-                  {n} dias
-                </option>
-              ))}
-            </Select>
-          </Field>
-          {intField("Lote parado acima de (dias)", "p-idade", inv.stagnantAgeDays, (n) => setInv({ ...inv, stagnantAgeDays: n }))}
-          {intField("SKU sem venda há (dias)", "p-sv", inv.noSaleDays, (n) => setInv({ ...inv, noSaleDays: n }))}
-          {intField("Excesso de cobertura acima de (dias)", "p-cob", inv.excessCoverageDays, (n) => setInv({ ...inv, excessCoverageDays: n }))}
-          <Field label="Lote de alto valor a partir de (R$)" htmlFor="p-alto">
-            <Input id="p-alto" inputMode="decimal" value={highValue} disabled={!editable} onChange={(e) => setHighValue(e.target.value)} />
-          </Field>
-          {intField("Parcela próxima em até (dias)", "p-venc", inv.dueSoonDays, (n) => setInv({ ...inv, dueSoonDays: n }))}
-          <Field label="Data de referência dos cálculos" htmlFor="p-ref" hint={`Vazio = hoje no fuso da organização. Atual: ${ref ? formatDate(ref) : "hoje"}.`}>
-            <div className="flex gap-2">
-              <Input id="p-ref" type="date" value={ref} disabled={!editable} onChange={(e) => setRef(e.target.value)} />
-              {ref && editable && (
-                <Button variant="ghost" size="sm" className="h-10" onClick={() => setRef("")}>
-                  Hoje
-                </Button>
-              )}
-            </div>
-          </Field>
-        </CardBody>
-      </Card>
-      <Card>
-        <CardHeader title="Etiquetas de clientes (CRM)" subtitle="Critérios efetivamente implementados para Novo, Recorrente, Inativo e VIP (VIP também por atribuição manual)" />
-        <CardBody className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {intField("Novo: cadastro há até (dias)", "c-novo", crm.newCustomerDays, (n) => setCrm({ ...crm, newCustomerDays: n }), "e no máximo 1 compra")}
-          {intField("Recorrente: compras mínimas", "c-rec", crm.recurringMinOrders, (n) => setCrm({ ...crm, recurringMinOrders: n }))}
-          {intField("Inativo: sem compra há mais de (dias)", "c-inat", crm.inactiveDays, (n) => setCrm({ ...crm, inactiveDays: n }))}
-          <Field label="VIP: total comprado a partir de (R$)" htmlFor="c-vip" hint={`Atual: ${formatBRL(state.settings.crm.vipMinTotalCents)}`}>
-            <Input id="c-vip" inputMode="decimal" value={vip} disabled={!editable} onChange={(e) => setVip(e.target.value)} />
-          </Field>
-        </CardBody>
-      </Card>
+      <SubTabs
+        label="Tópicos dos parâmetros"
+        active={topic}
+        onChange={(k) => setTopic(k as ParamTopic)}
+        items={[
+          { key: "estoque", label: "Estoque" },
+          { key: "clientes", label: "Clientes (CRM)" },
+          { key: "calculos", label: "Cálculos" },
+        ]}
+      />
+      {topic === "estoque" && (
+        <Card>
+          <CardHeader title="Estoque" subtitle="Quando um produto conta como parado, sem venda ou em excesso nos avisos e na fila de prioridades" icon={<SlidersHorizontal className="size-4" />} />
+          <CardBody className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {intField("Lote parado acima de (dias)", "p-idade", inv.stagnantAgeDays, (n) => setInv({ ...inv, stagnantAgeDays: n }))}
+            {intField("SKU sem venda há (dias)", "p-sv", inv.noSaleDays, (n) => setInv({ ...inv, noSaleDays: n }))}
+            {intField("Excesso de cobertura acima de (dias)", "p-cob", inv.excessCoverageDays, (n) => setInv({ ...inv, excessCoverageDays: n }))}
+            <Field label="Lote de alto valor a partir de (R$)" htmlFor="p-alto">
+              <Input id="p-alto" inputMode="decimal" value={highValue} disabled={!editable} onChange={(e) => setHighValue(e.target.value)} />
+            </Field>
+            {intField("Parcela próxima em até (dias)", "p-venc", inv.dueSoonDays, (n) => setInv({ ...inv, dueSoonDays: n }))}
+          </CardBody>
+        </Card>
+      )}
+      {topic === "clientes" && (
+        <Card>
+          <CardHeader title="Etiquetas de clientes (CRM)" subtitle="Critérios para Novo, Recorrente, Inativo e VIP (VIP também pode ser marcado à mão)" icon={<Users className="size-4" />} />
+          <CardBody className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {intField("Novo: cadastro há até (dias)", "c-novo", crm.newCustomerDays, (n) => setCrm({ ...crm, newCustomerDays: n }), "e no máximo 1 compra")}
+            {intField("Recorrente: compras mínimas", "c-rec", crm.recurringMinOrders, (n) => setCrm({ ...crm, recurringMinOrders: n }))}
+            {intField("Inativo: sem compra há mais de (dias)", "c-inat", crm.inactiveDays, (n) => setCrm({ ...crm, inactiveDays: n }))}
+            <Field label="VIP: total comprado a partir de (R$)" htmlFor="c-vip" hint={`Atual: ${formatBRL(state.settings.crm.vipMinTotalCents)}`}>
+              <Input id="c-vip" inputMode="decimal" value={vip} disabled={!editable} onChange={(e) => setVip(e.target.value)} />
+            </Field>
+          </CardBody>
+        </Card>
+      )}
+      {topic === "calculos" && (
+        <Card>
+          <CardHeader title="Cálculos" subtitle="Período e data usados em velocidade de venda, cobertura e giro" icon={<CalendarDays className="size-4" />} />
+          <CardBody className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Field label="Janela de vendas" htmlFor="p-jan" hint="Usada em velocidade, cobertura e giro.">
+              <Select id="p-jan" value={inv.salesWindowDays} disabled={!editable} onChange={(e) => setInv({ ...inv, salesWindowDays: Number(e.target.value) })}>
+                {[30, 60, 90].map((n) => (
+                  <option key={n} value={n}>
+                    {n} dias
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Data de referência dos cálculos" htmlFor="p-ref" hint={`Vazio = hoje no fuso da organização. Atual: ${ref ? formatDate(ref) : "hoje"}.`}>
+              <div className="flex gap-2">
+                <Input id="p-ref" type="date" value={ref} disabled={!editable} onChange={(e) => setRef(e.target.value)} />
+                {ref && editable && (
+                  <Button variant="ghost" size="sm" className="h-10" onClick={() => setRef("")}>
+                    Hoje
+                  </Button>
+                )}
+              </div>
+            </Field>
+          </CardBody>
+        </Card>
+      )}
       {editable && (
         <div className="flex justify-end">
           <Button icon={<Save className="size-4" />} onClick={save}>

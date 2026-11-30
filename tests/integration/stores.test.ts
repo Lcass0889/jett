@@ -1,11 +1,12 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/server/db";
 import { connectWithKeys, handleWebhook, ingestOrder, loadForOrg, loadByApiToken, apiIngestOrder, runImport, simulateEvent, syncConnection, updateStoreOptions, getStoreStatus } from "@/server/stores/engine";
-import { simulatedStock } from "@/server/stores/adapters/simulacao";
+import { simulatedStock, simulateStorePayment, simulateStorePendingOrder, simulateStoreStockEdit } from "@/server/stores/adapters/simulacao";
 import { adjustStock } from "@/server/services/inventory";
 import { updateFulfillment } from "@/server/services/crm";
 import { saveCustomer } from "@/server/services/crm";
 import type { ExtOrder } from "@/server/stores/types";
+import { storeOptionsSchema } from "@/server/stores/options";
 import { makeOrg, product, qtyOf, receive, type OrgFx } from "./helpers";
 
 let fx: OrgFx;
@@ -22,6 +23,14 @@ const order = (o: Partial<ExtOrder> & { externalId: string; lines: ExtOrder["lin
   payment: "PIX",
   ...o,
 });
+
+/** Libera a próxima conferência de saldos (ela roda no máximo uma vez por minuto). */
+async function freshReconcile() {
+  const row = await prisma.storeConnection.findUniqueOrThrow({ where: { organizationId: fx.org.id } });
+  const st = JSON.parse(row.importState || "{}");
+  delete st.reconcile;
+  await prisma.storeConnection.update({ where: { id: row.id }, data: { importState: JSON.stringify(st) } });
+}
 
 async function L() {
   const l = await loadForOrg(fx.org.id);
@@ -79,6 +88,11 @@ describe("Loja virtual — conexão e importação", () => {
 });
 
 describe("Loja virtual — pedidos", () => {
+  // estes testes montam os pedidos à mão (a loja de teste não mexe no próprio saldo): o Jett manda no estoque
+  beforeAll(async () => {
+    await updateStoreOptions(fx.gestor, { stockSource: "JETT" });
+  });
+
   it("pedido pago vira venda confirmada: baixa estoque, recebimento, e-mail de confirmação; repetido não duplica", async () => {
     const before = await qtyOf(run42.id);
     const ext = order({ externalId: "o9001", lines: [{ externalProductId: "p1", externalVariantId: null, sku: "RUN-PRO-42", name: "Tênis Run Pro – 42", quantity: 2, unitPriceCents: 28990 }], discountCents: 1000, totalCents: 2 * 28990 - 1000 + 1990 });
@@ -204,6 +218,68 @@ describe("Loja virtual — pedidos", () => {
   it("ajuste de estoque no Jett atualiza a loja", async () => {
     await adjustStock(fx.gestor, { productId: run42.id, warehouseId: fx.wh.id, delta: 3, reason: "Contagem do balcão" });
     expect(simulatedStock((await L()).conn, "RUN-PRO-42")).toBe(await qtyOf(run42.id));
+  });
+
+  it("estoque nos dois sentidos: ajuste feito direto na loja vem para o Jett, com motivo, e não é apagado", async () => {
+    expect(storeOptionsSchema.parse({}).stockSource).toBe("AMBOS"); // padrão para lojas novas
+    await updateStoreOptions(fx.gestor, { stockSource: "AMBOS" }); // já lê a loja e iguala ao Jett
+    const l = await L();
+    const before = await qtyOf(run42.id);
+    expect(simulatedStock(l.conn, "RUN-PRO-42")).toBe(before);
+    // alguém lançou 4 peças no painel da loja
+    await simulateStoreStockEdit(l.conn, [], { sku: "RUN-PRO-42", delta: 4 });
+    // sem aviso da loja: a varredura acha a diferença
+    await freshReconcile();
+    const r = await syncConnection(await L());
+    expect(r).toMatchObject({ adjusted: 1 });
+    expect(await qtyOf(run42.id)).toBe(before + 4);
+    const mv = await prisma.inventoryMovement.findFirstOrThrow({ where: { productId: run42.id }, orderBy: { createdAt: "desc" } });
+    expect(mv).toMatchObject({ type: "ADJUSTMENT_IN", quantityDelta: 4, reason: "Ajuste feito na loja virtual" });
+    // a próxima venda na loja baixa a partir do número novo (nada é desfeito)
+    const sale = await simulateEvent(fx.admin, "PEDIDO");
+    expect(sale.result).toBe("CRIADO");
+    const l2 = await L();
+    expect(simulatedStock(l2.conn, "RUN-PRO-42")).toBe(await qtyOf(run42.id));
+    // compra lançada no Jett e ajuste feito na loja ao mesmo tempo: os dois valem
+    await simulateStoreStockEdit(l2.conn, [], { sku: "RUN-PRO-42", delta: -1 });
+    const mid = await qtyOf(run42.id);
+    await adjustStock(fx.gestor, { productId: run42.id, warehouseId: fx.wh.id, delta: 5, reason: "Compra recebida" });
+    expect(await qtyOf(run42.id)).toBe(mid + 5 - 1);
+    expect(simulatedStock((await L()).conn, "RUN-PRO-42")).toBe(mid + 4);
+    const st = await getStoreStatus(fx.admin);
+    expect(st.events.some((e) => e.detail.startsWith("Ajuste feito direto na loja"))).toBe(true);
+  });
+
+  it("pedido esperando pagamento: a reserva da loja não vira ajuste, e o pagamento baixa uma vez só", async () => {
+    const l = await L();
+    const start = await qtyOf(run42.id);
+    const pend = await simulateStorePendingOrder(l.conn, "RUN-PRO-42", 1);
+    expect((await ingestOrder(l, pend)).result).toBe("IGNORADO");
+    expect(await prisma.storePendingOrder.count({ where: { connectionId: l.row.id, externalId: pend.externalId } })).toBe(1);
+    await freshReconcile();
+    await syncConnection(await L());
+    expect(await qtyOf(run42.id)).toBe(start); // a loja reservou, o Jett espera
+    const paid = (await simulateStorePayment(l.conn, pend.externalId))!;
+    expect((await ingestOrder(await L(), paid)).result).toBe("CRIADO");
+    expect(await prisma.storePendingOrder.count({ where: { connectionId: l.row.id, externalId: pend.externalId } })).toBe(0);
+    await freshReconcile();
+    await syncConnection(await L());
+    expect(await qtyOf(run42.id)).toBe(start - 1);
+    expect(simulatedStock((await L()).conn, "RUN-PRO-42")).toBe(start - 1);
+  });
+
+  it("aviso de produto da loja traz o ajuste na hora; tirar mais do que o Jett tem para no zero", async () => {
+    const l = await L();
+    const term = await prisma.product.findFirstOrThrow({ where: { organizationId: fx.org.id, sku: "TERM-750" } });
+    const has = await qtyOf(term.id);
+    const r = await simulateEvent(fx.admin, "AJUSTE_LOJA");
+    expect(r.result).toBe("CRIADO");
+    // loja zera um item além do que o Jett tem (ex.: o Jett já estava abaixo)
+    await prisma.storeProductLink.updateMany({ where: { connectionId: l.row.id, productId: term.id }, data: { lastPushedQty: has + 2 } });
+    await simulateStoreStockEdit(l.conn, [], { sku: "TERM-750", delta: -(simulatedStock(l.conn, "TERM-750") ?? 0) });
+    await freshReconcile();
+    await syncConnection(await L());
+    expect(await qtyOf(term.id)).toBe(0);
   });
 
   it("carrinho abandonado vira oportunidade; e-mail só para quem aceitou novidades", async () => {

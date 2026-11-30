@@ -21,7 +21,7 @@ export default function UsoRealPage() {
   const screens = [
     { icon: <Rocket className="size-4" />, title: "Cadastro da empresa", desc: "Como uma loja nova cria a conta e o primeiro administrador.", href: `${PUB}/cadastro` },
     { icon: <LogIn className="size-4" />, title: "Entrar e esqueci a senha", desc: "Tela de entrada sem contas de demonstração.", href: `${PUB}/entrar` },
-    { icon: <UserPlus className="size-4" />, title: "Aceitar convite", desc: pendingInvite ? `Convite para ${pendingInvite.name}.` : "Crie um convite em Equipe e acesso para ver esta tela.", href: pendingInvite ? `${PUB}/convite/${pendingInvite.id}` : `${B}/configuracoes?tab=usuarios`, internal: !pendingInvite },
+    { icon: <UserPlus className="size-4" />, title: "Aceitar convite", desc: pendingInvite ? `Convite para ${pendingInvite.name}.` : "Crie um convite na aba Equipe para ver esta tela.", href: pendingInvite ? `${PUB}/convite/${pendingInvite.id}` : `${B}/configuracoes?tab=equipe`, internal: !pendingInvite },
     { icon: <MessageCircle className="size-4" />, title: "Chat do cliente", desc: r.chat.enabled ? "Converse como cliente; a equipe responde no Atendimento." : "Abra o chat em Integrações (exige a política publicada).", href: `${PUB}/chat/${r.chat.slug}` },
     { icon: <Mail className="size-4" />, title: "Descadastro de marketing", desc: "O link que vai no rodapé de toda campanha (exemplo: Mariana F.).", href: mariana ? `${PUB}/descadastro/${mariana.id}` : `${PUB}/privacidade` },
     { icon: <ShieldCheck className="size-4" />, title: "Privacidade (LGPD)", desc: "Política pública e formulário para o cliente pedir ou apagar os próprios dados.", href: `${PUB}/privacidade` },
@@ -85,7 +85,7 @@ export default function UsoRealPage() {
         )}
       </div>
       <p className="mb-5 text-[13px] text-ink-3">
-        As telas para clientes aparecem sem o menu da equipe. Dentro do sistema, as novidades ficam em Configurações: <Link className="text-brand-700 hover:underline" href={`${B}/configuracoes?tab=usuarios`}>Equipe e acesso</Link>, <Link className="text-brand-700 hover:underline" href={`${B}/configuracoes?tab=integracoes`}>Integrações</Link> e <Link className="text-brand-700 hover:underline" href={`${B}/configuracoes?tab=privacidade`}>Privacidade (LGPD)</Link>.
+        As telas para clientes aparecem sem o menu da equipe. Dentro do sistema, as novidades ficam em Configurações: <Link className="text-brand-700 hover:underline" href={`${B}/configuracoes?tab=equipe`}>Equipe</Link>, <Link className="text-brand-700 hover:underline" href={`${B}/configuracoes?tab=integracoes`}>Integrações</Link> e <Link className="text-brand-700 hover:underline" href={`${B}/configuracoes?tab=privacidade`}>Privacidade (LGPD)</Link>.
       </p>
 
       <div className="grid gap-4 lg:grid-cols-2">

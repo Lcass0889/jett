@@ -1070,6 +1070,7 @@ model StoreConnection {
   products  StoreProductLink[]
   customers StoreCustomerLink[]
   orders    StoreOrderLink[]
+  pending   StorePendingOrder[]
   events    StoreSyncEvent[]
 
   @@index([platform, externalStoreId])
@@ -1119,6 +1120,20 @@ model StoreOrderLink {
   lastFulfillment  String? // último status de entrega enviado para a loja
   createdAt        DateTime        @default(now())
   connection       StoreConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@unique([connectionId, externalId])
+}
+
+/// Pedido feito na loja que ainda espera pagamento. Enquanto existir, a diferença de saldo desses produtos
+/// não é lida como ajuste feito na loja (muitas lojas já reservam a peça antes de o pagamento cair).
+model StorePendingOrder {
+  id             String          @id @default(cuid())
+  organizationId String
+  connectionId   String
+  externalId     String
+  productIds     String[]
+  createdAt      DateTime        @default(now())
+  connection     StoreConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
 
   @@unique([connectionId, externalId])
 }

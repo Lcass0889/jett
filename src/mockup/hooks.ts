@@ -47,3 +47,9 @@ export function useSetQuery() {
     [router, pathname],
   );
 }
+
+/** Tópico aberto dentro de uma aba de Configurações (?topico=…). Valor desconhecido volta para o primeiro. */
+export function useTopic<K extends string>(keys: readonly K[], fallback: K): [K, (v: K) => void] {
+  const [raw, set] = useQueryParam("topico", fallback);
+  return [(keys as readonly string[]).includes(raw) ? (raw as K) : fallback, set as (v: K) => void];
+}

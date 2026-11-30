@@ -202,7 +202,7 @@ export function acceptInvite(s: MockState, id: string, i: { name: string; passwo
   inv.state = "ACEITO";
   inv.acceptedAt = nowIso();
   s.audit.unshift({ id: uid("aud"), at: nowIso(), actorType: "SYSTEM", actor: "Sistema", action: "equipe.convite_aceito", entity: `Usuário ${user.name}`, detail: `Conta criada pelo convite (${inv.role}); senha guardada só como hash` });
-  notify(s, "EQUIPE", `${user.name} entrou na equipe`, `Convite aceito como ${inv.role.toLowerCase()}.`, `${B}/configuracoes?tab=usuarios`);
+  notify(s, "EQUIPE", `${user.name} entrou na equipe`, `Convite aceito como ${inv.role.toLowerCase()}.`, `${B}/configuracoes?tab=equipe`);
   return user;
 }
 
@@ -417,7 +417,7 @@ export function submitPrivacyRequest(s: MockState, i: { name: string; email: str
   };
   real(s).privacyRequests.unshift(req);
   s.audit.unshift({ id: uid("aud"), at: nowIso(), actorType: "CUSTOMER", actor: "Titular dos dados", action: "privacidade.pedido", entity: `Pedido de privacidade #${req.number}`, detail: `${PRIVACY_TYPE_LABEL[req.type]} — prazo ${req.dueAt}` });
-  notify(s, "PRIVACIDADE", `Pedido de privacidade #${req.number}`, `${PRIVACY_TYPE_LABEL[req.type]} — responder até 15 dias.`, `${B}/configuracoes?tab=privacidade`);
+  notify(s, "PRIVACIDADE", `Pedido de privacidade #${req.number}`, `${PRIVACY_TYPE_LABEL[req.type]} — responder até 15 dias.`, `${B}/configuracoes?tab=privacidade&topico=pedidos`);
   return req;
 }
 
@@ -637,7 +637,7 @@ export function goLiveChecklist(s: MockState): GoLiveItem[] {
   const r = readReal(s);
   const acceptedInvites = r.invites.filter((i) => i.state === "ACEITO").length;
   return [
-    { key: "equipe", title: "Convidar a equipe", detail: acceptedInvites ? `${acceptedInvites} convite(s) aceito(s). Cada pessoa cria a própria senha.` : "Cada pessoa recebe um convite e cria a própria senha; ninguém usa conta compartilhada.", done: acceptedInvites > 0, who: "SISTEMA", href: `${B}/configuracoes?tab=usuarios` },
+    { key: "equipe", title: "Convidar a equipe", detail: acceptedInvites ? `${acceptedInvites} convite(s) aceito(s). Cada pessoa cria a própria senha.` : "Cada pessoa recebe um convite e cria a própria senha; ninguém usa conta compartilhada.", done: acceptedInvites > 0, who: "SISTEMA", href: `${B}/configuracoes?tab=equipe&topico=convites` },
     { key: "privacidade", title: "Publicar a política de privacidade", detail: r.privacy.published ? `Versão ${r.privacy.policyVersion} publicada.` : "Nome do encarregado (LGPD), e-mail de contato e prazo de guarda dos dados.", done: r.privacy.published, who: "SISTEMA", href: `${B}/configuracoes?tab=privacidade` },
     { key: "ia", title: "IA no atendimento", detail: "Incluída no plano: a equipe do Jett deixa ligada e cuida da parte técnica.", done: true, who: "SISTEMA", href: `${B}/configuracoes?tab=integracoes` },
     { key: "email", title: "Envio de e-mail", detail: "Incluído no plano: confirmações, pós-venda e campanhas saem prontos, sem configurar nada.", done: true, who: "SISTEMA", href: `${B}/configuracoes?tab=integracoes` },

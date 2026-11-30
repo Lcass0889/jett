@@ -27,7 +27,7 @@ export const POST = route(
         z.object({ action: z.literal("desconectar") }),
         z.object({ action: z.literal("sincronizar") }),
         z.object({ action: z.literal("publicar"), productIds: z.array(z.string()).min(1).max(50) }),
-        z.object({ action: z.literal("simular"), kind: z.enum(["PEDIDO", "SEM_SALDO", "ENVIO", "DEVOLUCAO", "CANCELAMENTO", "CARRINHO"]) }),
+        z.object({ action: z.literal("simular"), kind: z.enum(["PEDIDO", "SEM_SALDO", "ENVIO", "DEVOLUCAO", "CANCELAMENTO", "CARRINHO", "AJUSTE_LOJA"]) }),
       ]),
     );
     // a conta de demonstração pública só conecta a loja de teste

@@ -294,12 +294,26 @@ export function Checkbox({ label, checked, onChange, id, hint }: { label: ReactN
 
 // ---------------------------------------------------------------- Tabs
 export type TabItem = { key: string; label: ReactNode; count?: number; href?: string };
+/** Em telas estreitas, rola a barra de abas para a aba aberta ficar à vista. */
+function useRevealActive(active: string) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = ref.current;
+    const tab = box?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    if (!box || !tab || box.scrollWidth <= box.clientWidth) return;
+    const left = tab.getBoundingClientRect().left - box.getBoundingClientRect().left + box.scrollLeft;
+    if (left < box.scrollLeft || left + tab.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollLeft = Math.max(0, left - 16);
+  }, [active]);
+  return ref;
+}
+
 export function Tabs({ items, active, onChange, className }: { items: TabItem[]; active: string; onChange?: (k: string) => void; className?: string }) {
   // a aba clicada já aparece selecionada enquanto a página carrega; quando `active` muda, volta a valer o que veio do servidor
   const [picked, setPicked] = useState<{ key: string; from: string } | null>(null);
   const shown = picked && picked.from === active ? picked.key : active;
+  const boxRef = useRevealActive(shown);
   return (
-    <div className={cx("-mx-1 overflow-x-auto scroll-thin", className)}>
+    <div ref={boxRef} className={cx("-mx-1 overflow-x-auto scroll-thin", className)}>
       <div
         role="tablist"
         className="flex min-w-max gap-1 border-b border-line px-1"
@@ -794,7 +808,49 @@ export function Kpi({ label, value, delta, trend, hint, href, tone = "neutral", 
 }
 
 /** Botões segmentados para escolher uma opção entre poucas (ex.: período). */
-export function Segmented({ options, value, onChange, label }: { options: { key: string; label: string }[]; value: string; onChange: (k: string) => void; label: string }) {
+/** Tópicos dentro de uma aba: fica logo abaixo das abas principais, num desenho mais leve para não competir com elas. */
+export function SubTabs({ items, active, onChange, label, className }: { items: { key: string; label: string; count?: number }[]; active: string; onChange: (k: string) => void; label: string; className?: string }) {
+  const boxRef = useRevealActive(active);
+  return (
+    <div ref={boxRef} className={cx("-mx-1 overflow-x-auto px-1 scroll-thin", className)}>
+      <div
+        role="tablist"
+        aria-label={label}
+        className="inline-flex min-w-max gap-0.5 rounded-lg border border-line bg-line-2/60 p-0.5"
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+          const tabs = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]'));
+          const i = tabs.indexOf(document.activeElement as HTMLElement);
+          if (i < 0) return;
+          e.preventDefault();
+          tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length]?.focus();
+        }}
+      >
+        {items.map((t) => {
+          const on = t.key === active;
+          return (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onClick={() => onChange(t.key)}
+              className={cx(
+                "flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-[13px] font-medium transition-colors duration-150 pointer-coarse:h-10",
+                on ? "bg-surface text-ink shadow-[var(--shadow-raised)]" : "text-ink-3 hover:text-ink",
+              )}
+            >
+              {t.label}
+              {t.count !== undefined && <span className={cx("rounded-full px-1.5 text-xs tabular", on ? "bg-brand-50 text-brand-700" : "bg-line text-ink-3")}>{t.count}</span>}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export function Segmented({ options, value, onChange, label }:{ options: { key: string; label: string }[]; value: string; onChange: (k: string) => void; label: string }) {
   return (
     <div role="group" aria-label={label} className="inline-flex rounded-lg border border-line bg-line-2/60 p-0.5">
       {options.map((o) => {

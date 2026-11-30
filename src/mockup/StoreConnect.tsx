@@ -104,10 +104,11 @@ export function SyncOptions({ options, onChange, disabled }: { options: StoreOpt
                   />
                   {o.key === "stock" && options.stock && (
                     <div className="pl-6">
-                      <Field label="Quem manda no estoque?" htmlFor="st-src" hint="Quando os saldos forem diferentes, este lado vale. Recomendado: o Jett, que registra compras, lotes e devoluções.">
+                      <Field label="Quem manda no estoque?" htmlFor="st-src" hint="Recomendado: os dois. O que muda no Jett vai para a loja, e quem corrigir o saldo no painel da loja não precisa repetir aqui.">
                         <Select id="st-src" value={options.stockSource} disabled={disabled} onChange={(e) => onChange({ stockSource: e.target.value as StoreOptions["stockSource"] })}>
-                          <option value="JETT">O Jett (o saldo daqui vai para a loja)</option>
-                          <option value="LOJA">A loja virtual (o saldo da loja vem para o Jett)</option>
+                          <option value="AMBOS">Os dois (o que mudar em um lado vale no outro)</option>
+                          <option value="JETT">Só o Jett (o saldo daqui sempre vai para a loja)</option>
+                          <option value="LOJA">Só a loja virtual (o saldo da loja vem para o Jett)</option>
                         </Select>
                       </Field>
                     </div>

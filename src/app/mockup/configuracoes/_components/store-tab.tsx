@@ -27,6 +27,7 @@ import {
   simulateStoreOrderShort,
   simulateStoreReturn,
   simulateStoreShipment,
+  simulateStoreStockEdit,
   storeStats,
   syncStore,
   type MStoreLink,
@@ -266,6 +267,9 @@ function Simulator() {
         </Button>
         <Button size="sm" variant="secondary" icon={<Ban className="size-4" />} onClick={() => run((d) => simulateStoreCancel(d), (o) => `Venda #${o.number} cancelada; estoque devolvido.`)}>
           Pedido cancelado na loja
+        </Button>
+        <Button size="sm" variant="secondary" icon={<PackagePlus className="size-4" />} onClick={() => run((d) => simulateStoreStockEdit(d), (r) => (r.delta ? `${r.sku}: ajuste da loja trazido (${r.delta > 0 ? "+" : ""}${r.delta}).` : `${r.sku}: o Jett manteve o saldo dele.`))}>
+          Estoque corrigido no painel da loja
         </Button>
       </div>
     </div>

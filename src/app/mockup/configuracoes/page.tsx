@@ -5,15 +5,18 @@ import { B } from "@/mockup/MockShell";
 import { Rocket } from "lucide-react";
 import { ButtonLink, PageHeader, Tabs } from "@/components/ui";
 import { useMock } from "@/mockup/store";
-import { useQueryParam } from "@/mockup/hooks";
-import { IntegrationsTab, PrivacyTab } from "./_components/real-tabs";
+import { useQueryParam, useSetQuery } from "@/mockup/hooks";
+import { AccessTab, IntegrationsTab, PrivacyTab, TeamTab } from "./_components/real-tabs";
 import { BillingTab } from "./_components/billing-tab";
 import { readReal } from "@/mockup/extra-real";
-import { ApprovalsTab, AuditTab, CompanyTab, InventoryParamsTab, KnowledgeTab, RulesTab, UsersTab } from "./_components/tabs";
+import { ApprovalsTab, AuditTab, CompanyTab, InventoryParamsTab, KnowledgeTab, RulesTab } from "./_components/tabs";
 
 export default function ConfiguracoesPage() {
   const { state } = useMock();
-  const [tab, setTab] = useQueryParam("tab", "empresa");
+  const [raw] = useQueryParam("tab", "empresa");
+  const setQuery = useSetQuery();
+  // "usuarios" era a antiga aba "Equipe e acesso"
+  const tab = raw === "usuarios" ? "equipe" : raw;
   const pending = state.approvals.filter((a) => a.state === "PENDENTE").length;
   const privacyOpen = readReal(state).privacyRequests.filter((r) => r.state === "ABERTO").length;
   return (
@@ -26,33 +29,36 @@ export default function ConfiguracoesPage() {
           </ButtonLink>
         }
       />
+      {/* abas em ordem alfabética; trocar de aba volta ao primeiro tópico */}
       <Tabs
         className="mb-5"
         active={tab}
-        onChange={setTab}
+        onChange={(k) => setQuery({ tab: k === "empresa" ? null : k, topico: null, sec: null, loja: null, aprov: null })}
         items={[
-          { key: "empresa", label: "Empresa" },
-          { key: "regras", label: "Regras da IA" },
-          { key: "conhecimento", label: "Base de conhecimento", count: state.knowledge.length },
+          { key: "acesso", label: "Acesso" },
           { key: "aprovacoes", label: "Aprovações", count: pending },
-          { key: "usuarios", label: "Equipe e acesso" },
-          { key: "integracoes", label: "Integrações" },
-          { key: "privacidade", label: "Privacidade (LGPD)", count: privacyOpen || undefined },
-          { key: "plano", label: "Plano e cobrança" },
-          { key: "inventario", label: "Parâmetros" },
           { key: "auditoria", label: "Auditoria" },
+          { key: "conhecimento", label: "Base de conhecimento", count: state.knowledge.length },
+          { key: "empresa", label: "Empresa" },
+          { key: "equipe", label: "Equipe" },
+          { key: "integracoes", label: "Integrações" },
+          { key: "inventario", label: "Parâmetros" },
+          { key: "plano", label: "Plano e cobrança" },
+          { key: "privacidade", label: "Privacidade (LGPD)", count: privacyOpen || undefined },
+          { key: "regras", label: "Regras da IA" },
         ]}
       />
-      {tab === "empresa" && <CompanyTab />}
-      {tab === "regras" && <RulesTab />}
-      {tab === "conhecimento" && <KnowledgeTab />}
+      {tab === "acesso" && <AccessTab />}
       {tab === "aprovacoes" && <ApprovalsTab />}
-      {tab === "usuarios" && <UsersTab />}
-      {tab === "integracoes" && <IntegrationsTab />}
-      {tab === "privacidade" && <PrivacyTab />}
-      {tab === "plano" && <BillingTab />}
-      {tab === "inventario" && <InventoryParamsTab />}
       {tab === "auditoria" && <AuditTab />}
+      {tab === "conhecimento" && <KnowledgeTab />}
+      {tab === "empresa" && <CompanyTab />}
+      {tab === "equipe" && <TeamTab />}
+      {tab === "integracoes" && <IntegrationsTab />}
+      {tab === "inventario" && <InventoryParamsTab />}
+      {tab === "plano" && <BillingTab />}
+      {tab === "privacidade" && <PrivacyTab />}
+      {tab === "regras" && <RulesTab />}
     </div>
   );
 }

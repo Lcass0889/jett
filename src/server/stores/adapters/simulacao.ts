@@ -227,6 +227,54 @@ export async function simulateStoreCart(c: StoreConn): Promise<ExtCart> {
   return { externalId: `cart${Date.now().toString(36)}`, customer, lines: [{ externalProductId: p.id, externalVariantId: null, sku: p.sku, name: p.name, quantity: 1, unitPriceCents: p.priceCents }], totalCents: p.priceCents, recoveryUrl: null, updatedAt: new Date().toISOString() };
 }
 
+/**
+ * Alguém mexeu no estoque direto no painel da loja de teste (contagem, peça avariada, mercadoria lançada lá).
+ * Escolhe um dos produtos ligados ao Jett; `force` fixa o item (SKU) e a diferença (usado nos testes).
+ */
+export async function simulateStoreStockEdit(c: StoreConn, linkedIds: string[], force?: { sku: string; delta: number }): Promise<{ externalId: string; sku: string; delta: number } | null> {
+  const s = state(c);
+  const pool = s.catalog.filter((p) => linkedIds.includes(p.id));
+  const p = force ? s.catalog.find((x) => x.sku === force.sku) : pool.length ? pick(pool) : null;
+  if (!p) return null;
+  const delta = force?.delta ?? (p.stock > 2 && Math.random() < 0.5 ? -1 : 3);
+  p.stock = Math.max(0, p.stock + delta);
+  await save(c, s);
+  return { externalId: p.id, sku: p.sku, delta };
+}
+
+/** Pedido criado na loja de teste e ainda sem pagamento: a loja já reserva (baixa) o saldo, como a maioria faz. */
+export async function simulateStorePendingOrder(c: StoreConn, sku: string, quantity = 1): Promise<ExtOrder> {
+  const s = state(c);
+  const p = s.catalog.find((x) => x.sku === sku);
+  if (!p) throw new Error("Produto não está na loja de teste.");
+  p.stock -= quantity;
+  const order: ExtOrder = {
+    externalId: `o${s.nextOrder}`,
+    number: String(s.nextOrder++),
+    status: "PENDING",
+    createdAt: new Date().toISOString(),
+    customer: s.customers[0],
+    lines: [{ externalProductId: p.id, externalVariantId: null, sku: p.sku, name: p.name, quantity, unitPriceCents: p.priceCents }],
+    discountCents: 0,
+    shippingCents: 0,
+    totalCents: p.priceCents * quantity,
+    payment: "BOLETO",
+  };
+  s.orders.push(order);
+  await save(c, s);
+  return order;
+}
+
+/** O boleto do pedido pendente caiu (a loja não mexe de novo no saldo: já tinha reservado). */
+export async function simulateStorePayment(c: StoreConn, externalId: string): Promise<ExtOrder | null> {
+  const s = state(c);
+  const o = s.orders.find((x) => x.externalId === externalId && x.status === "PENDING");
+  if (!o) return null;
+  o.status = "PAID";
+  await save(c, s);
+  return o;
+}
+
 /** Saldo que a loja de teste mostra para um item (usado nos testes). */
 export function simulatedStock(c: StoreConn, sku: string) {
   return state(c).catalog.find((p) => p.sku === sku)?.stock ?? null;

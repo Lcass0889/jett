@@ -70,17 +70,20 @@ const V2_LABEL: Record<string, string> = {
   "/configuracoes": "Configurações",
 };
 
-/** Subitem do menu lateral: abre a aba `?tab=key` do módulo. O primeiro da lista é a aba padrão. */
-export type NavSubitem = { key: string; label: string; count?: number };
+/** Subitem do menu lateral: abre a aba `?tab=key` do módulo. A aba padrão é a marcada com `isDefault` ou, sem marca, a primeira da lista. */
+export type NavSubitem = { key: string; label: string; count?: number; isDefault?: boolean };
+
+const defaultKey = (items: NavSubitem[]) => (items.find((it) => it.isDefault) ?? items[0])?.key;
 
 /** Lista de subitens de um módulo; marca o ativo pela aba da URL. */
 function SubnavLinks({ items, href, onModule, v2 }: { items: NavSubitem[]; href: string; onModule: boolean; v2: boolean }) {
   const sp = useSearchParams();
-  return <SubnavList items={items} href={href} active={onModule ? (sp.get("tab") ?? items[0]?.key) : null} v2={v2} />;
+  return <SubnavList items={items} href={href} active={onModule ? (sp.get("tab") ?? defaultKey(items)) : null} v2={v2} />;
 }
 
 function SubnavList({ items, href, active, v2 }: { items: NavSubitem[]; href: string; active: string | null; v2: boolean }) {
   const navClick = useNavLinkClick();
+  const def = defaultKey(items);
   return (
     <ul className={cx("space-y-0.5 border-l py-1 pl-3", v2 ? "ml-[21px] border-line" : "ml-[24px] border-white/10")}>
       {items.map((it, i) => {
@@ -88,8 +91,8 @@ function SubnavList({ items, href, active, v2 }: { items: NavSubitem[]; href: st
         return (
           <li key={it.key} className="subnav-item" style={{ "--i": i } as React.CSSProperties}>
             <Link
-              href={i === 0 ? href : `${href}?tab=${it.key}`}
-              onClick={navClick(i === 0 ? href : `${href}?tab=${it.key}`)}
+              href={it.key === def ? href : `${href}?tab=${it.key}`}
+              onClick={navClick(it.key === def ? href : `${href}?tab=${it.key}`)}
               aria-current={on ? "page" : undefined}
               className={cx(
                 "flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] transition-colors duration-150",

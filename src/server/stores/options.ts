@@ -4,7 +4,8 @@ import { z } from "zod";
 export const storeOptionsSchema = z.object({
   catalog: z.boolean().default(true), // produtos e preços
   stock: z.boolean().default(true),
-  stockSource: z.enum(["JETT", "LOJA"]).default("JETT"), // quem vale quando os saldos diferem
+  // quem vale quando os saldos diferem. AMBOS: o que muda no Jett vai para a loja e o ajuste feito na loja vem para o Jett.
+  stockSource: z.enum(["AMBOS", "JETT", "LOJA"]).default("AMBOS"),
   orders: z.boolean().default(true),
   history: z.boolean().default(true), // pedidos pagos dos últimos 12 meses entram como histórico (sem mexer no estoque)
   customers: z.boolean().default(true),
