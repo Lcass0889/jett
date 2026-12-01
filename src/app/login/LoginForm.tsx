@@ -34,18 +34,18 @@ export function LoginForm({ next, demo }: { next: string; demo: boolean }) {
   return (
     <ToastProvider>
       <div className="grid min-h-screen lg:grid-cols-2">
-        <div className="hidden flex-col justify-between bg-sidebar p-10 text-white lg:flex">
+        <div className="hidden flex-col justify-between bg-[#1b78b5] p-10 text-white lg:flex">
           <JettWordmark className="h-14 w-auto self-start text-white" />
           <div>
             <h1 className="max-w-md text-3xl font-semibold leading-tight">Vendas, atendimento, estoque e relacionamento em um só lugar.</h1>
-            <p className="mt-3 max-w-md text-sidebar-text">IA com regras claras: consulta dados autorizados, propõe ações e deixa o responsável no controle. Cálculos feitos pelo motor determinístico, não pelo modelo.</p>
+            <p className="mt-3 max-w-md text-white/85">IA com regras claras: consulta dados autorizados, propõe ações e deixa o responsável no controle. Cálculos feitos pelo motor determinístico, não pelo modelo.</p>
           </div>
-          <p className="text-xs text-white/40">{demo ? "Ambiente de demonstração — dados fictícios." : "Acesso da equipe da loja."}</p>
+          <p className="text-xs text-white/75">{demo ? "Ambiente de demonstração — dados fictícios." : "Acesso da equipe da loja."}</p>
         </div>
         <div className="flex items-center justify-center p-6">
           <div className="w-full max-w-sm">
             {/* no celular o painel escuro some: o logo vem para cima do formulário */}
-            <JettWordmark className="mb-8 h-10 w-auto text-sidebar lg:hidden" />
+            <JettWordmark className="mb-8 h-10 w-auto text-[#1b78b5] lg:hidden" />
             <h2 className="text-2xl font-semibold">Entrar</h2>
             <p className="mt-1 text-sm text-ink-3">Use sua conta da organização.</p>
             <form onSubmit={submit} className="mt-6 space-y-4">
@@ -56,16 +56,16 @@ export function LoginForm({ next, demo }: { next: string; demo: boolean }) {
                 <Input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
               </Field>
               {error && <Notice tone="danger">{error}</Notice>}
-              <Button type="submit" className="w-full" loading={loading} icon={<LogIn className="size-4" />}>
+              <Button type="submit" className="w-full !bg-[#1b78b5] !text-white hover:!bg-[#2186c7]" loading={loading} icon={<LogIn className="size-4" />}>
                 Entrar
               </Button>
-              <Link href="/esqueci-senha" className="block text-center text-sm font-medium text-brand-700 hover:underline">
+              <Link href="/esqueci-senha" className="block text-center text-sm font-medium text-[#1b78b5] hover:underline">
                 Esqueci minha senha
               </Link>
             </form>
             <p className="mt-6 border-t border-line-2 pt-5 text-center text-sm text-ink-3">
               Sua loja ainda não usa o Jett?{" "}
-              <Link href="/planos" className="font-semibold text-brand-700 hover:underline">
+              <Link href="/planos" className="font-semibold text-[#1b78b5] hover:underline">
                 Conheça os planos
               </Link>
             </p>
