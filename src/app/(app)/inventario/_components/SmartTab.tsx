@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { BellOff, CalendarDays, ClipboardCheck, Clock, FileDown, Flag, Gift, MinusCircle, PackageCheck, SearchCheck, ShoppingBag, Store, Tag, Truck, Users } from "lucide-react";
+import { BellOff, CalendarDays, ClipboardCheck, Clock, FileDown, Flag, Gift, Megaphone, MinusCircle, PackageCheck, SearchCheck, ShoppingBag, Store, Tag, Truck, Users } from "lucide-react";
 import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Field, Input, Modal, Notice, Select, StatStrip, cx } from "@/components/ui";
 import { api, useAction } from "@/lib/api";
 import { formatBRL } from "@/lib/money";
@@ -114,7 +114,17 @@ export function SmartTab({ data, perms }: { data: SmartStockPage; perms: Perms }
             {g.stuck.length ? (
               <ul className="divide-y divide-line-2 border-t border-line-2">
                 {g.stuck.map((r) => (
-                  <StuckRow key={r.product.id} r={r} focused={focus === r.product.id} perms={perms} buyers={data.buyers[r.product.category] ?? 0} kit={data.kit[r.product.id] ?? null} />
+                  <StuckRow
+                    key={r.product.id}
+                    r={r}
+                    focused={focus === r.product.id}
+                    perms={perms}
+                    buyers={data.buyers[r.product.category] ?? 0}
+                    kit={data.kit[r.product.id] ?? null}
+                    promo={data.promos.active[r.product.id] ?? null}
+                    promoPending={data.promos.pendingPromo.includes(r.product.id)}
+                    offerPending={data.promos.pendingOffer.includes(r.product.id)}
+                  />
                 ))}
               </ul>
             ) : (
@@ -321,12 +331,22 @@ function ComingRow({ r, perms }: { r: SmartRow; perms: Perms }) {
 
 const ACTION_ICON: Record<StuckAction, typeof Tag> = { PROMOCAO: Tag, KIT: Gift, CLIENTES: Users, VITRINE: Store };
 
-function StuckRow({ r, focused, perms, buyers, kit }: { r: SmartRow; focused: boolean; perms: Perms; buyers: number; kit: { name: string; perDay: number } | null }) {
-  const { send } = useSmart();
+type ActivePromo = { fromCents: number; toCents: number; endsOn: string; pct: number; storeSynced: boolean };
+
+function StuckRow({ r, focused, perms, buyers, kit, promo, promoPending, offerPending }: { r: SmartRow; focused: boolean; perms: Perms; buyers: number; kit: { name: string; perDay: number } | null; promo: ActivePromo | null; promoPending: boolean; offerPending: boolean }) {
+  const { send, pending } = useSmart();
   const [tip, setTip] = useState<StuckAction | null>(null);
-  const pct = suggestedMarkdownPct(r);
-  const newPrice = promoPrice(r.product.priceCents, pct);
+  const [promoOpen, setPromoOpen] = useState(false);
+  const suggested = suggestedMarkdownPct(r);
+  const [pct, setPct] = useState(String(suggested));
+  const [days, setDays] = useState("15");
+  const newPrice = promoPrice(r.product.priceCents, Number(pct));
   const actions = r.actions.filter((k) => k !== "CLIENTES" || buyers > 0);
+  const act = (k: StuckAction) => {
+    if (k === "PROMOCAO" && perms.write) return setPromoOpen(true);
+    if (k === "CLIENTES" && perms.write) return send({ type: "offer", productId: r.product.id });
+    setTip(tip === k ? null : k);
+  };
   return (
     <li id={`smart-${r.product.id}`} className={cx("px-5 py-4", focused && "bg-brand-50/50")}>
       <Name r={r} />
@@ -334,31 +354,57 @@ function StuckRow({ r, focused, perms, buyers, kit }: { r: SmartRow; focused: bo
         {r.why}
         {perms.costs && r.stuckCents > 0 && <span className="text-ink-3"> {formatBRL(r.stuckCents)} parados a custo.</span>}
       </p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        {actions.map((k) => {
-          const Icon = ACTION_ICON[k];
-          const label = k === "PROMOCAO" ? `${STUCK_ACTION_INFO[k].label} (${pct}%)` : k === "CLIENTES" ? `Oferecer a ${buyers} cliente${buyers === 1 ? "" : "s"}` : STUCK_ACTION_INFO[k].label;
-          return (
-            <Button key={k} size="sm" variant={k === actions[0] ? "primary" : "secondary"} aria-expanded={tip === k} icon={<Icon className="size-4" />} title={STUCK_ACTION_INFO[k].hint} onClick={() => setTip(tip === k ? null : k)}>
-              {label}
-            </Button>
-          );
-        })}
-        <Button size="sm" variant="ghost" icon={<Clock className="size-4" />} onClick={() => send({ type: "snooze", productId: r.product.id, days: 30 })}>
-          Adiar 30 dias
-        </Button>
-        <WrongButton r={r} perms={perms} />
-      </div>
-      {tip === "PROMOCAO" && (
-        <Notice className="mt-3" tone="info" title={`Promoção sugerida: ${pct}% por 15 dias`}>
-          De {formatBRL(r.product.priceCents)} por <strong>{formatBRL(newPrice)}</strong>.
-          {perms.costs && r.unitCostCents != null && (newPrice < r.unitCostCents ? <span className="text-bad"> Fica abaixo do custo ({formatBRL(r.unitCostCents)}).</span> : <span> Ainda acima do custo ({formatBRL(r.unitCostCents)}).</span>)} Começar pequeno e aumentar depois costuma custar menos.{" "}
+      {promo ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-brand-50/60 px-3 py-2 text-[13px] text-ink-2">
+          <Megaphone className="size-4 text-brand" aria-hidden />
+          <span>
+            Em promoção: de {formatBRL(promo.fromCents)} por <strong className="text-ink">{formatBRL(promo.toCents)}</strong> até {br(promo.endsOn)}. Depois, o preço volta sozinho{promo.storeSynced ? ", no Jett e na loja virtual" : ""}.
+          </span>
           {perms.write && (
-            <Link href={`/inventario?tab=produtos&q=${encodeURIComponent(r.product.sku)}`} className="font-medium text-brand hover:underline">
-              Mudar o preço no Jett
-            </Link>
+            <button type="button" disabled={pending} className="ml-auto font-medium text-brand hover:underline disabled:opacity-50" onClick={() => send({ type: "endPromo", productId: r.product.id })}>
+              Encerrar agora
+            </button>
           )}
-          {perms.write && ". "}Na loja virtual, mude o preço lá também. Lembre de voltar o preço no fim.
+        </div>
+      ) : (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {actions.map((k) => {
+            const Icon = ACTION_ICON[k];
+            const waiting = (k === "PROMOCAO" && promoPending) || (k === "CLIENTES" && offerPending);
+            const label = waiting ? (k === "PROMOCAO" ? "Promoção esperando aprovação" : "Oferta esperando aprovação") : k === "PROMOCAO" ? `${STUCK_ACTION_INFO[k].label} (${suggested}%)` : k === "CLIENTES" ? `Oferecer a ${buyers} cliente${buyers === 1 ? "" : "s"}` : STUCK_ACTION_INFO[k].label;
+            return (
+              <Button
+                key={k}
+                size="sm"
+                variant={k === actions[0] && !waiting ? "primary" : "secondary"}
+                aria-expanded={tip === k}
+                icon={<Icon className="size-4" />}
+                title={STUCK_ACTION_INFO[k].hint}
+                disabled={waiting || pending}
+                onClick={() => act(k)}
+              >
+                {label}
+              </Button>
+            );
+          })}
+          <Button size="sm" variant="ghost" icon={<Clock className="size-4" />} onClick={() => send({ type: "snooze", productId: r.product.id, days: 30 })}>
+            Adiar 30 dias
+          </Button>
+          <WrongButton r={r} perms={perms} />
+        </div>
+      )}
+      {(promoPending || offerPending) && !promo && (
+        <p className="mt-2 text-[12px] text-ink-3">
+          {promoPending && offerPending ? "Promoção e oferta esperam" : promoPending ? "A promoção espera" : "A oferta espera"} um gestor em{" "}
+          <Link href="/configuracoes?tab=aprovacoes" className="font-medium text-brand hover:underline">
+            Aprovações
+          </Link>
+          .
+        </p>
+      )}
+      {tip === "PROMOCAO" && (
+        <Notice className="mt-3" tone="info" title={`Promoção sugerida: ${suggested}%`}>
+          De {formatBRL(r.product.priceCents)} por <strong>{formatBRL(promoPrice(r.product.priceCents, suggested))}</strong>. Só gestores e administradores pedem a promoção; depois de aprovada, o preço muda no Jett e na loja virtual e volta sozinho no fim.
         </Notice>
       )}
       {tip === "KIT" && (
@@ -374,11 +420,7 @@ function StuckRow({ r, focused, perms, buyers, kit }: { r: SmartRow; focused: bo
       )}
       {tip === "CLIENTES" && (
         <Notice className="mt-3" tone="info" title="Oferecer a quem compra parecido">
-          {buyers} cliente{buyers === 1 ? "" : "s"} que compra{buyers === 1 ? "" : "m"} {r.product.category} aceit{buyers === 1 ? "ou" : "aram"} receber novidades por e-mail.{" "}
-          <Link href="/mailx/campanhas" className="font-medium text-brand hover:underline">
-            Criar uma campanha
-          </Link>{" "}
-          com este produto; a mensagem sai só para quem aceitou, com a opção de sair.
+          {buyers} cliente{buyers === 1 ? "" : "s"} que compra{buyers === 1 ? "" : "m"} {r.product.category} aceit{buyers === 1 ? "ou" : "aram"} receber novidades por e-mail. Só gestores e administradores enviam a oferta; ela passa por Aprovações e sai com a opção de não receber mais.
         </Notice>
       )}
       {tip === "VITRINE" && (
@@ -386,6 +428,47 @@ function StuckRow({ r, focused, perms, buyers, kit }: { r: SmartRow; focused: bo
           Coloque na vitrine ou perto do caixa, e no topo da loja virtual com uma foto nova. É a ação mais barata: vale tentar antes de dar desconto.
         </Notice>
       )}
+      <Modal
+        open={promoOpen}
+        onClose={() => setPromoOpen(false)}
+        title={`Promoção de ${r.product.name}`}
+        description="Vai para Aprovações. Depois de aprovada, o preço muda no Jett e na loja virtual, e volta sozinho na data de fim."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setPromoOpen(false)}>
+              Cancelar
+            </Button>
+            <Button loading={pending} onClick={async () => (await send({ type: "promo", productId: r.product.id, pct: Number(pct), days: Number(days) })) && setPromoOpen(false)}>
+              Pedir aprovação
+            </Button>
+          </>
+        }
+      >
+        <div className="grid gap-3 text-sm sm:grid-cols-2">
+          <Field label="Desconto" htmlFor={`pct-${r.product.id}`} hint="Sugerido pelo tempo parado. Começar pequeno e aumentar depois costuma custar menos.">
+            <Select id={`pct-${r.product.id}`} value={pct} onChange={(e) => setPct(e.target.value)}>
+              {[...new Set([10, 15, 20, 25, 30, 40, suggested])].sort((a, b) => a - b).map((v) => (
+                <option key={v} value={v}>
+                  {v}%
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Por quanto tempo" htmlFor={`days-${r.product.id}`}>
+            <Select id={`days-${r.product.id}`} value={days} onChange={(e) => setDays(e.target.value)}>
+              {[7, 15, 30].map((v) => (
+                <option key={v} value={v}>
+                  {v} dias
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <p className="text-ink-2 sm:col-span-2">
+            De {formatBRL(r.product.priceCents)} por <strong className="text-ink">{formatBRL(newPrice)}</strong>.
+            {perms.costs && r.unitCostCents != null && (newPrice < r.unitCostCents ? <span className="text-bad"> Fica abaixo do custo ({formatBRL(r.unitCostCents)}).</span> : <span className="text-ink-3"> Ainda acima do custo ({formatBRL(r.unitCostCents)}).</span>)}
+          </p>
+        </div>
+      </Modal>
     </li>
   );
 }

@@ -164,7 +164,11 @@ async function loadInput(orgId: string, ids: string[] | null) {
 /** Dados da aba "Avisos de estoque". O custo só vai para quem pode ver custos. */
 export async function smartStockPage(ctx: Ctx) {
   assertCan(ctx, "inventory:read");
+  // promoção que passou da data volta ao preço original antes de mostrar a tela (o cron diário também faz)
+  const { expirePromotions, promotionsByProduct } = await import("./stock-promotions");
+  await expirePromotions(ctx.orgId).catch((e) => console.error("[promoção] verificação falhou", e));
   const { rows, ref, smart, inv, org } = await loadInput(ctx.orgId, null);
+  const promos = await promotionsByProduct(ctx.orgId);
   const g = smartGroups(rows);
   const costs = ctx.actorType === "SYSTEM" || ["ADMIN", "GESTOR"].includes(ctx.role ?? "");
   const strip = (r: SmartRow): SmartRow => (costs ? r : { ...r, unitCostCents: null, stuckCents: 0, capitalCents: 0 });
@@ -207,6 +211,7 @@ export async function smartStockPage(ctx: Ctx) {
     },
     buyers,
     kit,
+    promos,
   };
 }
 export type SmartStockPage = Awaited<ReturnType<typeof smartStockPage>>;
@@ -473,6 +478,9 @@ export async function runSmartStockCron() {
   const orgs = await prisma.organization.findMany({ select: { id: true, timezone: true } });
   let urgent = 0;
   let stuck = 0;
+  // promoções de produto parado que terminaram: preço original de volta (no Jett e na loja virtual)
+  const { expirePromotions } = await import("./stock-promotions");
+  const promosEnded = await expirePromotions().catch((e) => (console.error("[promoção] fim automático falhou", e), 0));
   for (const o of orgs) {
     try {
       const n = await prisma.product.count({ where: { organizationId: o.id, active: true, tracksStock: true } });
@@ -483,6 +491,6 @@ export async function runSmartStockCron() {
       console.error("[estoque inteligente] loja não verificada", o.id, e);
     }
   }
-  return { orgs: orgs.length, urgent, stuck };
+  return { orgs: orgs.length, urgent, stuck, promosEnded };
 }
 

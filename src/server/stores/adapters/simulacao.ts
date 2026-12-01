@@ -279,3 +279,8 @@ export async function simulateStorePayment(c: StoreConn, externalId: string): Pr
 export function simulatedStock(c: StoreConn, sku: string) {
   return state(c).catalog.find((p) => p.sku === sku)?.stock ?? null;
 }
+
+/** Preço atual de um produto na loja de teste (para conferir o envio de preço). */
+export function simulatedPrice(c: StoreConn, sku: string) {
+  return state(c).catalog.find((p) => p.sku === sku)?.priceCents ?? null;
+}

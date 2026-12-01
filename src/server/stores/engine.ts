@@ -958,6 +958,36 @@ export async function queueStorePushSafe(orgId: string, productIds: string[]) {
   }
 }
 
+/**
+ * Preço novo de um produto (ex.: promoção aprovada ou fim dela) vai para a loja virtual, se ela estiver ligada
+ * com "Produtos e preços" e o produto estiver ligado a um produto da loja. Nunca lança erro.
+ * Retorna "ENVIADO", "SEM_LOJA" (nada a fazer) ou "FALHOU" (a tela avisa para mudar à mão).
+ */
+export async function pushPriceSafe(orgId: string, productId: string): Promise<"ENVIADO" | "SEM_LOJA" | "FALHOU"> {
+  try {
+    const row = await prisma.storeConnection.findUnique({ where: { organizationId: orgId } });
+    if (!row || row.status !== "CONECTADA" || !row.importedAt) return "SEM_LOJA";
+    const L = await load(row);
+    if (!L.options.catalog || !L.adapter.setPrice) return "SEM_LOJA";
+    const link = await prisma.storeProductLink.findUnique({ where: { connectionId_productId: { connectionId: row.id, productId } } });
+    if (!link) return "SEM_LOJA";
+    const p = await prisma.product.findFirst({ where: { id: productId, organizationId: orgId }, select: { name: true, priceCents: true } });
+    if (!p) return "SEM_LOJA";
+    try {
+      await L.adapter.setPrice(L.conn, { externalId: link.externalId, externalVariantId: link.externalVariantId, priceCents: p.priceCents });
+    } catch (e) {
+      await recordError(L, e, `Atualizar o preço de ${p.name} na loja`);
+      return "FALHOU";
+    }
+    await prisma.storeProductLink.update({ where: { id: link.id }, data: { lastPushedPriceCents: p.priceCents } });
+    await logEvent(L, "PRECO", `Preço de ${p.name} atualizado na loja: ${formatBRL(p.priceCents)}.`, { href: `/inventario/sku/${productId}` });
+    return "ENVIADO";
+  } catch (e) {
+    console.error("[loja] preço não enviado", e);
+    return "FALHOU";
+  }
+}
+
 /** A equipe mudou o status de entrega de um pedido que veio da loja: avisa a loja (que avisa o cliente). */
 export async function pushFulfillmentSafe(orgId: string, orderId: string, to: string) {
   try {

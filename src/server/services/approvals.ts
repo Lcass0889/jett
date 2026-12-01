@@ -6,7 +6,7 @@ import { APPROVAL_TYPE_LABEL } from "@/lib/constants";
 import { maxDiscountPct } from "./settings";
 
 export type ApprovalInput = {
-  actionType: "DESCONTO_EXCECIONAL" | "ENVIO_EMAIL" | "ENVIO_CAMPANHA" | "AJUSTE_ESTOQUE" | "DEVOLUCAO" | "RESPOSTA_RASCUNHO";
+  actionType: "DESCONTO_EXCECIONAL" | "ENVIO_EMAIL" | "ENVIO_CAMPANHA" | "AJUSTE_ESTOQUE" | "DEVOLUCAO" | "RESPOSTA_RASCUNHO" | "PROMOCAO_ESTOQUE" | "OFERTA_PARADO";
   payload: Record<string, unknown>;
   reason: string;
   version?: number;
@@ -83,7 +83,7 @@ export async function reviewApproval(ctx: Ctx, id: string, approve: boolean, not
 
   let result = "";
   try {
-    result = await execute(ctx, a.actionType, payload, note);
+    result = await execute(ctx, a.actionType, payload, note, a.id);
     await prisma.approvalRequest.update({ where: { id }, data: { state: "EXECUTADA", executedAt: new Date(), result } });
     await audit(prisma, ctx, "aprovacao.executar", "ApprovalRequest", id, { tipo: a.actionType, resultado: result });
   } catch (e) {
@@ -94,7 +94,7 @@ export async function reviewApproval(ctx: Ctx, id: string, approve: boolean, not
   return prisma.approvalRequest.findUniqueOrThrow({ where: { id } });
 }
 
-async function execute(ctx: Ctx, type: string, p: Record<string, unknown>, note?: string): Promise<string> {
+async function execute(ctx: Ctx, type: string, p: Record<string, unknown>, note?: string, approvalId: string | null = null): Promise<string> {
   if (type === "RESPOSTA_RASCUNHO") return publishDraftReply(ctx, p, note);
   // itens antigos do agente de Fornecedores (removido): só fecham, nada é enviado nem guardado para fornecedor
   if (type === "RASCUNHO_FORNECEDOR") return "Item antigo arquivado. O Jett não trabalha mais com rascunhos para fornecedor; nada foi enviado.";
@@ -131,6 +131,14 @@ async function execute(ctx: Ctx, type: string, p: Record<string, unknown>, note?
     const { registerReturn } = await import("./crm");
     await registerReturn(ctx, p as never);
     return "Devolução registrada.";
+  }
+  if (type === "PROMOCAO_ESTOQUE") {
+    const { applyPromotion } = await import("./stock-promotions");
+    return applyPromotion(ctx, p, approvalId);
+  }
+  if (type === "OFERTA_PARADO") {
+    const { sendOffer } = await import("./stock-promotions");
+    return sendOffer(ctx, p, note);
   }
   throw badRequest("Tipo de ação não suportado.");
 }

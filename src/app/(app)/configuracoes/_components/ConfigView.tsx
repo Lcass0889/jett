@@ -493,11 +493,13 @@ function payloadSummary(a: Any) {
   if (p.productId) parts.push(<Link key="p" className="text-brand-700 hover:underline" href={`/inventario/sku/${p.productId}`}>produto</Link>);
   if (p.delta != null) parts.push(`ajuste ${Number(p.delta) > 0 ? "+" : ""}${p.delta} un.`);
   if (p.quantity != null) parts.push(`${p.quantity} un.`);
+  if (p.days != null) parts.push(`${p.days} dias`);
+  if (Array.isArray(p.customerIds)) parts.push(`${p.customerIds.length} cliente${p.customerIds.length === 1 ? "" : "s"}`);
   return parts.flatMap((x, i) => (i ? [" · ", x] : [x]));
 }
 
 /** Rascunhos escritos pelos agentes: o texto aparece no campo para revisar e editar antes de aprovar. */
-const DRAFT_TYPES = ["RESPOSTA_RASCUNHO"];
+const DRAFT_TYPES = ["RESPOSTA_RASCUNHO", "OFERTA_PARADO"];
 
 function ApprovalsTab({ rows, reviewer, filter, onFilter }: { rows: Any[]; reviewer: boolean; filter: string; onFilter: (v: string) => void }) {
   const { run, pending } = useAction();
@@ -612,7 +614,7 @@ function ApprovalsTab({ rows, reviewer, filter, onFilter }: { rows: Any[]; revie
               Voltar
             </Button>
             <Button variant={decision?.approve ? "primary" : "danger"} loading={pending} onClick={decide}>
-              {!decision?.approve ? "Rejeitar" : decision.a.actionType === "RESPOSTA_RASCUNHO" ? "Aprovar e publicar" : decision.a.actionType === "RASCUNHO_FORNECEDOR" ? "Arquivar" : "Aprovar e executar"}
+              {!decision?.approve ? "Rejeitar" : decision.a.actionType === "RESPOSTA_RASCUNHO" ? "Aprovar e publicar" : decision.a.actionType === "OFERTA_PARADO" ? "Aprovar e enviar" : decision.a.actionType === "PROMOCAO_ESTOQUE" ? "Aprovar e mudar o preço" : decision.a.actionType === "RASCUNHO_FORNECEDOR" ? "Arquivar" : "Aprovar e executar"}
             </Button>
           </>
         }
@@ -624,6 +626,10 @@ function ApprovalsTab({ rows, reviewer, filter, onFilter }: { rows: Any[]; revie
               <Notice tone="info">A resposta vai para o cliente assim que você aprovar. Se editar o texto, a versão editada é publicada e a original fica registrada como correção.</Notice>
             ) : decision.approve && decision.a.actionType === "RASCUNHO_FORNECEDOR" ? (
               <Notice tone="neutral">Item antigo de um agente que foi removido. O Jett não trabalha mais com fornecedores: arquivar só fecha o item, nada é enviado.</Notice>
+            ) : decision.approve && decision.a.actionType === "PROMOCAO_ESTOQUE" ? (
+              <Notice tone="info">O preço muda agora no Jett e na loja virtual (se estiver ligada) e volta sozinho no fim. Se o preço do produto mudou desde o pedido, nada é feito.</Notice>
+            ) : decision.approve && decision.a.actionType === "OFERTA_PARADO" ? (
+              <Notice tone="info">Sai um e-mail para cada cliente que ainda aceita receber novidades, com o link para não receber mais. Use {"{{cliente}}"} onde o primeiro nome deve aparecer.</Notice>
             ) : !decision.approve && decision.a.actionType === "RESPOSTA_RASCUNHO" ? (
               <Notice tone="neutral">O cliente não vê a resposta e a conversa vai para uma pessoa da equipe.</Notice>
             ) : decision.approve ? (
