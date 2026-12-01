@@ -6,6 +6,7 @@ import { platformCommand, runPlatformCommand } from "@/server/billing/platform";
 import { adminSetChat, removePlatformAiKey, savePlatformAiKey, testPlatformAi, testPlatformMail } from "@/server/admin/services";
 import { removeStoreApp, runTickNow, saveGeneralConfig, saveMailConfig, saveStoreApp, turnOffScheduler, turnOnScheduler } from "@/server/platform/admin-config";
 import { adminCreateStore, adminResetStoreOwnerPassword, changeAdminPassword, createAdminUser, savePlatformSettings, setAdminActive } from "@/server/admin/service";
+import { PASSWORD_MAX, PASSWORD_MAX_MSG } from "@/server/auth/password";
 
 const own = z.discriminatedUnion("type", [
   z.object({ type: z.literal("createStore"), store: z.unknown() }),
@@ -18,7 +19,7 @@ const own = z.discriminatedUnion("type", [
   z.object({ type: z.literal("removeAiKey") }),
   z.object({ type: z.literal("testMail") }),
   z.object({ type: z.literal("setChat"), orgId: z.string(), chat: z.unknown() }),
-  z.object({ type: z.literal("changePassword"), current: z.string().min(1, "Informe a senha atual").max(200), next: z.string().min(1).max(200) }),
+  z.object({ type: z.literal("changePassword"), current: z.string().min(1, "Informe a senha atual").max(PASSWORD_MAX, PASSWORD_MAX_MSG), next: z.string().min(1, "Crie a nova senha").max(PASSWORD_MAX, PASSWORD_MAX_MSG) }),
   z.object({ type: z.literal("saveGeneral"), general: z.unknown() }),
   z.object({ type: z.literal("saveMail"), mail: z.unknown() }),
   z.object({ type: z.literal("saveStoreApp"), app: z.enum(["SHOPIFY", "NUVEMSHOP", "TRAY", "LOJA_INTEGRADA"]), values: z.unknown() }),

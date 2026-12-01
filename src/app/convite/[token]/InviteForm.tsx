@@ -47,7 +47,7 @@ export function InviteForm({ token, info }: { token: string; info: { name: strin
               <Field label="E-mail de acesso" htmlFor="c-email">
                 <Input id="c-email" value={info.email} readOnly />
               </Field>
-              <Field label="Crie uma senha" htmlFor="c-pw" hint="Pelo menos 10 caracteres, com letras e números.">
+              <Field label="Crie uma senha" htmlFor="c-pw" hint="Pelo menos 10 caracteres, com letras e números. Com 20 ou mais, vale qualquer combinação.">
                 <Input id="c-pw" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} required />
               </Field>
               <Field label="Repita a senha" htmlFor="c-pw2">

@@ -3,11 +3,12 @@ import { z } from "zod";
 import { errorResponse } from "@/server/http";
 import { clientIp, hit } from "@/server/rate-limit";
 import { createAdminSession, verifyAdminCredentials } from "@/server/admin/auth";
+import { PASSWORD_MAX, PASSWORD_MAX_MSG } from "@/server/auth/password";
 
 /** Login do painel /admin. Limite: 5 tentativas por e-mail em 15 min e 20 por rede. */
 export async function POST(req: Request) {
   try {
-    const { email, password } = z.object({ email: z.string().trim().email("E-mail inválido"), password: z.string().min(1, "Informe a senha").max(200) }).parse(await req.json());
+    const { email, password } = z.object({ email: z.string().trim().email("E-mail inválido"), password: z.string().min(1, "Informe a senha").max(PASSWORD_MAX, PASSWORD_MAX_MSG) }).parse(await req.json());
     const ip = clientIp(req);
     if (!hit(`admin:login:${email.toLowerCase()}`, 5, 15 * 60_000) || !hit(`admin:login:ip:${ip}`, 20, 15 * 60_000)) {
       return NextResponse.json({ error: "Muitas tentativas. Aguarde alguns minutos." }, { status: 429 });

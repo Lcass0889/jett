@@ -94,6 +94,10 @@ describe("Contas reais", () => {
     expect(passwordProblem("somenteletras")).toMatch(/Misture/);
     expect(passwordProblem("maria.silva2026", { email: "maria.silva@x.com" })).toMatch(/e-mail/);
     expect(passwordProblem("Cavalo-Bateria-42")).toBeNull();
+    // chave aleatória longa: vale só pelo tamanho, até 512 caracteres
+    expect(passwordProblem("qwertyuiopasdfghjklzxcvbnmQWERTY")).toBeNull();
+    expect(passwordProblem("a1B2".repeat(100))).toBeNull();
+    expect(passwordProblem("a1B2".repeat(130))).toMatch(/512/);
   });
 });
 

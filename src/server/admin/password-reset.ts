@@ -9,7 +9,7 @@ import { prisma } from "../db";
 import { AppError, badRequest, notFound } from "../errors";
 import { hit } from "../rate-limit";
 import { hashPassword } from "../auth/session-core";
-import { generateTempPassword, passwordProblem } from "../auth/password";
+import { generateTempPassword, passwordProblem, PASSWORD_MAX, PASSWORD_MAX_MSG } from "../auth/password";
 import { getMailAdapter, mailMode } from "../mail/adapter";
 import { platformEnv } from "@/server/platform/env";
 
@@ -37,7 +37,7 @@ export async function requestAdminPasswordReset(rawEmail: unknown, ip: string) {
 
 export async function resetAdminPassword(rawToken: unknown, rawPassword: unknown, ip: string) {
   const token = z.string().min(20).max(100).parse(rawToken);
-  const password = z.string().min(1, "Crie uma senha").max(200).parse(rawPassword);
+  const password = z.string().min(1, "Crie uma senha").max(PASSWORD_MAX, PASSWORD_MAX_MSG).parse(rawPassword);
   if (!hit(`admin-reset:use:${ip}`, 20, 15 * 60_000)) throw tooMany();
   const invalid = () => badRequest("Este link já foi usado ou venceu. Peça um novo em “Esqueci minha senha”.");
   const r = await prisma.adminPasswordReset.findUnique({ where: { tokenHash: tokenHash(token) }, include: { admin: true } });

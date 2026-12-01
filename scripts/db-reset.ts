@@ -21,4 +21,4 @@ if (!["localhost", "127.0.0.1", "::1", ""].includes(host) || process.env.NODE_EN
   process.exit(1);
 }
 execSync("npx prisma db push --force-reset", { stdio: "inherit", env: { ...process.env, DIRECT_URL: url } });
-execSync("npx tsx prisma/seed.ts", { stdio: "inherit" });
+execSync("npx tsx --conditions=react-server prisma/seed.ts", { stdio: "inherit" });

@@ -9,7 +9,7 @@ import { audit } from "../audit/audit";
 import { AppError, badRequest } from "../errors";
 import { hit } from "../rate-limit";
 import { hashPassword } from "../auth/session-core";
-import { passwordProblem } from "../auth/password";
+import { passwordProblem, PASSWORD_MAX, PASSWORD_MAX_MSG } from "../auth/password";
 import { getMailAdapter, mailMode } from "../mail/adapter";
 import { parseSettings } from "./settings";
 import { platformEnv } from "@/server/platform/env";
@@ -47,7 +47,7 @@ export async function sendResetLink(user: { id: string; email: string; name: str
 
 export async function resetPassword(rawToken: unknown, rawPassword: unknown, ip: string) {
   const token = z.string().min(20).max(100).parse(rawToken);
-  const password = z.string().min(1, "Crie uma senha").max(200).parse(rawPassword);
+  const password = z.string().min(1, "Crie uma senha").max(PASSWORD_MAX, PASSWORD_MAX_MSG).parse(rawPassword);
   if (!hit(`reset:use:${ip}`, 20, 15 * 60_000)) throw new AppError(429, "Muitas tentativas. Aguarde alguns minutos.", "LIMITE");
   const r = await prisma.passwordReset.findUnique({ where: { tokenHash: tokenHash(token) } });
   if (!r || r.usedAt || r.expiresAt < new Date()) throw badRequest("Este link já foi usado ou venceu. Peça um novo em “Esqueci minha senha”.");

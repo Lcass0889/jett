@@ -48,7 +48,7 @@ export function AdminResetForm({ token }: { token: string }) {
         </div>
       ) : (
         <form onSubmit={submit} className="mt-5 space-y-4">
-          <Field label="Nova senha" htmlFor="ar-pw" hint="Pelo menos 10 caracteres, com letras e números.">
+          <Field label="Nova senha" htmlFor="ar-pw" hint="Pelo menos 10 caracteres, com letras e números. Com 20 ou mais, vale qualquer combinação.">
             <Input id="ar-pw" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} required />
           </Field>
           <Field label="Repita a nova senha" htmlFor="ar-pw2">

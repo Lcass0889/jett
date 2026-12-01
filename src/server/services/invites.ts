@@ -11,7 +11,7 @@ import { audit, notify } from "../audit/audit";
 import { AppError, badRequest, conflict, notFound } from "../errors";
 import { hit } from "../rate-limit";
 import { hashPassword } from "../auth/session-core";
-import { passwordProblem } from "../auth/password";
+import { passwordProblem, PASSWORD_MAX, PASSWORD_MAX_MSG } from "../auth/password";
 import { getMailAdapter, mailMode } from "../mail/adapter";
 import { assertCanAddMember } from "../billing/service";
 import { ROLE_LABEL, type Role } from "@/lib/constants";
@@ -96,7 +96,7 @@ export async function inviteInfo(token: string) {
 /** A pessoa cria a senha: conta nova + acesso à loja; o convite deixa de valer. */
 export async function acceptInvite(rawToken: unknown, rawPassword: unknown, ip: string) {
   const token = z.string().min(20).max(100).parse(rawToken);
-  const password = z.string().min(1, "Crie uma senha").max(200).parse(rawPassword);
+  const password = z.string().min(1, "Crie uma senha").max(PASSWORD_MAX, PASSWORD_MAX_MSG).parse(rawPassword);
   if (!hit(`convite:${ip}`, 20, 15 * 60_000)) throw new AppError(429, "Muitas tentativas. Aguarde alguns minutos.", "LIMITE");
   const inv = await prisma.memberInvite.findUnique({ where: { tokenHash: tokenHash(token) } });
   if (!inv || inv.status !== "PENDENTE" || inv.expiresAt < new Date()) throw badRequest("Este convite já foi usado, foi cancelado ou venceu. Peça um novo a quem administra o Jett na loja.");

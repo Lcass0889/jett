@@ -49,7 +49,7 @@ export function ResetForm({ token }: { token: string }) {
             </div>
           ) : (
             <form onSubmit={submit} className="space-y-4">
-              <Field label="Nova senha" htmlFor="r-pw" hint="Pelo menos 10 caracteres, com letras e números.">
+              <Field label="Nova senha" htmlFor="r-pw" hint="Pelo menos 10 caracteres, com letras e números. Com 20 ou mais, vale qualquer combinação.">
                 <Input id="r-pw" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} required />
               </Field>
               <Field label="Repita a nova senha" htmlFor="r-pw2">

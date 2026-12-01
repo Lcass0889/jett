@@ -118,7 +118,7 @@ export function SignupForm() {
                 </Field>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Senha" htmlFor="s-pw" required hint="Pelo menos 10 caracteres, com letras e números.">
+                <Field label="Senha" htmlFor="s-pw" required hint="Pelo menos 10 caracteres, com letras e números. Com 20 ou mais, vale qualquer combinação.">
                   <Input id="s-pw" type="password" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required />
                 </Field>
                 <Field label="Repita a senha" htmlFor="s-pw2" required>

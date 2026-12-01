@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createSession, verifyCredentials } from "@/server/auth/session";
 import { errorResponse } from "@/server/http";
 import { prisma } from "@/server/db";
+import { PASSWORD_MAX, PASSWORD_MAX_MSG } from "@/server/auth/password";
 
 // Limites em memória (uma instância). Por e-mail: 5 erros → 1 min de espera. Por IP: 30 erros → 15 min.
 const attempts = new Map<string, { n: number; until: number }>();
@@ -15,7 +16,7 @@ function clientIp(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const { email, password } = z.object({ email: z.string().trim().email("E-mail inválido"), password: z.string().min(1, "Informe a senha").max(200) }).parse(await req.json());
+    const { email, password } = z.object({ email: z.string().trim().email("E-mail inválido"), password: z.string().min(1, "Informe a senha").max(PASSWORD_MAX, PASSWORD_MAX_MSG) }).parse(await req.json());
     const key = email.toLowerCase();
     const ip = clientIp(req);
     const ia = ipAttempts.get(ip);

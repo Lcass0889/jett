@@ -5,7 +5,7 @@
  * - liga RLS (sem nenhuma política) em todas as tabelas do esquema public;
  * - retira os privilégios dos papéis anon e authenticated, inclusive para tabelas futuras.
  * Rode depois de cada `prisma db push` no Supabase:
- *   set -a; . ./.env.supabase; set +a; npx prisma db push && npx tsx scripts/supabase-lockdown.ts
+ *   set -a; . ./.env.supabase; set +a; npx prisma db push && npx tsx --conditions=react-server scripts/supabase-lockdown.ts
  */
 import { Client } from "pg";
 

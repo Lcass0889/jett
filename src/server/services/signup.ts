@@ -11,7 +11,7 @@ import { audit } from "../audit/audit";
 import { AppError, badRequest, conflict } from "../errors";
 import { hit } from "../rate-limit";
 import { hashPassword } from "../auth/session-core";
-import { passwordProblem } from "../auth/password";
+import { passwordProblem, PASSWORD_MAX, PASSWORD_MAX_MSG } from "../auth/password";
 import { getMailAdapter, mailMode } from "../mail/adapter";
 import { orgSettingsSchema } from "./settings";
 import { DEFAULT_PLAN, planOf } from "@/lib/plans";
@@ -31,7 +31,7 @@ export const signupInput = z.object({
   company: z.string().trim().min(2, "Informe o nome da empresa").max(120),
   name: z.string().trim().min(2, "Informe seu nome").max(120),
   email: z.string().trim().toLowerCase().email("E-mail inválido").max(160),
-  password: z.string().min(1, "Crie uma senha").max(200),
+  password: z.string().min(1, "Crie uma senha").max(PASSWORD_MAX, PASSWORD_MAX_MSG),
   // plano único e mensal: o que vier (inclusive de uma página antiga com os planos anteriores) vira o plano atual
   plan: z.string().max(40).optional().transform(() => DEFAULT_PLAN),
   cycle: z.string().max(20).optional().transform(() => "MENSAL" as const),

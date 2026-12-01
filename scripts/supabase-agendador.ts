@@ -4,7 +4,7 @@
  * Sem custo: não precisa do plano pago da Vercel (que só permite tarefas uma vez por dia).
  *
  * Uso (uma vez, depois de publicar a versão com as automações):
- *   set -a; . ./.env.supabase; set +a; CRON_SECRET=... APP_URL=https://jett-lovat.vercel.app npx tsx scripts/supabase-agendador.ts
+ *   set -a; . ./.env.supabase; set +a; CRON_SECRET=... APP_URL=https://jett-lovat.vercel.app npx tsx --conditions=react-server scripts/supabase-agendador.ts
  * Rodar de novo só atualiza o segredo e o endereço. Para desligar: --desligar
  */
 import { Client } from "pg";

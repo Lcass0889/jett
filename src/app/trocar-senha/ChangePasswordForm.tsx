@@ -42,7 +42,7 @@ export function ChangePasswordForm({ firstAccess, name }: { firstAccess: boolean
             <Field label={firstAccess ? "Senha temporária" : "Senha atual"} htmlFor="current">
               <Input id="current" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
             </Field>
-            <Field label="Nova senha" htmlFor="next" hint="Pelo menos 10 caracteres, misturando letras com números ou símbolos.">
+            <Field label="Nova senha" htmlFor="next" hint="Pelo menos 10 caracteres, misturando letras com números ou símbolos. Com 20 ou mais, vale qualquer combinação.">
               <Input id="next" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} required minLength={10} />
             </Field>
             <Field label="Repita a nova senha" htmlFor="confirm">

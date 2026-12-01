@@ -31,7 +31,7 @@ export function ChangePassword({ forced }: { forced?: boolean }) {
           <Field label={forced ? "Senha temporária" : "Senha atual"} htmlFor="cp-cur">
             <Input id="cp-cur" type="password" autoComplete="current-password" value={f.current} onChange={(e) => setF({ ...f, current: e.target.value })} required />
           </Field>
-          <Field label="Nova senha" htmlFor="cp-new" hint="Pelo menos 10 caracteres, com letras e números.">
+          <Field label="Nova senha" htmlFor="cp-new" hint="Pelo menos 10 caracteres, com letras e números. Com 20 ou mais, vale qualquer combinação.">
             <Input id="cp-new" type="password" autoComplete="new-password" value={f.next} onChange={(e) => setF({ ...f, next: e.target.value })} required />
           </Field>
           <Field label="Repita a nova senha" htmlFor="cp-new2">
