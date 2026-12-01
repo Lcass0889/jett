@@ -298,7 +298,7 @@ function Header({ links }: { links: HomeLinks }) {
 
   return (
     <header className="fixed inset-x-0 top-0 z-40">
-      <div className="relative z-10 border-b border-white/50 bg-white/80 backdrop-blur-md">
+      <div className={`relative z-10 border-b transition-[background-color,border-color] duration-200 ${open ? "border-transparent bg-white" : "border-white/50 bg-white/80 backdrop-blur-md"}`}>
         <div className={`${WRAP} flex h-16 items-center justify-between gap-3`}>
           <Link href="#topo" aria-label="Jett, início" className="shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-brand">
             <JettWordmark className="h-8 w-auto text-[#1b78b5] lg:h-9" />
@@ -349,7 +349,7 @@ function Header({ links }: { links: HomeLinks }) {
       {/* menu do celular: desce do cabeçalho; os itens entram em sequência */}
       <div className="home-menu-veil md:hidden" data-open={open || undefined} onClick={() => setOpen(false)} aria-hidden />
       <div ref={panel} id="home-menu" className="home-menu md:hidden" data-open={open || undefined} inert={!open}>
-        <nav aria-label="Seções" className="px-3 pb-3 pt-2">
+        <nav aria-label="Seções" className="mx-auto max-w-[1200px] px-3 pb-4 pt-1 sm:px-5">
           <ul className="grid gap-0.5">
             {NAV.map(([label, href], i) => {
               const on = active === href.slice(1);
@@ -1967,14 +1967,14 @@ const HOME_CSS = `
 .home-burger[data-open] i:nth-child(2) { opacity: 0; transform: scaleX(.4); }
 .home-burger[data-open] i:nth-child(3) { transform: translateY(-6px) rotate(-45deg); }
 
-/* menu do celular: desce do cabeçalho (entra em 260ms, sai mais rápido) */
-.home-menu { position: absolute; left: 8px; right: 8px; top: calc(100% + 6px); border-radius: 18px; background: #fff; border: 1px solid var(--color-line-2);
-  box-shadow: 0 24px 48px -20px rgba(14,42,71,.35), 0 2px 8px rgba(14,42,71,.06);
-  transform-origin: top right; opacity: 0; transform: translateY(-8px) scale(.97); visibility: hidden; pointer-events: none;
-  transition: opacity 160ms ease, transform 180ms cubic-bezier(.23,1,.32,1), visibility 0s linear 180ms; }
-.home-menu[data-open] { opacity: 1; transform: none; visibility: visible; pointer-events: auto; transition: opacity 200ms ease, transform 260ms cubic-bezier(.23,1,.32,1), visibility 0s; }
+/* menu do celular: continua o cabeçalho e se abre de cima para baixo (entra em 320ms, sai mais rápido) */
+.home-menu { position: absolute; left: 0; right: 0; top: 100%; background: #fff; border-radius: 0 0 22px 22px;
+  box-shadow: 0 28px 48px -24px rgba(14,42,71,.38);
+  clip-path: inset(0 -24px 100% -24px); visibility: hidden; pointer-events: none;
+  transition: clip-path 200ms cubic-bezier(.23,1,.32,1), visibility 0s linear 200ms; }
+.home-menu[data-open] { clip-path: inset(0 -24px -60px -24px); visibility: visible; pointer-events: auto; transition: clip-path 320ms cubic-bezier(.23,1,.32,1), visibility 0s; }
 .home-menu-item { opacity: 0; transform: translateY(-6px); transition: opacity 120ms ease, transform 120ms ease; }
-.home-menu[data-open] .home-menu-item { opacity: 1; transform: none; transition: opacity 260ms ease, transform 320ms cubic-bezier(.23,1,.32,1); transition-delay: calc(40ms + var(--i) * 35ms); }
+.home-menu[data-open] .home-menu-item { opacity: 1; transform: none; transition: opacity 260ms ease, transform 320ms cubic-bezier(.23,1,.32,1); transition-delay: calc(60ms + var(--i) * 35ms); }
 .home-menu-veil { position: fixed; inset: 0; top: 0; z-index: -1; background: rgba(14,42,71,.18); opacity: 0; pointer-events: none; transition: opacity 200ms ease; }
 .home-menu-veil[data-open] { opacity: 1; pointer-events: auto; }
 .home-screen { display: flex; align-items: center; min-height: 100svh; padding-block: 6rem; }
