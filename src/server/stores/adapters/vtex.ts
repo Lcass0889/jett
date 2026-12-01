@@ -126,11 +126,16 @@ async function readBalance(cr: Creds, skuId: string): Promise<Json | null> {
   return (cr.warehouseId ? balance.find((b) => String(b.warehouseId) === cr.warehouseId) : balance[0]) ?? null;
 }
 
+/**
+ * Saldo vendável = totalQuantity − reservedQuantity. Na VTEX o pedido só RESERVA a peça; o total baixa no faturamento.
+ * Usar o total fazia o Jett ler a venda (já baixada aqui) como "peça que voltou na loja" até a nota sair.
+ * (reservas: help.vtex.com, "Como funciona a reserva").
+ * TODO confirmar com loja real: reservas de pedidos ainda sem pagamento também saem do vendável.
+ */
 function stockOf(b: Json | null): number | null {
   if (!b) return 0;
   if (b.hasUnlimitedQuantity === true) return null; // a loja não controla estoque deste SKU
-  // TODO confirmar com loja real: totalQuantity inclui unidades reservadas por pedidos ainda não faturados.
-  return int(b.totalQuantity);
+  return Math.max(0, int(b.totalQuantity) - int(b.reservedQuantity));
 }
 
 /** https://developers.vtex.com/docs/api-reference/catalog-api#get-/api/catalog_system/pvt/sku/stockkeepingunitbyid/-skuId- */
@@ -222,6 +227,12 @@ export function fulfillmentOf(o: Json): ExtFulfillment | null {
 }
 
 /** Pedido do OMS → ExtOrder. Valores do OMS já estão em centavos (não converter de novo). */
+/** Link do boleto (payments[].url) para o lembrete de pagamento. TODO confirmar com loja real: Pix não traz url aqui. */
+function paymentUrlOf(o: Json): string | null {
+  const pays = arr(obj(o.paymentData).transactions).flatMap((t) => arr(obj(t).payments)).map(obj);
+  return pays.map((p) => str(p.url)).find((u): u is string => !!u && /^https:\/\//.test(u)) ?? null;
+}
+
 function mapOrder(o: Json): ExtOrder {
   const totals = arr(o.totals).map(obj);
   const total = (id: string) => int(totals.find((t) => t.id === id)?.value);
@@ -245,6 +256,7 @@ function mapOrder(o: Json): ExtOrder {
     shippingCents: total("Shipping"),
     totalCents: int(o.value),
     payment: paymentOf(o),
+    paymentUrl: paymentUrlOf(o) ?? undefined,
     fulfillment: fulfillmentOf(o) ?? undefined,
   };
 }
@@ -466,9 +478,11 @@ export const vtexAdapter: StoreAdapter = {
     }
     const current = await readBalance({ ...cr, warehouseId }, skuId);
     if (current?.hasUnlimitedQuantity === true) return; // a loja marcou estoque infinito: não sobrescrever
+    // o PATCH grava o total; as reservas de pedidos ainda não faturados continuam por cima (vendável = total − reservado)
+    const reserved = Math.max(0, int(current?.reservedQuantity));
     await vtex(cr, `/api/logistics/pvt/inventory/skus/${encodeURIComponent(skuId)}/warehouses/${encodeURIComponent(warehouseId)}/quantity`, {
       method: "PATCH",
-      body: { quantity: Math.max(0, Math.round(p.quantity)), unlimitedQuantity: false },
+      body: { quantity: Math.max(0, Math.round(p.quantity)) + reserved, unlimitedQuantity: false },
     });
   },
 

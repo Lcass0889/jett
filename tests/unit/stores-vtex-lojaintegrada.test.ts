@@ -123,7 +123,8 @@ describe("VTEX", () => {
     const page = await vtexAdapter.listProducts(c, null);
     expect(page.next).toBeNull();
     expect(page.items).toEqual([
-      { externalId: "6", externalVariantId: "18", sku: "TEN-42", name: "Tênis Run – 42", baseName: "Tênis Run", variant: "42", priceCents: 12990, stock: 7, active: true, category: "Tênis", description: "Leve e macio", costCents: 6000 },
+      // vendável = total 7 − reservado 1 (a VTEX só baixa o total quando o pedido é faturado)
+      { externalId: "6", externalVariantId: "18", sku: "TEN-42", name: "Tênis Run – 42", baseName: "Tênis Run", variant: "42", priceCents: 12990, stock: 6, active: true, category: "Tênis", description: "Leve e macio", costCents: 6000 },
       { externalId: "6", externalVariantId: "19", sku: "19", name: "Tênis Run – 43", baseName: "Tênis Run", variant: "43", priceCents: 0, stock: null, active: false, category: null, description: "" },
     ]);
   });

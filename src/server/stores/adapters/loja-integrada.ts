@@ -171,10 +171,37 @@ function toExt(p: Json, parent: Json | null, cats: Map<string, string>): ExtProd
   };
 }
 
+/**
+ * Preço e estoque moram em /v1/produto_preco/{id} e /v1/produto_estoque/{id} (os mesmos recursos que setPrice/setStock
+ * escrevem). Quando o detalhe do produto não traz preco_cheio/estoque_gerenciado, busca nesses recursos.
+ * TODO confirmar com loja real: se o detalhe do produto já traz esses campos (aí estas chamadas nem acontecem).
+ */
+async function fillPriceAndStock(c: StoreConn, p: Json): Promise<void> {
+  const id = liId(p.id);
+  if (!id) return;
+  const get = async (path: string) => {
+    try {
+      return obj((await li(c, `${path}${encodeURIComponent(id)}/`)).data);
+    } catch (e) {
+      if (is404(e)) return null;
+      throw e;
+    }
+  };
+  if (p.preco_cheio === undefined) {
+    const pr = await get("/v1/produto_preco/");
+    if (pr) Object.assign(p, { preco_cheio: pr.cheio, preco_promocional: pr.promocional, ...(p.preco_custo === undefined ? { preco_custo: pr.custo } : {}) });
+  }
+  if (p.estoque_gerenciado === undefined) {
+    const st = await get("/v1/produto_estoque/");
+    if (st) Object.assign(p, { estoque_gerenciado: st.gerenciado === true, estoque_quantidade: st.quantidade });
+  }
+}
+
 /** Lê os ids informados (já sem os pais "atributo") e monta os ExtProducts. */
 async function buildProducts(c: StoreConn, ids: string[]): Promise<ExtProduct[]> {
   const cache = new Map<string, Json>();
   const details = (await mapLimit(ids, 3, (id) => readProduct(c, id, cache))).filter((p): p is Json => !!p && p.tipo !== "atributo" && p.removido !== true);
+  await mapLimit(details, 3, (p) => fillPriceAndStock(c, p));
   const parentIds = [...new Set(details.map((p) => liId(p.pai)).filter((x): x is string => !!x))];
   await mapLimit(parentIds, 3, (id) => readProduct(c, id, cache));
   const withParent = details.map((p) => ({ p, parent: liId(p.pai) ? (cache.get(liId(p.pai) ?? "") ?? null) : null }));

@@ -179,6 +179,8 @@ export function fulfillmentOf(o: Json): ExtFulfillment | null {
     return null;
   }
   const legacy = str(o.shipping_status);
+  // valores documentados: unpacked, shipped, unshipped, delivered, partially_packed, partially_fulfilled
+  if (legacy === "delivered") return { status: "ENTREGUE", trackingCode: code, carrier: null };
   if (legacy === "shipped" || legacy === "fulfilled") return { status: "ENVIADO", trackingCode: code, carrier: null };
   return null;
 }
@@ -206,9 +208,13 @@ export function mapNuvemshopOrder(o: Json): ExtOrder {
 
 // https://tiendanube.github.io/api-documentation/resources/abandoned-checkout
 function mapCart(x: Json): ExtCart {
+  // o checkout abandonado documentado traz só contact_email/contact_name/contact_phone (sem objeto customer):
+  // sem cadastro, o cliente é identificado pelo e-mail. TODO confirmar com loja real se "customer" vem para quem tem conta.
+  const email = str(x.contact_email);
+  const contact: ExtCustomer | null = email ? { externalId: `email:${email.toLowerCase()}`, name: str(x.contact_name) ?? email, email, phone: str(x.contact_phone), acceptsMarketing: null } : null;
   return {
     externalId: str(x.id) ?? "",
-    customer: mapCustomer(obj(x.customer), str(x.contact_name)),
+    customer: mapCustomer(obj(x.customer), str(x.contact_name)) ?? contact,
     lines: mapLines(x.products),
     totalCents: toCents(x.total),
     recoveryUrl: str(x.abandoned_checkout_url),

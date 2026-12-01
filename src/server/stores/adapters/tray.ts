@@ -277,6 +277,8 @@ export function mapTrayOrder(o: Json): ExtOrder {
     shippingCents: shipping,
     totalCents: total,
     payment: paymentOf(o),
+    // https://developers.tray.com.br/#dados-completo-do-pedido-get ("urls": { "payment": ... }). TODO confirmar com loja real
+    paymentUrl: str(obj(o.urls).payment) ?? undefined,
     fulfillment: fulfillmentOf(status, o) ?? undefined,
   };
 }
@@ -334,7 +336,9 @@ export const trayAdapter: StoreAdapter = {
     const r = await storeFetch<unknown>(PLATFORM, `${apiAddress}/auth`, { method: "POST", form: { consumer_key: key, consumer_secret: secret, code } });
     const d = obj(r.data);
     const creds = tokensFrom(d, apiAddress);
-    const info = obj((await storeFetch<unknown>(PLATFORM, `${apiAddress}/info?${new URLSearchParams({ access_token: creds.accessToken })}`)).data);
+    const rawInfo = obj((await storeFetch<unknown>(PLATFORM, `${apiAddress}/info?${new URLSearchParams({ access_token: creds.accessToken })}`)).data);
+    // TODO confirmar com loja real: a Tray embrulha os recursos ({ Product: ... }); aceitamos /info com ou sem { Store: ... }
+    const info = rawInfo.Store ? obj(rawInfo.Store) : rawInfo;
     const host = str(info.uri) ?? query.get("store_host") ?? new URL(apiAddress).hostname;
     return {
       credentials: { ...creds },
