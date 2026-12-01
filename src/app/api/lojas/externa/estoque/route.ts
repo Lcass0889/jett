@@ -3,9 +3,11 @@ import { AppError } from "@/server/errors";
 import { errorResponse } from "@/server/http";
 import { hit } from "@/server/rate-limit";
 import { apiStock, loadByApiToken } from "@/server/stores/engine";
+import { loadPlatformEnv } from "@/server/platform/env";
 
 /** API própria: o site consulta saldo e preço de todos os produtos ativos (Bearer token da loja). */
 export async function GET(req: Request) {
+  await loadPlatformEnv();
   try {
     const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() ?? "";
     const L = await loadByApiToken(token);

@@ -13,6 +13,7 @@ import { normalize } from "@/lib/ai-intents";
 import { getRules, getSettings } from "../services/settings";
 import { executeTool, toolSchema, toolSpecs, type Source } from "./tools";
 import { getAIProvider, ProviderError, type AIProvider, type Plan } from "./provider";
+import { platformEnv } from "@/server/platform/env";
 
 type R = { name: string; data: any };
 
@@ -21,7 +22,7 @@ type R = { name: string; data: any };
  * 0 = sem limite). Acima disso, a resposta usa a redação determinística (sem custo), sem interromper o atendimento.
  */
 async function providerBudgetOk(orgId: string) {
-  const limit = Number(process.env.AI_DAILY_LIMIT ?? 1000);
+  const limit = Number(platformEnv("AI_DAILY_LIMIT") ?? 1000);
   if (!Number.isFinite(limit) || limit <= 0) return true;
   const used = await prisma.usageEvent.count({ where: { organizationId: orgId, module: "ia", action: "redacao", createdAt: { gte: new Date(Date.now() - 86_400_000) } } });
   return used < limit;

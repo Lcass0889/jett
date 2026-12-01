@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { timingSafeEqual } from "node:crypto";
+import { cronAuthorized } from "@/server/cron-auth";
 import { runStoreCron } from "@/server/stores/engine";
 
 /**
@@ -8,9 +8,7 @@ import { runStoreCron } from "@/server/stores/engine";
  * Cabeçalho "Authorization: Bearer <CRON_SECRET>". Sem CRON_SECRET, fica desligado.
  */
 export async function POST(req: Request) {
-  const secret = process.env.CRON_SECRET;
-  const got = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
-  if (!secret || secret.length < 24 || got.length !== secret.length || !timingSafeEqual(Buffer.from(got), Buffer.from(secret))) {
+  if (!(await cronAuthorized(req))) {
     return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
   }
   return NextResponse.json({ ok: true, ...(await runStoreCron()) });

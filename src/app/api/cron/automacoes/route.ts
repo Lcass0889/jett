@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { timingSafeEqual } from "node:crypto";
+import { cronAuthorized } from "@/server/cron-auth";
 import { runAutomationsTick } from "@/server/automations/run";
 
 /**
@@ -9,9 +9,7 @@ import { runAutomationsTick } from "@/server/automations/run";
  * Pode rodar duas vezes ao mesmo tempo sem repetir nada (cada envio tem trava própria).
  */
 export async function POST(req: Request) {
-  const secret = process.env.CRON_SECRET;
-  const got = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
-  if (!secret || secret.length < 24 || got.length !== secret.length || !timingSafeEqual(Buffer.from(got), Buffer.from(secret))) {
+  if (!(await cronAuthorized(req))) {
     return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
   }
   return NextResponse.json({ ok: true, ...(await runAutomationsTick(50_000)) });

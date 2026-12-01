@@ -3,12 +3,14 @@ import { cookies } from "next/headers";
 import { getSession } from "@/server/auth/session";
 import { AppError } from "@/server/errors";
 import { appUrl, finishOAuth, OAUTH_COOKIE } from "@/server/stores/engine";
+import { loadPlatformEnv } from "@/server/platform/env";
 
 /**
  * Retorno da autorização (Nuvemshop, Shopify, Tray). Confere o `state` guardado no cookie desta pessoa,
  * troca o código por credenciais e volta para Configurações → Loja virtual.
  */
 export async function GET(req: NextRequest, ctx: { params: Promise<{ platform: string }> }) {
+  await loadPlatformEnv();
   const { platform } = await ctx.params;
   const back = (q: Record<string, string>) => NextResponse.redirect(`${appUrl()}/configuracoes?${new URLSearchParams({ tab: "loja", ...q })}`);
   const session = await getSession();

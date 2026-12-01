@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { timingSafeEqual } from "node:crypto";
+import { cronAuthorized } from "@/server/cron-auth";
 import { prisma } from "@/server/db";
 import { syncSubscription } from "@/server/billing/service";
 
@@ -9,9 +9,7 @@ import { syncSubscription } from "@/server/billing/service";
  * Os mesmos prazos também são aplicados quando a loja usa o sistema; o agendador garante os e-mails de aviso.
  */
 export async function POST(req: Request) {
-  const secret = process.env.CRON_SECRET;
-  const got = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
-  if (!secret || secret.length < 24 || got.length !== secret.length || !timingSafeEqual(Buffer.from(got), Buffer.from(secret))) {
+  if (!(await cronAuthorized(req))) {
     return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
   }
   const orgs = await prisma.organization.findMany({ select: { id: true } });

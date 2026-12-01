@@ -12,6 +12,7 @@ import { getAIProvider, ProviderError, providerForKey } from "../ai/provider";
 import { AI_MODEL_OPTIONS, DEFAULT_AI_MODEL, deletePanelAiKey, isAiModel, readPanelAiKey, writePanelAiKey, writePanelAiModel } from "../ai/platform-config";
 import { getMailAdapter, mailMode } from "../mail/adapter";
 import { orgSettingsSchema, parseSettings, publicChatSettingsSchema } from "../services/settings";
+import { platformEnv } from "@/server/platform/env";
 
 export type PlatformServices = {
   ai: {
@@ -50,7 +51,7 @@ export async function platformServices(): Promise<PlatformServices> {
       savedBy: panel?.updatedBy ?? null,
       models: AI_MODEL_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
     },
-    mail: { live: mailMode() === "REAL", host: process.env.SMTP_HOST || null, from: process.env.MAIL_FROM || null },
+    mail: { live: mailMode() === "REAL", host: platformEnv("SMTP_HOST") || null, from: platformEnv("MAIL_FROM") || null },
   };
 }
 

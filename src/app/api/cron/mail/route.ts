@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { timingSafeEqual } from "node:crypto";
+import { cronAuthorized } from "@/server/cron-auth";
 import { prisma } from "@/server/db";
 import { processScheduled } from "@/server/services/mailx";
 import { systemCtx } from "@/server/context";
@@ -9,9 +9,7 @@ import { systemCtx } from "@/server/context";
  * (ex.: a cada 5 min) com o cabeçalho "Authorization: Bearer <CRON_SECRET>". Sem CRON_SECRET, fica desligado.
  */
 export async function POST(req: Request) {
-  const secret = process.env.CRON_SECRET;
-  const got = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
-  if (!secret || secret.length < 24 || got.length !== secret.length || !timingSafeEqual(Buffer.from(got), Buffer.from(secret))) {
+  if (!(await cronAuthorized(req))) {
     return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
   }
   const orgs = await prisma.organization.findMany({ select: { id: true, timezone: true } });

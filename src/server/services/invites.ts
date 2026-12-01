@@ -17,10 +17,11 @@ import { assertCanAddMember } from "../billing/service";
 import { ROLE_LABEL, type Role } from "@/lib/constants";
 import { memberInput, addMember } from "./accounts";
 import { sendResetLink } from "./password-reset";
+import { platformEnv } from "@/server/platform/env";
 
 const TTL_MS = 72 * 3_600_000;
 const tokenHash = (t: string) => createHash("sha256").update(`convite:${t}:${process.env.SESSION_SECRET ?? "dev"}`).digest("hex");
-const appUrl = () => process.env.APP_URL ?? "http://localhost:3000";
+const appUrl = () => platformEnv("APP_URL") ?? "http://localhost:3000";
 
 async function sendInviteMail(orgId: string, to: { email: string; name: string; role: string }, token: string, by: string) {
   const org = await prisma.organization.findUniqueOrThrow({ where: { id: orgId }, select: { name: true } });

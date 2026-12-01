@@ -13,6 +13,7 @@
  */
 import type { ConnectResult, ExtCustomer, ExtFulfillment, ExtLine, ExtOrder, ExtPayment, ExtProduct, Page, StoreAdapter, StoreConn, StoreEvent } from "../types";
 import { StoreApiError, cleanStoreUrl, fromCents, safeEqual, storeFetch, str, stripHtml, toCents } from "../http";
+import { platformEnv } from "@/server/platform/env";
 
 const P = "Loja Integrada";
 const API = "https://api.awsli.com.br";
@@ -67,7 +68,7 @@ function nextOffset(meta: unknown): string | null {
   return m ? m[1] : null;
 }
 
-const appKey = () => process.env.LOJA_INTEGRADA_APP_KEY?.trim() || "";
+const appKey = () => platformEnv("LOJA_INTEGRADA_APP_KEY")?.trim() || "";
 
 function authHeader(apiKey: string | null | undefined): Record<string, string> {
   const app = appKey();

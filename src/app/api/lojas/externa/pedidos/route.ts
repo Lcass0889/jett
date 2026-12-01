@@ -6,6 +6,7 @@ import { hit } from "@/server/rate-limit";
 import { apiIngestOrder, loadByApiToken } from "@/server/stores/engine";
 import { toCents } from "@/server/stores/http";
 import type { ExtOrder } from "@/server/stores/types";
+import { loadPlatformEnv } from "@/server/platform/env";
 
 /**
  * API própria para sites que não usam uma plataforma pronta: o site envia cada pedido para cá.
@@ -39,6 +40,7 @@ const pedido = z.object({
 });
 
 export async function POST(req: Request) {
+  await loadPlatformEnv();
   try {
     const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() ?? "";
     const L = await loadByApiToken(token);

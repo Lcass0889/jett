@@ -3,6 +3,7 @@ import { prisma } from "@/server/db";
 import { audit, notify } from "@/server/audit/audit";
 import { nextNumber } from "@/server/services/sales";
 import { hmacBase64, hmacHex, safeEqual, str } from "@/server/stores/http";
+import { loadPlatformEnv, platformEnv } from "@/server/platform/env";
 
 /**
  * Avisos de privacidade que as plataformas exigem dos aplicativos (LGPD/GDPR):
@@ -15,12 +16,12 @@ const RESPONSE_DAYS = 15;
 
 function verify(platform: string, headers: Headers, raw: string) {
   if (platform === "shopify") {
-    const secret = process.env.SHOPIFY_API_SECRET;
+    const secret = platformEnv("SHOPIFY_API_SECRET");
     const got = headers.get("x-shopify-hmac-sha256") ?? "";
     return !!secret && !!got && safeEqual(hmacBase64(secret, raw), got);
   }
   if (platform === "nuvemshop") {
-    const secret = process.env.NUVEMSHOP_CLIENT_SECRET;
+    const secret = platformEnv("NUVEMSHOP_CLIENT_SECRET");
     const got = headers.get("x-linkedstore-hmac-sha256") ?? "";
     return !!secret && !!got && safeEqual(hmacHex(secret, raw), got);
   }
@@ -28,6 +29,7 @@ function verify(platform: string, headers: Headers, raw: string) {
 }
 
 export async function POST(req: Request, ctx: { params: Promise<{ platform: string }> }) {
+  await loadPlatformEnv();
   const platform = (await ctx.params).platform.toLowerCase();
   const raw = await req.text();
   if (raw.length > 200_000 || !verify(platform, req.headers, raw)) return NextResponse.json({ error: "Não autorizado." }, { status: 401 });

@@ -231,9 +231,77 @@ function demoServices(a: MAdminPanel): SettingsData["services"] {
   };
 }
 
+/** Configurações da plataforma na demonstração: quase tudo pronto; Shopify e Tray ainda sem aplicativo. */
+type DemoPlatform = { schedulerOn: boolean; apps: Record<string, boolean>; mailOn: boolean };
+const platformOf = (a: MAdminPanel): DemoPlatform => (a as MAdminPanel & { platform?: DemoPlatform }).platform ?? { schedulerOn: true, apps: { SHOPIFY: false, NUVEMSHOP: true, TRAY: false, LOJA_INTEGRADA: true }, mailOn: true };
+const ev = (name: string, label: string, o: { value?: string; secret?: boolean; set?: boolean } = {}) => ({
+  name,
+  label,
+  secret: !!o.secret,
+  source: (o.set ?? !!o.value) ? ("painel" as const) : null,
+  value: o.secret ? null : (o.value ?? ""),
+  hint: o.secret && o.set ? "•••• demo" : null,
+  unreadable: false,
+  savedAt: (o.set ?? !!o.value) ? "2026-11-20T12:00:00.000Z" : null,
+  savedBy: (o.set ?? !!o.value) ? "admin@jett.example" : null,
+});
+const DEMO_SITE = "https://jett.example";
+const APPS_DEMO = [
+  { id: "SHOPIFY", name: "Shopify", where: "partners.shopify.com → Apps → seu app → Client credentials", fields: [["SHOPIFY_API_KEY", "Shopify: Client ID", false], ["SHOPIFY_API_SECRET", "Shopify: Client secret", true]] },
+  { id: "NUVEMSHOP", name: "Nuvemshop", where: "partners.nuvemshop.com.br → Aplicativos → seu app", fields: [["NUVEMSHOP_APP_ID", "Nuvemshop: ID do aplicativo", false], ["NUVEMSHOP_CLIENT_SECRET", "Nuvemshop: Client secret", true], ["NUVEMSHOP_CHAT_SCRIPT_ID", "Nuvemshop: ID do script do chat", false]] },
+  { id: "TRAY", name: "Tray", where: "Painel de parceiros da Tray (as chaves chegam pelo suporte de parceiros)", fields: [["TRAY_CONSUMER_KEY", "Tray: Consumer key", false], ["TRAY_CONSUMER_SECRET", "Tray: Consumer secret", true], ["TRAY_WEBHOOK_TOKEN", "Tray: token das notificações", true]] },
+  { id: "LOJA_INTEGRADA", name: "Loja Integrada", where: "Programa de parceiros da Loja Integrada (chave de aplicação)", fields: [["LOJA_INTEGRADA_APP_KEY", "Loja Integrada: chave de aplicação", true]] },
+] as const;
+
+function demoConfig(a: MAdminPanel): SettingsData["config"] {
+  const p = platformOf(a);
+  const k = aiKeyOf(a);
+  const t = new Date();
+  const runs = p.schedulerOn ? Array.from({ length: 4 }, (_, i) => ({ at: new Date(t.getTime() - (i + 1) * 600_000).toISOString(), ok: true, message: "Chamou o Jett" })) : [];
+  const apps = APPS_DEMO.map((x) => ({
+    id: x.id,
+    name: x.name,
+    where: x.where,
+    fields: x.fields.map(([n, l, sec]) => ev(n, l, { secret: sec, set: p.apps[x.id], value: !sec && p.apps[x.id] ? `${x.id.toLowerCase()}-demo-123` : "" })),
+    urls:
+      x.id === "TRAY"
+        ? [{ label: "URL de retorno", value: `${DEMO_SITE}/api/lojas/oauth/tray/retorno` }, { label: "URL das notificações (com o token)", value: `${DEMO_SITE}/api/lojas/webhook/tray?t=TOKEN-DAS-NOTIFICACOES` }]
+        : x.id === "LOJA_INTEGRADA"
+          ? [{ label: "Endereço do Jett", value: DEMO_SITE }]
+          : [{ label: "URL de redirecionamento", value: `${DEMO_SITE}/api/lojas/oauth/${x.id.toLowerCase()}/retorno` }, { label: "Avisos de privacidade", value: `${DEMO_SITE}/api/lojas/privacidade/${x.id.toLowerCase()}` }],
+  }));
+  const ok = (id: string) => APPS_DEMO.find((x) => x.id === id) && p.apps[id];
+  return {
+    readiness: [
+      { id: "site", title: "Endereço do site", ok: true, level: "obrigatorio", detail: DEMO_SITE, tab: "geral" },
+      { id: "segredos", title: "Segredos do servidor", ok: true, level: "obrigatorio", detail: "SESSION_SECRET e STORE_CREDENTIALS_KEY estão na hospedagem.", tab: "geral" },
+      { id: "ia", title: "IA do atendimento", ok: !!k, level: "obrigatorio", detail: k ? "Ligada para todas as lojas." : "Sem a chave, as lojas recebem respostas prontas do sistema.", tab: "ia" },
+      { id: "email", title: "Envio de e-mail", ok: p.mailOn, level: "obrigatorio", detail: p.mailOn ? "Enviando por smtp.provedor-de-email.example." : "Em simulação: confirmações, convites e cobranças não saem.", tab: "email" },
+      { id: "pix", title: "Pix para receber as mensalidades", ok: !!a.settings.pixKey, level: "obrigatorio", detail: a.settings.pixKey ? `Chave ${a.settings.pixKey}.` : "Sem chave Pix, as lojas não sabem como pagar.", tab: "cobranca" },
+      { id: "agendador", title: "Agendador das automações (a cada 10 min)", ok: p.schedulerOn, level: "recomendado", detail: p.schedulerOn ? "Última rodada: certa." : "Desligado: lembretes saem só uma vez por dia.", tab: "agendador" },
+      ...APPS_DEMO.map((x) => ({ id: `loja-${x.id}`, title: `Lojas ${x.name}`, ok: !!ok(x.id), level: "opcional" as const, detail: ok(x.id) ? "Aplicativo cadastrado: as lojas conseguem conectar." : `Só para lojas na ${x.name}: cadastre o aplicativo do Jett lá e cole as chaves.`, tab: "lojas" })),
+      { id: "loja-outras", title: "Lojas WooCommerce, VTEX e API própria", ok: true, level: "opcional", detail: "Não precisam de cadastro: cada loja cola as próprias chaves.", tab: "lojas" },
+      { id: "demo", title: "Conta de demonstração no site", ok: true, level: "opcional", detail: "Existe (demo@jett.example).", tab: "geral" },
+    ],
+    general: { APP_URL: ev("APP_URL", "Endereço do site", { value: DEMO_SITE }), AI_DAILY_LIMIT: ev("AI_DAILY_LIMIT", "Limite diário de respostas da IA por loja", { value: "1000" }), PLATFORM_ADMIN_EMAILS: ev("PLATFORM_ADMIN_EMAILS", "E-mails extras para avisos da plataforma") },
+    mail: {
+      MAIL_MODE: ev("MAIL_MODE", "Envio de e-mail", { value: p.mailOn ? "smtp" : "simulation" }),
+      SMTP_HOST: ev("SMTP_HOST", "Servidor SMTP", { value: "smtp.provedor-de-email.example" }),
+      SMTP_PORT: ev("SMTP_PORT", "Porta", { value: "465" }),
+      SMTP_SECURE: ev("SMTP_SECURE", "Conexão segura (SSL)", { value: "true" }),
+      SMTP_USER: ev("SMTP_USER", "Usuário", { value: "naoresponda@jett.example" }),
+      SMTP_PASS: ev("SMTP_PASS", "Senha (ou senha de app)", { secret: true, set: true }),
+      MAIL_FROM: ev("MAIL_FROM", "Remetente", { value: "Jett <naoresponda@jett.example>" }),
+    },
+    storeApps: apps,
+    scheduler: { available: true, on: p.schedulerOn, schedule: p.schedulerOn ? "*/10 * * * *" : null, runs, reason: null },
+    billingMode: "manual",
+  } as SettingsData["config"];
+}
+
 export function settingsData(s: MockState): SettingsData {
   const a = readAdmin(s);
-  return { settings: a.settings, admins: a.admins, mode: "manual", plans: PLANS, services: demoServices(a) };
+  return { settings: a.settings, admins: a.admins, mode: "manual", plans: PLANS, services: demoServices(a), config: demoConfig(a) };
 }
 
 export const pendingPaymentsCount = (s: MockState) => paymentRows(s, "PENDENTES").length;
@@ -412,6 +480,25 @@ export function runAdminCommand(s: MockState, path: string, body: Record<string,
       return { ok: true, message: "Chave removida. A IA voltou para o modo demonstração (respostas prontas)." };
     case "testMail":
       return { ok: true, message: `Demonstração: o e-mail de teste iria para ${me.email} (nada é enviado).` };
+    case "saveGeneral":
+      return { ok: true, message: "Demonstração: salvo (valeria para todas as lojas)." };
+    case "saveMail": {
+      const m = (c.mail ?? {}) as { MAIL_MODE?: string };
+      (a as MAdminPanel & { platform?: DemoPlatform }).platform = { ...platformOf(a), mailOn: m.MAIL_MODE === "smtp" };
+      return { ok: true, message: m.MAIL_MODE === "smtp" ? "Demonstração: conexão com o servidor de e-mail conferida e salva." : "Salvo: os e-mails ficam em simulação." };
+    }
+    case "saveStoreApp":
+    case "removeStoreApp": {
+      const p = platformOf(a);
+      (a as MAdminPanel & { platform?: DemoPlatform }).platform = { ...p, apps: { ...p.apps, [String(c.app)]: c.type === "saveStoreApp" } };
+      return { ok: true, message: c.type === "saveStoreApp" ? "Demonstração: aplicativo salvo. As lojas já veriam a opção de conectar." : "Demonstração: dados removidos." };
+    }
+    case "schedulerOn":
+    case "schedulerOff":
+      (a as MAdminPanel & { platform?: DemoPlatform }).platform = { ...platformOf(a), schedulerOn: c.type === "schedulerOn" };
+      return { ok: true, message: c.type === "schedulerOn" ? "Demonstração: agendador ligado (a cada 10 minutos)." : "Demonstração: agendador desligado." };
+    case "runTick":
+      return { ok: true, message: "Demonstração: rodada feita em todas as lojas." };
     case "setChat": {
       const patch = (c.chat ?? {}) as { enabled?: boolean; greeting?: string; autoRegister?: boolean };
       if (patch.greeting !== undefined && patch.greeting.length > 300) throw new MockError("A mensagem de boas-vindas aceita até 300 caracteres.");

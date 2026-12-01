@@ -16,6 +16,7 @@ import { getOrg } from "../services/settings";
 import { getMailAdapterForOrg } from "../mail/adapter";
 import { formatBRL } from "@/lib/money";
 import { AUTO_DEFAULT_MODE, AUTO_DEFAULT_PARAM, AUTO_META, AUTO_ORDER, AUTO_TEXTS, MODE_INFO, blockedForAuto, fillAuto, type AutoConfig, type AutoId, type AutoMode, type AutoOutcome, type AutoStep } from "@/lib/automations";
+import { platformEnv } from "@/server/platform/env";
 
 const isUnique = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
 const DAY = 86_400_000;
@@ -194,7 +195,7 @@ export async function mailManagers(orgId: string, subject: string, body: string)
   const to = [...new Set(members.map((m) => m.user.email))];
   if (!to.length) return { to: [] as string[], names: [] as string[] };
   const adapter = getMailAdapterForOrg(org.parsed.demoAccount);
-  const link = process.env.APP_URL ?? "";
+  const link = platformEnv("APP_URL") ?? "";
   for (const email of to) {
     try {
       await adapter.send({ to: email, subject, body: `${body}${link ? `\n\nAbrir o Jett: ${link}` : ""}\n\nEquipe Jett`, fromName: "Jett" });

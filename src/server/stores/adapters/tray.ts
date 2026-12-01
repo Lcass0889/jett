@@ -8,6 +8,7 @@
  */
 import type { ExtCustomer, ExtFulfillment, ExtLine, ExtOrder, ExtOrderStatus, ExtPayment, ExtProduct, StoreAdapter, StoreConn, StoreCredentials } from "../types";
 import { StoreApiError, cleanStoreUrl, fromCents, safeEqual, storeFetch, str, stripHtml, toCents } from "../http";
+import { platformEnv } from "@/server/platform/env";
 
 const PLATFORM = "A Tray";
 const LIMIT = 50; // maxLimit da Tray
@@ -38,8 +39,8 @@ function trayDate(date: unknown, hour?: unknown): string | null {
 }
 
 function appKeys() {
-  const key = process.env.TRAY_CONSUMER_KEY?.trim();
-  const secret = process.env.TRAY_CONSUMER_SECRET?.trim();
+  const key = platformEnv("TRAY_CONSUMER_KEY")?.trim();
+  const secret = platformEnv("TRAY_CONSUMER_SECRET")?.trim();
   if (!key || !secret) throw new StoreApiError("O Jett ainda não foi registrado como aplicativo na Tray.");
   return { key, secret };
 }
@@ -311,7 +312,7 @@ export const trayAdapter: StoreAdapter = {
   fields: [{ key: "storeUrl", label: "Endereço da loja", placeholder: "www.sualoja.com.br" }],
 
   available() {
-    if (!process.env.TRAY_CONSUMER_KEY?.trim() || !process.env.TRAY_CONSUMER_SECRET?.trim())
+    if (!platformEnv("TRAY_CONSUMER_KEY")?.trim() || !platformEnv("TRAY_CONSUMER_SECRET")?.trim())
       return { ok: false, reason: "O Jett ainda não foi registrado como aplicativo na Tray." };
     return { ok: true };
   },
@@ -459,7 +460,7 @@ export const trayAdapter: StoreAdapter = {
       return false;
     }
     if (!t) return false;
-    const appToken = process.env.TRAY_WEBHOOK_TOKEN?.trim();
+    const appToken = platformEnv("TRAY_WEBHOOK_TOKEN")?.trim();
     const ok = (!!c.webhookSecret && safeEqual(t, c.webhookSecret)) || (!!appToken && safeEqual(t, appToken));
     if (!ok) return false;
     if (!c.externalStoreId) return true;

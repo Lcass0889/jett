@@ -6,6 +6,7 @@
  * Envio real exige MAIL_FROM e APP_URL (links de descadastro). Sem isso, o adaptador falha de forma segura.
  */
 import nodemailer, { type Transporter } from "nodemailer";
+import { platformEnv } from "@/server/platform/env";
 
 export type MailResult = { mode: "SIMULATION" | "REAL"; state: "SIMULADO" | "ENVIADO" | "FALHOU"; detail: string };
 export type MailMessage = { to: string; subject: string; body: string; unsubscribeUrl?: string | null; fromName?: string | null; replyTo?: string | null };
@@ -39,12 +40,12 @@ class SmtpAdapter implements MailAdapter {
   readonly mode = "REAL" as const;
   private transporter: Transporter;
   constructor(private from: string) {
-    const port = Number(process.env.SMTP_PORT ?? 587);
+    const port = Number(platformEnv("SMTP_PORT") ?? 587);
     this.transporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
+      host: platformEnv("SMTP_HOST"),
       port,
-      secure: process.env.SMTP_SECURE ? process.env.SMTP_SECURE === "true" : port === 465,
-      auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined,
+      secure: platformEnv("SMTP_SECURE") ? platformEnv("SMTP_SECURE") === "true" : port === 465,
+      auth: platformEnv("SMTP_USER") ? { user: platformEnv("SMTP_USER"), pass: platformEnv("SMTP_PASS") } : undefined,
       connectionTimeout: 15_000,
       greetingTimeout: 10_000,
       socketTimeout: 30_000,
@@ -73,6 +74,7 @@ class SmtpAdapter implements MailAdapter {
 }
 
 let cached: MailAdapter | null = null;
+let cachedSig = "";
 let override: MailAdapter | null = null;
 
 /** Somente testes. */
@@ -81,7 +83,7 @@ export function setMailAdapterForTests(a: MailAdapter | null) {
 }
 
 export function mailMode(): "SIMULATION" | "REAL" {
-  return (process.env.MAIL_MODE || "simulation") === "smtp" ? "REAL" : "SIMULATION";
+  return (platformEnv("MAIL_MODE") || "simulation") === "smtp" ? "REAL" : "SIMULATION";
 }
 
 /** Conta de demonstração: e-mails da loja nunca saem de verdade (os clientes fictícios usam endereços @example). */
@@ -93,12 +95,17 @@ let simulated: SimulationAdapter | null = null;
 
 export function getMailAdapter(): MailAdapter {
   if (override) return override;
-  const mode = process.env.MAIL_MODE || "simulation";
-  if (mode === "simulation") return (cached ??= new SimulationAdapter());
+  const mode = platformEnv("MAIL_MODE") || "simulation";
+  if (mode === "simulation") return cached instanceof SimulationAdapter ? cached : (cached = new SimulationAdapter());
   if (mode === "smtp") {
-    const from = process.env.MAIL_FROM;
-    if (!process.env.SMTP_HOST || !from || !process.env.APP_URL) throw new Error("Envio real configurado sem SMTP_HOST, MAIL_FROM ou APP_URL.");
-    if (!(cached instanceof SmtpAdapter)) cached = new SmtpAdapter(from);
+    const from = platformEnv("MAIL_FROM");
+    if (!platformEnv("SMTP_HOST") || !from || !platformEnv("APP_URL")) throw new Error("Envio real configurado sem SMTP_HOST, MAIL_FROM ou APP_URL.");
+    // dados do servidor de e-mail mudaram no painel: refaz a conexão
+    const sig = [platformEnv("SMTP_HOST"), platformEnv("SMTP_PORT"), platformEnv("SMTP_SECURE"), platformEnv("SMTP_USER"), platformEnv("SMTP_PASS"), from].join("|");
+    if (!(cached instanceof SmtpAdapter) || cachedSig !== sig) {
+      cached = new SmtpAdapter(from);
+      cachedSig = sig;
+    }
     return cached;
   }
   throw new Error(`MAIL_MODE inválido: ${mode} (use "simulation" ou "smtp").`);

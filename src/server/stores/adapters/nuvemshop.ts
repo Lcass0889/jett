@@ -8,6 +8,7 @@
  */
 import type { ExtCart, ExtCustomer, ExtFulfillment, ExtLine, ExtOrder, ExtOrderStatus, ExtPayment, ExtProduct, StoreAdapter, StoreConn } from "../types";
 import { StoreApiError, cleanStoreUrl, fromCents, hmacHex, localized, safeEqual, storeFetch, str, stripHtml, toCents } from "../http";
+import { platformEnv } from "@/server/platform/env";
 
 const PLATFORM = "A Nuvemshop";
 const API_BASE = "https://api.nuvemshop.com.br/2025-03";
@@ -33,8 +34,8 @@ function isoDate(v: unknown): string {
 const idValue = (id: string): number | string => (/^\d+$/.test(id) ? Number(id) : id);
 
 function appKeys() {
-  const appId = process.env.NUVEMSHOP_APP_ID?.trim();
-  const secret = process.env.NUVEMSHOP_CLIENT_SECRET?.trim();
+  const appId = platformEnv("NUVEMSHOP_APP_ID")?.trim();
+  const secret = platformEnv("NUVEMSHOP_CLIENT_SECRET")?.trim();
   if (!appId || !secret) throw new StoreApiError("O Jett ainda não foi registrado como aplicativo na Nuvemshop.");
   return { appId, secret };
 }
@@ -48,7 +49,7 @@ function access(c: StoreConn): Access {
 
 // https://tiendanube.github.io/api-documentation/intro (Authorization: Bearer + User-Agent com contato são obrigatórios)
 async function api<T = unknown>(a: Access, path: string, init: { method?: string; body?: unknown } = {}) {
-  const contact = process.env.APP_URL?.trim() || "integracao de loja";
+  const contact = platformEnv("APP_URL")?.trim() || "integracao de loja";
   return storeFetch<T>(PLATFORM, `${API_BASE}/${a.storeId}${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${a.token}`, "User-Agent": `Jett (${contact})` },
@@ -249,7 +250,7 @@ export const nuvemshopAdapter: StoreAdapter = {
   fields: [],
 
   available() {
-    if (!process.env.NUVEMSHOP_APP_ID?.trim() || !process.env.NUVEMSHOP_CLIENT_SECRET?.trim())
+    if (!platformEnv("NUVEMSHOP_APP_ID")?.trim() || !platformEnv("NUVEMSHOP_CLIENT_SECRET")?.trim())
       return { ok: false, reason: "O Jett ainda não foi registrado como aplicativo na Nuvemshop." };
     return { ok: true };
   },
@@ -413,7 +414,7 @@ export const nuvemshopAdapter: StoreAdapter = {
 
   // https://tiendanube.github.io/api-documentation/resources/script (POST/PUT /scripts: associação de script não autoinstalável)
   async installChat(c, scriptUrl) {
-    const scriptId = process.env.NUVEMSHOP_CHAT_SCRIPT_ID?.trim();
+    const scriptId = platformEnv("NUVEMSHOP_CHAT_SCRIPT_ID")?.trim();
     if (!scriptId) throw new StoreApiError("O chat do Jett ainda não foi cadastrado como script do aplicativo na Nuvemshop.");
     const a = access(c);
     // o script carregador (publicado no painel de parceiros) lê o parâmetro "src" e injeta o chat do Jett
@@ -429,7 +430,7 @@ export const nuvemshopAdapter: StoreAdapter = {
 
   // https://tiendanube.github.io/api-documentation/resources/webhook (Verifying a webhook: HMAC-SHA256 hex do corpo com o client secret)
   verifyWebhook(_c, req) {
-    const secret = process.env.NUVEMSHOP_CLIENT_SECRET?.trim();
+    const secret = platformEnv("NUVEMSHOP_CLIENT_SECRET")?.trim();
     const sig = req.headers.get("x-linkedstore-hmac-sha256") ?? req.headers.get("http_x_linkedstore_hmac_sha256");
     if (!secret || !sig) return false;
     return safeEqual(sig.trim().toLowerCase(), hmacHex(secret, req.rawBody));

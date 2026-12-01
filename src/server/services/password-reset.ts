@@ -12,6 +12,7 @@ import { hashPassword } from "../auth/session-core";
 import { passwordProblem } from "../auth/password";
 import { getMailAdapter, mailMode } from "../mail/adapter";
 import { parseSettings } from "./settings";
+import { platformEnv } from "@/server/platform/env";
 
 const TTL_MS = 60 * 60_000;
 const tokenHash = (t: string) => createHash("sha256").update(`reset:${t}:${process.env.SESSION_SECRET ?? "dev"}`).digest("hex");
@@ -31,7 +32,7 @@ export async function requestPasswordReset(rawEmail: unknown, ip: string) {
 export async function sendResetLink(user: { id: string; email: string; name: string }, by: "self" | "admin") {
   const token = randomBytes(32).toString("base64url");
   await prisma.passwordReset.create({ data: { userId: user.id, tokenHash: tokenHash(token), expiresAt: new Date(Date.now() + TTL_MS) } });
-  const link = `${process.env.APP_URL ?? "http://localhost:3000"}/redefinir-senha?token=${token}`;
+  const link = `${platformEnv("APP_URL") ?? "http://localhost:3000"}/redefinir-senha?token=${token}`;
   await getMailAdapter().send({
     to: user.email,
     subject: "Redefinir sua senha do Jett",

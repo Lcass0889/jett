@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/server/db";
 import { AppError } from "@/server/errors";
 import { handleWebhook } from "@/server/stores/engine";
+import { loadPlatformEnv } from "@/server/platform/env";
 
 /**
  * A Tray manda os avisos de TODAS as lojas para um único endereço do aplicativo (cadastrado via suporte da Tray,
@@ -9,6 +10,7 @@ import { handleWebhook } from "@/server/stores/engine";
  * em que o adaptador confere o token e o seller_id.
  */
 export async function POST(req: Request) {
+  await loadPlatformEnv();
   const rawBody = await req.text();
   if (rawBody.length > 200_000) return NextResponse.json({ error: "Grande demais." }, { status: 413 });
   let seller: string | null = null;

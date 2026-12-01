@@ -4,6 +4,7 @@ import { adminRoute } from "@/server/admin/http";
 import { forbidden } from "@/server/errors";
 import { platformCommand, runPlatformCommand } from "@/server/billing/platform";
 import { adminSetChat, removePlatformAiKey, savePlatformAiKey, testPlatformAi, testPlatformMail } from "@/server/admin/services";
+import { removeStoreApp, runTickNow, saveGeneralConfig, saveMailConfig, saveStoreApp, turnOffScheduler, turnOnScheduler } from "@/server/platform/admin-config";
 import { adminCreateStore, adminResetStoreOwnerPassword, changeAdminPassword, createAdminUser, savePlatformSettings, setAdminActive } from "@/server/admin/service";
 
 const own = z.discriminatedUnion("type", [
@@ -18,6 +19,13 @@ const own = z.discriminatedUnion("type", [
   z.object({ type: z.literal("testMail") }),
   z.object({ type: z.literal("setChat"), orgId: z.string(), chat: z.unknown() }),
   z.object({ type: z.literal("changePassword"), current: z.string().min(1, "Informe a senha atual").max(200), next: z.string().min(1).max(200) }),
+  z.object({ type: z.literal("saveGeneral"), general: z.unknown() }),
+  z.object({ type: z.literal("saveMail"), mail: z.unknown() }),
+  z.object({ type: z.literal("saveStoreApp"), app: z.enum(["SHOPIFY", "NUVEMSHOP", "TRAY", "LOJA_INTEGRADA"]), values: z.unknown() }),
+  z.object({ type: z.literal("removeStoreApp"), app: z.enum(["SHOPIFY", "NUVEMSHOP", "TRAY", "LOJA_INTEGRADA"]) }),
+  z.object({ type: z.literal("schedulerOn") }),
+  z.object({ type: z.literal("schedulerOff") }),
+  z.object({ type: z.literal("runTick") }),
 ]);
 
 /** Todas as ações do painel /admin (uma rota, comandos tipados). */
@@ -51,6 +59,20 @@ export const POST = adminRoute(async ({ req, admin }) => {
         return { ok: true, message: await testPlatformMail(admin.email) };
       case "setChat":
         return { ok: true, message: await adminSetChat(admin.email, c.orgId, c.chat) };
+      case "saveGeneral":
+        return { ok: true, message: await saveGeneralConfig(admin.email, c.general) };
+      case "saveMail":
+        return { ok: true, message: await saveMailConfig(admin.email, c.mail) };
+      case "saveStoreApp":
+        return { ok: true, message: await saveStoreApp(admin.email, c.app, c.values) };
+      case "removeStoreApp":
+        return { ok: true, message: await removeStoreApp(admin.email, c.app) };
+      case "schedulerOn":
+        return { ok: true, message: await turnOnScheduler(admin.email) };
+      case "schedulerOff":
+        return { ok: true, message: await turnOffScheduler(admin.email) };
+      case "runTick":
+        return { ok: true, message: await runTickNow(admin.email) };
       case "changePassword":
         await changeAdminPassword(admin, c.current, c.next);
         return { ok: true, message: "Senha trocada. Entre de novo com a senha nova." };

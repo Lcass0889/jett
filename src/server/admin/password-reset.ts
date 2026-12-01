@@ -11,6 +11,7 @@ import { hit } from "../rate-limit";
 import { hashPassword } from "../auth/session-core";
 import { generateTempPassword, passwordProblem } from "../auth/password";
 import { getMailAdapter, mailMode } from "../mail/adapter";
+import { platformEnv } from "@/server/platform/env";
 
 const TTL_MS = 60 * 60_000;
 const tokenHash = (t: string) => createHash("sha256").update(`admin-reset:${t}:${process.env.SESSION_SECRET ?? "dev"}`).digest("hex");
@@ -23,7 +24,7 @@ export async function requestAdminPasswordReset(rawEmail: unknown, ip: string) {
   if (!admin || !admin.active) return { ok: true };
   const token = randomBytes(32).toString("base64url");
   await prisma.adminPasswordReset.create({ data: { adminId: admin.id, tokenHash: tokenHash(token), expiresAt: new Date(Date.now() + TTL_MS) } });
-  const link = `${process.env.APP_URL ?? "http://localhost:3000"}/admin/redefinir-senha?token=${token}`;
+  const link = `${platformEnv("APP_URL") ?? "http://localhost:3000"}/admin/redefinir-senha?token=${token}`;
   await getMailAdapter().send({
     to: admin.email,
     subject: "Redefinir sua senha do painel do Jett",

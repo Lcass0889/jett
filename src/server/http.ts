@@ -3,6 +3,7 @@ import { ZodError, type ZodType } from "zod";
 import { AppError } from "./errors";
 import { requireSession, type SessionInfo } from "./auth/session";
 import { assertWritable } from "./billing/service";
+import { loadPlatformEnv } from "./platform/env";
 
 type Handler<P> = (args: { req: Request; session: SessionInfo; params: P }) => Promise<unknown>;
 
@@ -18,6 +19,7 @@ type Handler<P> = (args: { req: Request; session: SessionInfo; params: P }) => P
 export function route<P = Record<string, string>>(handler: Handler<P>, opts: { allowPendingPasswordChange?: boolean; allowLocked?: boolean; blockDemo?: boolean } = {}) {
   return async (req: Request, ctx: { params: Promise<P> }) => {
     try {
+      await loadPlatformEnv();
       const session = await requireSession();
       // senha temporária: nada além da troca de senha (e sair) até o usuário definir a própria
       if (session.mustChangePassword && !opts.allowPendingPasswordChange) throw new AppError(403, "Defina uma nova senha para continuar.", "TROCAR_SENHA");
@@ -36,6 +38,7 @@ export function route<P = Record<string, string>>(handler: Handler<P>, opts: { a
 export function publicRoute<P = Record<string, string>>(handler: (args: { req: Request; params: P }) => Promise<unknown>) {
   return async (req: Request, ctx: { params: Promise<P> }) => {
     try {
+      await loadPlatformEnv();
       const params = ctx?.params ? await ctx.params : ({} as P);
       const data = await handler({ req, params });
       return NextResponse.json(data ?? { ok: true }, { headers: { "Cache-Control": "no-store" } });

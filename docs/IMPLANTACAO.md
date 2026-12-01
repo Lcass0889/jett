@@ -20,6 +20,8 @@ Arquitetura: **banco PostgreSQL no Supabase** + **site na Vercel** (ou qualquer 
 
 ## 2. Variáveis de ambiente (painel da Vercel → Settings → Environment Variables)
 
+> Desde 01/12/2026 quase tudo pode ser configurado no painel **/admin → Configurações** (aba **Prontidão** mostra o que falta): endereço do site, e-mail (SMTP), chave da IA, Pix, aplicativos das lojas virtuais (Shopify, Nuvemshop, Tray, Loja Integrada), limite da IA, e-mails de aviso e o agendador das automações. O que for salvo lá vale antes da variável da Vercel; a variável continua como reserva. **Só ficam obrigatoriamente na Vercel:** `DATABASE_URL`/`DIRECT_URL`, `SESSION_SECRET`, `STORE_CREDENTIALS_KEY` e, para a tarefa diária da Vercel, `CRON_SECRET`.
+
 Todas estão explicadas em [`.env.example`](../.env.example). Para produção:
 
 ```text
@@ -110,7 +112,7 @@ provedor (Asaas, Mercado Pago, Pagar.me, Stripe). A troca fica em `src/server/bi
 |---|---|
 | **Prazos da cobrança (diário)** | já agendado na Vercel (`vercel.json`). Em outra hospedagem: `curl -X POST -H "Authorization: Bearer $CRON_SECRET" https://SEU-ENDERECO/api/cron/billing` às 8h. Os prazos também são aplicados quando a loja usa o sistema. |
 | **E-mails agendados das lojas** | na Vercel grátis, uma vez por dia (o plano grátis só permite rotinas diárias); no Pro ou em outra hospedagem, a cada 5 min: `.../api/cron/mail`. Os agendados também saem quando alguém abre o MailX. |
-| **Automações + e-mails agendados + lojas virtuais (a cada 10 min, grátis)** | o próprio Supabase chama `.../api/cron/automacoes` a cada 10 minutos (pg_cron + pg_net, com o `CRON_SECRET` guardado no cofre do Supabase). Ligar uma vez, depois de publicar: `CRON_SECRET=... APP_URL=https://SEU-ENDERECO npm run agendador:supabase` (rodar de novo só atualiza; `--desligar` desliga). A Vercel também chama uma vez por dia, como reserva. Mensagens para clientes só saem das 8h às 21h no horário da loja. |
+| **Automações + e-mails agendados + lojas virtuais (a cada 10 min, grátis)** | o próprio Supabase chama `.../api/cron/automacoes` a cada 10 minutos (pg_cron + pg_net, com a senha guardada no cofre do Supabase). Ligue em **/admin → Configurações → Agendador** (um clique; o painel gera a senha). Alternativa pelo terminal: `CRON_SECRET=... APP_URL=https://SEU-ENDERECO npm run agendador:supabase`. A Vercel também chama uma vez por dia, como reserva. Mensagens para clientes só saem das 8h às 21h no horário da loja. |
 | **Backup diário** | Supabase Pro faz sozinho. Além disso (ou no plano grátis): `DIRECT_URL=... sh scripts/backup-db.sh ./backups 14` e guarde a pasta fora do computador. Teste restaurar de vez em quando. |
 | **Pagamentos** | abra `/admin` todo dia útil: "Pagamentos a confirmar". |
 | **Atualizar o sistema** | nova versão do código → a hospedagem reconstrói a imagem; o esquema é aplicado na subida. Faça um backup antes. |

@@ -9,6 +9,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "../db";
 import { AppError } from "../errors";
 import { hashToken } from "../auth/session";
+import { loadPlatformEnv } from "../platform/env";
 
 export const ADMIN_COOKIE = "jett_admin";
 const ADMIN_HOURS = 8;
@@ -39,6 +40,7 @@ export async function destroyAdminSession() {
 }
 
 export async function getAdminSession(): Promise<AdminInfo | null> {
+  await loadPlatformEnv();
   const jar = await cookies();
   const token = jar.get(ADMIN_COOKIE)?.value;
   if (!token) return null;

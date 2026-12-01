@@ -29,8 +29,9 @@ import { parseOptions, storeOptionsSchema, STORE_OPTION_LABEL, type StoreOptions
 import { adapterFor, AUTH_LABEL, isPlatform, PLATFORM_ORDER } from "./registry";
 import { simulateStoreCancel, simulateStoreCart, simulateStoreOrder, simulateStoreRefund, simulateStoreShipment, simulateStoreStockEdit, simulationAllowed } from "./adapters/simulacao";
 import type { ConnectResult, ExtCart, ExtCustomer, ExtFulfillment, ExtLine, ExtOrder, ExtProduct, IncomingRequest, StoreAdapter, StoreConn, StorePlatform } from "./types";
+import { platformEnv } from "@/server/platform/env";
 
-export const appUrl = () => (process.env.APP_URL ?? "http://localhost:3000").replace(/\/+$/, "");
+export const appUrl = () => (platformEnv("APP_URL") ?? "http://localhost:3000").replace(/\/+$/, "");
 const isUnique = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
 
 type Loaded = { row: StoreConnection; conn: StoreConn; adapter: StoreAdapter; options: StoreOptions; ctx: Ctx };

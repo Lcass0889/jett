@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { timingSafeEqual } from "node:crypto";
+import { cronAuthorized } from "@/server/cron-auth";
 import { runSmartStockCron } from "@/server/services/smart-stock";
 
 /**
@@ -7,9 +7,7 @@ import { runSmartStockCron } from "@/server/services/smart-stock";
  * e, às segundas-feiras, o resumo dos empacados. Chamado pela Vercel Cron com "Authorization: Bearer <CRON_SECRET>".
  */
 export async function POST(req: Request) {
-  const secret = process.env.CRON_SECRET;
-  const got = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
-  if (!secret || secret.length < 24 || got.length !== secret.length || !timingSafeEqual(Buffer.from(got), Buffer.from(secret))) {
+  if (!(await cronAuthorized(req))) {
     return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
   }
   return NextResponse.json({ ok: true, ...(await runSmartStockCron()) });

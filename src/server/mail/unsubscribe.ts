@@ -3,6 +3,7 @@
  * Formato: <customerId>.<assinatura>. A assinatura depende de SESSION_SECRET.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { platformEnv } from "@/server/platform/env";
 
 function secret() {
   const s = process.env.SESSION_SECRET;
@@ -20,7 +21,7 @@ export function unsubscribeToken(orgId: string, customerId: string) {
 }
 
 export function unsubscribeUrl(orgId: string, customerId: string) {
-  const base = (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
+  const base = (platformEnv("APP_URL") || "http://localhost:3000").replace(/\/$/, "");
   return `${base}/descadastro/${unsubscribeToken(orgId, customerId)}`;
 }
 

@@ -19,6 +19,7 @@ import { issueFirstInvoice } from "../billing/service";
 import { sendBillingMail } from "../billing/mail";
 import { platformNotifyEmails } from "../admin/settings";
 import { billingMode } from "../billing/mode";
+import { platformEnv } from "@/server/platform/env";
 
 const CODE_TTL_MS = 15 * 60_000;
 const MAX_ATTEMPTS = 5;
@@ -138,7 +139,7 @@ export async function verifySignup(rawId: unknown, rawCode: unknown, ip: string)
     await sendBillingMail(result.orgId, "FATURA_NOVA");
     const mail = getMailAdapter();
     for (const to of await platformNotifyEmails())
-      await mail.send({ to, subject: `Nova loja no Jett: ${p.company}`, body: `${p.company} (${r.email}) criou a conta no plano ${planOf(p.plan).name} mensal e está aguardando o pagamento.\n\nConfira o Pix e confirme em ${process.env.APP_URL ?? ""}/plataforma`, fromName: "Jett" });
+      await mail.send({ to, subject: `Nova loja no Jett: ${p.company}`, body: `${p.company} (${r.email}) criou a conta no plano ${planOf(p.plan).name} mensal e está aguardando o pagamento.\n\nConfira o Pix e confirme em ${platformEnv("APP_URL") ?? ""}/plataforma`, fromName: "Jett" });
   } catch (e) {
     console.error("[cadastro] aviso não enviado", e);
   }

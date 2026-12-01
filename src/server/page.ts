@@ -3,9 +3,11 @@ import { redirect } from "next/navigation";
 import { getSession, type SessionInfo } from "./auth/session";
 import { AppError } from "./errors";
 import { can, type Permission } from "./auth/permissions";
+import { loadPlatformEnv } from "./platform/env";
 
 /** Sessão obrigatória em páginas (server components). Sem sessão → /login. */
 export async function pageSession(): Promise<SessionInfo> {
+  await loadPlatformEnv();
   const s = await getSession();
   if (!s) redirect("/login");
   if (s.mustChangePassword) redirect("/trocar-senha");

@@ -9,6 +9,8 @@ import { useAdminEnv } from "../_components/env";
 import { ACTION_LABEL, InvoiceBadge, StatusBadge, fmtDate, fmtDateTime, useAdminCmd } from "../_components/shared";
 
 export type OverviewData = {
+  /** itens obrigatórios da Prontidão que faltam (só no sistema real) */
+  setup?: { missing: string[] };
   mrrCents: number;
   receivedThisMonthCents: number;
   paymentsThisMonth: number;
@@ -28,6 +30,14 @@ export function OverviewView({ d }: { d: OverviewData }) {
     <div className="space-y-6">
       <PageHeader title="Visão geral" subtitle="Como está o negócio do Jett hoje." />
       {!demo && d.mode === "simulation" && <Notice tone="warning">Cobrança em modo de simulação (BILLING_MODE). Em produção ela é manual por Pix.</Notice>}
+      {!!d.setup?.missing.length && (
+        <Notice tone="warning" title={`Falta configurar: ${d.setup.missing.join(", ")}`}>
+          Sem isso, o Jett não funciona por completo para as lojas.{" "}
+          <Link href={`${base}/configuracoes`} className="font-semibold underline">
+            Abrir Configurações → Prontidão
+          </Link>
+        </Notice>
+      )}
 
       <StatStrip
         cols="md:grid-cols-4"

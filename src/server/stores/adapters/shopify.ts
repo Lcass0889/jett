@@ -15,6 +15,7 @@
 import { randomUUID } from "node:crypto";
 import type { ConnectResult, ExtCart, ExtCustomer, ExtFulfillment, ExtLine, ExtOrder, ExtPayment, ExtProduct, ExtRefund, IncomingRequest, Page, StoreAdapter, StoreConn, StoreEvent } from "../types";
 import { StoreApiError, cleanStoreUrl, fromCents, hmacBase64, hmacHex, safeEqual, storeFetch, str, stripHtml, toCents } from "../http";
+import { platformEnv } from "@/server/platform/env";
 
 const P = "O Shopify";
 const DEFAULT_API_VERSION = "2026-10"; // versão estável mais recente em shopify.dev/docs/api/admin-graphql (nov/2026)
@@ -24,7 +25,7 @@ export const SHOPIFY_SCOPES = ["read_products", "write_products", "read_inventor
 const TOPICS = ["ORDERS_CREATE", "ORDERS_PAID", "ORDERS_UPDATED", "ORDERS_CANCELLED", "PRODUCTS_CREATE", "PRODUCTS_UPDATE", "PRODUCTS_DELETE", "CUSTOMERS_CREATE", "CUSTOMERS_UPDATE", "APP_UNINSTALLED"];
 
 function env() {
-  return { key: process.env.SHOPIFY_API_KEY?.trim() ?? "", secret: process.env.SHOPIFY_API_SECRET?.trim() ?? "", version: process.env.SHOPIFY_API_VERSION?.trim() || DEFAULT_API_VERSION };
+  return { key: platformEnv("SHOPIFY_API_KEY")?.trim() ?? "", secret: platformEnv("SHOPIFY_API_SECRET")?.trim() ?? "", version: process.env.SHOPIFY_API_VERSION?.trim() || DEFAULT_API_VERSION };
 }
 function requireEnv() {
   const e = env();

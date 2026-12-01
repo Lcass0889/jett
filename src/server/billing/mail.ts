@@ -7,6 +7,7 @@ import { getMailAdapter } from "../mail/adapter";
 import { GRACE_DAYS } from "@/lib/plans";
 import { billingMode } from "./mode";
 import { billingPix } from "../admin/settings";
+import { platformEnv } from "@/server/platform/env";
 
 type Event = "TESTE_ACABANDO" | "TESTE_FIM" | "FATURA_NOVA" | "ATRASADA" | "SUSPENSA" | "CANCELADA";
 
@@ -25,7 +26,7 @@ export async function sendBillingMail(orgId: string, ev: Event, extra: { ate?: D
   if (!org) return;
   const to = await recipients(orgId);
   if (!to.length) return;
-  const link = `${process.env.APP_URL ?? ""}/configuracoes?tab=plano`;
+  const link = `${platformEnv("APP_URL") ?? ""}/configuracoes?tab=plano`;
   const pix = billingMode() === "manual" ? await billingPix() : null;
   const open = await prisma.invoice.findFirst({ where: { organizationId: orgId, status: { in: ["ABERTA", "VENCIDA"] } }, orderBy: { dueDate: "asc" } });
   const payLine = open

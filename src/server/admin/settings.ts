@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import { prisma } from "../db";
+import { platformEnv } from "@/server/platform/env";
 
 export const SETTING_KEYS = {
   pixKey: { key: "pix.key", env: "BILLING_PIX_KEY", label: "Chave Pix" },
@@ -46,6 +47,6 @@ export async function billingPix() {
 /** Quem recebe os avisos da plataforma (loja nova aguardando pagamento etc.). */
 export async function platformNotifyEmails(): Promise<string[]> {
   const admins = await prisma.adminUser.findMany({ where: { active: true }, select: { email: true } });
-  const env = (process.env.PLATFORM_ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  const env = (platformEnv("PLATFORM_ADMIN_EMAILS") ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
   return [...new Set([...admins.map((a) => a.email), ...env])];
 }
