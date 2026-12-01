@@ -11,16 +11,27 @@ import { z } from "zod";
 import { prisma } from "../db";
 import { AppError, badRequest, notFound } from "../errors";
 import { audit, notify } from "../audit/audit";
+import { currentPolicyVersion, recordConsent } from "./privacy-policy";
 import { getOrg } from "./settings";
 import { postCustomerMessage } from "./conversations";
 import { hit } from "../rate-limit";
 import { getMailAdapter } from "../mail/adapter";
 
+/** Versão-base do aviso (lojas que ainda não publicaram a própria política). */
 export const CONSENT_VERSION = "privacidade-v2";
 const MAX_MESSAGES_PER_CONVERSATION = 200;
 
 const tooMany = (msg = "Muitas mensagens em pouco tempo. Aguarde alguns minutos.") => new AppError(429, msg, "LIMITE");
 const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
+
+/** Loja existe mas o chat está fechado: contatos para a página amigável (sem expor nada além do que a loja divulga). */
+export async function closedChatInfo(slug: string) {
+  const org = await prisma.organization.findUnique({ where: { slug } });
+  if (!org) return null;
+  const full = await getOrg(org.id);
+  const c = full.parsed.company;
+  return { name: c.displayName || org.name, email: c.email, phone: c.phone, businessHours: c.businessHours };
+}
 
 /** Organização com chat público ativo (404 genérico caso contrário, sem revelar se o identificador existe). */
 export async function publicOrg(slug: string) {
@@ -49,7 +60,8 @@ export async function privacyInfo(slug: string) {
   if (!org) throw notFound("Página");
   const full = await getOrg(org.id);
   const c = full.parsed.company;
-  return { name: c.displayName || org.name, email: c.email, phone: c.phone };
+  const p = full.parsed.privacy;
+  return { name: c.displayName || org.name, email: c.email, phone: c.phone, controller: p.controllerName, dpoName: p.dpoName, dpoEmail: p.dpoEmail, retentionMonths: p.retentionMonths, version: p.version, publishedAt: p.publishedAt };
 }
 
 export const startInput = z.object({
@@ -63,6 +75,7 @@ export const startInput = z.object({
     .optional()
     .or(z.literal("")),
   consent: z.literal(true, { error: "Para conversar, aceite o aviso de privacidade." }),
+  marketing: z.boolean().optional(), // "Quero receber novidades por e-mail" (opcional, nunca pré-marcado)
   message: z.string().trim().min(1, "Escreva sua mensagem").max(1000, "Mensagem muito longa (máx. 1000 caracteres)."),
   website: z.string().max(200).optional(), // armadilha para robôs: campo invisível que pessoas não preenchem
 });
@@ -83,13 +96,17 @@ export async function startPublicConversation(slug: string, raw: unknown, ip: st
       contactEmail: i.email || null,
       contactPhone: i.phone || null,
       consentAt: new Date(),
-      consentVersion: CONSENT_VERSION,
+      consentVersion: await currentPolicyVersion(org.id),
       publicTokenHash: hashToken(token),
       verifiedCustomer: false,
     },
   });
-  await audit(prisma, { orgId: org.id, userId: null, actorType: "CUSTOMER" }, "chat_publico.iniciar", "Conversation", conv.id, { consentimento: CONSENT_VERSION });
-  const registered = org.autoRegister ? await autoRegisterCustomer(org.id, conv.id, { name: i.name, email: i.email || null, phone: i.phone || null }) : false;
+  await audit(prisma, { orgId: org.id, userId: null, actorType: "CUSTOMER" }, "chat_publico.iniciar", "Conversation", conv.id, { consentimento: await currentPolicyVersion(org.id), novidades: !!i.marketing });
+  const optIn = !!i.marketing && !!i.email;
+  const registered = org.autoRegister ? await autoRegisterCustomer(org.id, conv.id, { name: i.name, email: i.email || null, phone: i.phone || null, marketing: optIn }) : false;
+  const linked = (await prisma.conversation.findUnique({ where: { id: conv.id }, select: { customerId: true } }))?.customerId ?? null;
+  await recordConsent(prisma, org.id, { customerId: linked, email: i.email || null, kind: "AVISO_PRIVACIDADE", source: "CHAT_SITE" });
+  if (optIn) await recordConsent(prisma, org.id, { customerId: linked, email: i.email || null, kind: "MARKETING_SIM", source: "CHAT_SITE" });
   await notify(prisma, org.id, {
     type: "ATENDIMENTO",
     title: registered ? "Novo cliente pelo chat do site" : "Nova conversa no chat do site",
@@ -115,7 +132,7 @@ const autoRegisteredHere = async (conversationId: string) =>
  * Se o e-mail ou o telefone já pertence a um cliente, nada é criado nem vinculado (evita duplicar e evita
  * que alguém se passe por um cliente existente); a equipe vê o aviso e segue o fluxo de verificação.
  */
-async function autoRegisterCustomer(orgId: string, conversationId: string, c: { name: string; email: string | null; phone: string | null }) {
+async function autoRegisterCustomer(orgId: string, conversationId: string, c: { name: string; email: string | null; phone: string | null; marketing?: boolean }) {
   const phoneDigits = c.phone ? digits(c.phone) : "";
   if (!c.email && phoneDigits.length < 8) return false;
   if (c.email && (await prisma.customer.findFirst({ where: { organizationId: orgId, email: c.email }, select: { id: true } }))) return false;
@@ -132,7 +149,8 @@ async function autoRegisterCustomer(orgId: string, conversationId: string, c: { 
       email: c.email,
       phone: c.phone,
       preferredChannel: c.email ? "EMAIL" : "WHATSAPP",
-      marketingAllowed: false,
+      // só quem marcou "Quero receber novidades" no início da conversa (e informou e-mail)
+      marketingAllowed: !!c.marketing && !!c.email,
       marketingUpdatedAt: new Date(),
       notes: "Cadastrado automaticamente pelo chat do site. Dados informados pelo próprio cliente.",
     },

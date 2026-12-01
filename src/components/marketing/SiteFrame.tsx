@@ -33,6 +33,9 @@ export function SiteFrame({ children, wide }: { children: React.ReactNode; wide?
             <Link href="/termos" className="hover:text-ink">
               Termos de uso
             </Link>
+            <Link href="/privacidade" className="hover:text-ink">
+              Privacidade
+            </Link>
             <Link href="/login" className="hover:text-ink">
               Entrar
             </Link>

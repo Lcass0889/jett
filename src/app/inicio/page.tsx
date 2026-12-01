@@ -15,6 +15,7 @@ export default function InicioPage() {
         plans: "/planos",
         login: "/login",
         terms: "/termos",
+        privacy: "/privacidade",
       }}
     />
   );

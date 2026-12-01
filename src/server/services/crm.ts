@@ -49,6 +49,9 @@ export async function setMarketingConsent(ctx: Ctx, id: string, allowed: boolean
   const r = await prisma.customer.updateMany({ where: { id, organizationId: ctx.orgId }, data: { marketingAllowed: allowed, marketingUpdatedAt: new Date() } });
   if (r.count !== 1) throw notFound("Cliente");
   await audit(prisma, ctx, "cliente.consentimento", "Customer", id, { marketing: allowed });
+  const { recordConsent } = await import("./privacy-policy");
+  const c = await prisma.customer.findUnique({ where: { id }, select: { email: true } });
+  await recordConsent(prisma, ctx.orgId, { customerId: id, email: c?.email ?? null, kind: allowed ? "MARKETING_SIM" : "MARKETING_NAO", source: "CRM" });
 }
 
 export async function listCustomers(ctx: Ctx, f: { q?: string; tag?: string; type?: string; marketing?: string; page?: number; pageSize?: number }) {

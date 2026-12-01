@@ -6,7 +6,9 @@ import { trackUsage } from "@/server/audit/audit";
 import { getOrg, getRules } from "@/server/services/settings";
 import { listApprovals } from "@/server/services/approvals";
 import { listAudit, listKnowledge, listMembers } from "@/server/services/admin";
+import { listInvites } from "@/server/services/invites";
 import { listPrivacyRequests } from "@/server/services/privacy";
+import { listConsents } from "@/server/services/privacy-policy";
 import { billingPage } from "@/server/billing/service";
 import { ConfigView } from "./_components/ConfigView";
 
@@ -27,8 +29,9 @@ export default async function ConfigPage({ searchParams }: { searchParams: Promi
   if (tab === "conhecimento") [data.knowledge, data.gaps] = await Promise.all([listKnowledge(s), listKnowledgeGaps(s)]);
   if (tab === "aprovacoes") data.approvals = await listApprovals(s, sp.aprov === "todas" ? undefined : "PENDENTE");
   if (tab === "equipe" || tab === "acesso") data.members = await listMembers(s);
+  if (tab === "equipe") data.invites = await listInvites(s);
   if (tab === "plano") data.billing = await billingPage(s);
-  if (tab === "privacidade" && can(s.role, "privacy:manage")) data.privacy = await listPrivacyRequests(s);
+  if (tab === "privacidade" && can(s.role, "privacy:manage")) [data.privacy, data.consents] = await Promise.all([listPrivacyRequests(s), listConsents(s)]);
   if (tab === "auditoria" && can(s.role, "audit:read")) data.audit = await listAudit(s, { actorType: sp.origem || undefined, q: sp.q || undefined, page: Number(sp.page ?? 1) || 1 });
   await trackUsage(prisma, s.orgId, s.userId, "configuracoes", `aba:${tab}`);
   return (

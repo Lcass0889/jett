@@ -23,17 +23,25 @@ export async function requestPasswordReset(rawEmail: unknown, ip: string) {
   if (!user || !user.active) return { ok: true };
   // conta de demonstração pública: a senha não muda por aqui (o e-mail é fictício)
   if (user.memberships.some((m) => parseSettings(m.organization.settings).demoAccount)) return { ok: true };
+  await sendResetLink(user, "self");
+  return { ok: true };
+}
+
+/** Link de uso único (1 hora) para criar senha nova. "admin": pedido pelo administrador da loja. */
+export async function sendResetLink(user: { id: string; email: string; name: string }, by: "self" | "admin") {
   const token = randomBytes(32).toString("base64url");
   await prisma.passwordReset.create({ data: { userId: user.id, tokenHash: tokenHash(token), expiresAt: new Date(Date.now() + TTL_MS) } });
   const link = `${process.env.APP_URL ?? "http://localhost:3000"}/redefinir-senha?token=${token}`;
   await getMailAdapter().send({
     to: user.email,
     subject: "Redefinir sua senha do Jett",
-    body: `Olá, ${user.name}!\n\nRecebemos um pedido para redefinir a sua senha. Para criar uma nova, abra o link abaixo (vale por 1 hora e só pode ser usado uma vez):\n\n${link}\n\nSe não foi você, ignore este e-mail: sua senha continua a mesma.\n\nEquipe Jett`,
+    body:
+      by === "admin"
+        ? `Olá, ${user.name}!\n\nO administrador da loja pediu uma senha nova para o seu acesso ao Jett. Para criar a sua, abra o link abaixo (vale por 1 hora e só pode ser usado uma vez):\n\n${link}\n\nSe tiver dúvida, fale com quem administra o Jett na loja.\n\nEquipe Jett`
+        : `Olá, ${user.name}!\n\nRecebemos um pedido para redefinir a sua senha. Para criar uma nova, abra o link abaixo (vale por 1 hora e só pode ser usado uma vez):\n\n${link}\n\nSe não foi você, ignore este e-mail: sua senha continua a mesma.\n\nEquipe Jett`,
     fromName: "Jett",
   });
   if (mailMode() === "SIMULATION" && process.env.NODE_ENV !== "production") console.info(`[dev] link de redefinição de senha: ${link}`);
-  return { ok: true };
 }
 
 export async function resetPassword(rawToken: unknown, rawPassword: unknown, ip: string) {

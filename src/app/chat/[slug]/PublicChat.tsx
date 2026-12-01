@@ -37,7 +37,7 @@ export function PublicChat({ org }: { org: Org }) {
   const [view, setView] = useState<View | null>(null);
   const [ready, setReady] = useState(false);
   const [text, setText] = useState("");
-  const [form, setForm] = useState({ name: "", email: "", phone: "", consent: false, website: "" });
+  const [form, setForm] = useState({ name: "", email: "", phone: "", consent: false, marketing: false, website: "" });
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -266,6 +266,12 @@ export function PublicChat({ org }: { org: Org }) {
                   e concordo com o uso dos meus dados para este atendimento. Não enviaremos marketing sem a sua autorização.
                 </span>
               </label>
+              {form.email.trim() && (
+                <label className="flex items-start gap-2 text-xs text-ink-2">
+                  <input type="checkbox" checked={form.marketing} onChange={(e) => setForm({ ...form, marketing: e.target.checked })} className="mt-0.5" />
+                  <span>Quero receber novidades e ofertas da {org.name} por e-mail (opcional; dá para sair a qualquer momento).</span>
+                </label>
+              )}
               <button type="submit" disabled={sending} className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-brand text-sm font-medium text-white disabled:opacity-50">
                 <ShieldCheck className="size-4" /> {sending ? "Enviando…" : "Iniciar conversa"}
               </button>

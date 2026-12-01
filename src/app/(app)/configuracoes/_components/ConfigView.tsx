@@ -91,11 +91,11 @@ export function ConfigView({ tab, org, data, role, perms, matrix, filters, store
       {tab === "auditoria" && (perms.audit ? <AuditTab audit={data.audit} filters={filters} nav={nav} /> : <AuditDenied />)}
       {tab === "conhecimento" && <KnowledgeTab rows={data.knowledge} gaps={data.gaps ?? []} editable={perms.knowledge} />}
       {tab === "empresa" && <CompanyTab org={org} editable={perms.settings} />}
-      {tab === "equipe" && <TeamTab members={data.members} admin={perms.users} />}
+      {tab === "equipe" && <TeamTab members={data.members} invites={data.invites ?? []} admin={perms.users} />}
       {tab === "loja" && <StoreTab editable={perms.settings} canPublish={perms.inventory} fromSignup={storeNotice.fromSignup} notice={storeNotice} />}
       {tab === "parametros" && <ParamsTab settings={org.settings} editable={perms.settings} />}
       {tab === "plano" && <BillingTab b={data.billing} />}
-      {tab === "privacidade" && (perms.privacy ? <PrivacyTab rows={data.privacy ?? []} slug={org.slug} /> : <ReadOnlyNotice text="Pedidos de privacidade são tratados por gestores e administradores." />)}
+      {tab === "privacidade" && (perms.privacy ? <PrivacyTab rows={data.privacy ?? []} slug={org.slug} policy={org.settings.privacy} consents={data.consents ?? []} /> : <ReadOnlyNotice text="Pedidos de privacidade são tratados por gestores e administradores." />)}
       {tab === "regras" && <RulesTab rules={data.rules} isAdmin={perms.rules} role={role} />}
     </div>
   );
@@ -674,26 +674,33 @@ const PERM_LABEL: Record<string, string> = {
   "privacy:erase": "Anonimizar dados de clientes (LGPD)",
 };
 
-function TeamTab({ members, admin }: { members: Any[]; admin: boolean }) {
+function TeamTab({ members, invites, admin }: { members: Any[]; invites: Any[]; admin: boolean }) {
   const { run, pending } = useAction();
-  const [topic, setTopic] = useTopic(["ativas", "desativadas"] as const, "ativas");
+  const [topic, setTopic] = useTopic(["ativas", "convites", "desativadas"] as const, "ativas");
   const activeCount = members.filter((u) => u.active).length;
   const rows = members.filter((u) => (topic === "ativas" ? u.active : !u.active));
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ name: "", email: "", role: "OPERADOR" as Role });
   const [secret, setSecret] = useState<{ email: string; password: string; title: string } | null>(null);
   const [confirmOff, setConfirmOff] = useState<Any | null>(null);
+  const [resetFor, setResetFor] = useState<Any | null>(null);
   const add = async () => {
-    const r = await run(() => api<{ email: string; tempPassword: string | null; existingAccount: boolean }>("/api/users", { body: form }), (x) => (x.existingAccount ? `${form.email} já tinha conta e agora tem acesso a esta organização.` : null));
+    const r = await run(() => api<{ invited: boolean; existingAccount: boolean }>("/api/invites", { body: form }), (x) => (x.existingAccount ? `${form.email} já tinha conta no Jett e agora tem acesso a esta loja.` : `Convite enviado para ${form.email}. O link vale por 72 horas.`));
     if (!r) return;
     setAdding(false);
     setForm({ name: "", email: "", role: "OPERADOR" });
-    if (r.tempPassword) setSecret({ email: r.email, password: r.tempPassword, title: "Pessoa adicionada" });
+    if (r.invited) setTopic("convites");
   };
-  const reset = async (u: Any) => {
-    const r = await run(() => api<{ tempPassword: string }>(`/api/users/${u.userId}/reset-password`, { body: {} }));
-    if (r) setSecret({ email: u.email, password: r.tempPassword, title: "Senha redefinida" });
+  const resetByEmail = async (u: Any) => {
+    setResetFor(null);
+    await run(() => api<{ message: string }>(`/api/users/${u.userId}/reset-password`, { body: {} }), (x) => x.message);
   };
+  const resetTemp = async (u: Any) => {
+    setResetFor(null);
+    const r = await run(() => api<{ tempPassword: string }>(`/api/users/${u.userId}/reset-password`, { body: { mode: "temporaria" } }));
+    if (r) setSecret({ email: u.email, password: r.tempPassword, title: "Senha temporária" });
+  };
+  const inviteAction = (i: Any, action: "reenviar" | "cancelar") => run(() => api<{ message: string }>(`/api/invites/${i.id}`, { body: { action } }), (x) => x.message);
   return (
     <div className="space-y-5">
       <SubTabs
@@ -702,9 +709,66 @@ function TeamTab({ members, admin }: { members: Any[]; admin: boolean }) {
         onChange={setTopic}
         items={[
           { key: "ativas", label: "Pessoas ativas", count: activeCount },
+          { key: "convites", label: "Convites", count: invites.length || undefined },
           { key: "desativadas", label: "Desativadas", count: members.length - activeCount || undefined },
         ]}
       />
+      {topic === "convites" ? (
+        <Card>
+          <CardHeader
+            title="Convites enviados"
+            subtitle="A pessoa recebe um link pessoal por e-mail, válido por 72 horas, e cria a própria senha. Ninguém vê nem repassa senha."
+            icon={<Users className="size-4" />}
+            actions={
+              admin ? (
+                <Button size="sm" onClick={() => setAdding(true)}>
+                  <Plus className="size-4" /> Convidar pessoa
+                </Button>
+              ) : undefined
+            }
+          />
+          <Table>
+            <thead>
+              <tr>
+                <Th>Nome</Th>
+                <Th>E-mail</Th>
+                <Th>Função</Th>
+                <Th>Situação</Th>
+                {admin && <Th align="right">Ações</Th>}
+              </tr>
+            </thead>
+            <tbody>
+              {invites.length === 0 && (
+                <tr>
+                  <Td colSpan={admin ? 5 : 4}>
+                    <EmptyState title="Nenhum convite esperando resposta" />
+                  </Td>
+                </tr>
+              )}
+              {invites.map((i) => (
+                <Tr key={i.id}>
+                  <Td className="font-medium">{i.name}</Td>
+                  <Td className="text-ink-2">{i.email}</Td>
+                  <Td>{ROLE_LABEL[i.role as Role] ?? i.role}</Td>
+                  <Td>{i.expired ? <Badge tone="neutral">Venceu</Badge> : <Badge tone="warning">Vale até {formatDateTime(i.expiresAt)}</Badge>}</Td>
+                  {admin && (
+                    <Td align="right">
+                      <span className="inline-flex gap-1.5">
+                        <Button size="sm" variant="secondary" disabled={pending} onClick={() => inviteAction(i, "reenviar")}>
+                          Reenviar
+                        </Button>
+                        <Button size="sm" variant="ghost" disabled={pending} onClick={() => inviteAction(i, "cancelar")}>
+                          Cancelar
+                        </Button>
+                      </span>
+                    </Td>
+                  )}
+                </Tr>
+              ))}
+            </tbody>
+          </Table>
+        </Card>
+      ) : (
       <Card>
         <CardHeader
           title={topic === "ativas" ? "Pessoas da equipe" : "Acessos desativados"}
@@ -713,7 +777,7 @@ function TeamTab({ members, admin }: { members: Any[]; admin: boolean }) {
           actions={
             admin ? (
               <Button size="sm" onClick={() => setAdding(true)}>
-                <Plus className="size-4" /> Adicionar pessoa
+                <Plus className="size-4" /> Convidar pessoa
               </Button>
             ) : undefined
           }
@@ -785,7 +849,7 @@ function TeamTab({ members, admin }: { members: Any[]; admin: boolean }) {
                     {!u.isMe && (
                       <span className="inline-flex gap-1.5">
                         {u.active && (
-                          <Button size="sm" variant="secondary" disabled={pending} onClick={() => reset(u)}>
+                          <Button size="sm" variant="secondary" disabled={pending} onClick={() => setResetFor(u)}>
                             Nova senha
                           </Button>
                         )}
@@ -807,18 +871,39 @@ function TeamTab({ members, admin }: { members: Any[]; admin: boolean }) {
           </tbody>
         </Table>
       </Card>
+      )}
+      <Modal
+        open={!!resetFor}
+        onClose={() => setResetFor(null)}
+        title={`Senha nova para ${resetFor?.name ?? ""}`}
+        description="O jeito mais seguro é mandar um link por e-mail: a pessoa cria a senha e você não vê nada."
+        footer={
+          <>
+            <Button variant="ghost" disabled={pending} onClick={() => resetTemp(resetFor)}>
+              Gerar senha temporária
+            </Button>
+            <Button disabled={pending} onClick={() => resetByEmail(resetFor)}>
+              Enviar link por e-mail
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-ink-2">
+          O link vai para <strong>{resetFor?.email}</strong> e vale por 1 hora. A senha temporária é para quem não consegue abrir o e-mail agora: você entrega em mãos e a pessoa troca no primeiro acesso.
+        </p>
+      </Modal>
       <Modal
         open={adding}
         onClose={() => setAdding(false)}
-        title="Adicionar pessoa"
-        description="O sistema gera uma senha temporária para você entregar à pessoa. No primeiro acesso ela cria a própria senha."
+        title="Convidar pessoa"
+        description="A pessoa recebe um link pessoal por e-mail, válido por 72 horas, e cria a própria senha. Se ela já usa o Jett em outra loja, o acesso sai na hora."
         footer={
           <>
             <Button variant="secondary" onClick={() => setAdding(false)}>
               Cancelar
             </Button>
             <Button onClick={add} disabled={pending || !form.name.trim() || !form.email.trim()}>
-              Adicionar
+              Enviar convite
             </Button>
           </>
         }
@@ -1153,11 +1238,11 @@ function AuditTab({ audit, filters, nav }: { audit: Any; filters: { origem: stri
 
 const PRIVACY_TONE: Record<string, Tone> = { ABERTO: "warning", EM_ANDAMENTO: "info", CONCLUIDO: "success", RECUSADO: "neutral" };
 
-function PrivacyTab({ rows: all, slug }: { rows: Any[]; slug: string }) {
+function PrivacyTab({ rows: all, slug, policy, consents }: { rows: Any[]; slug: string; policy: Any; consents: Any[] }) {
   const [sel, setSel] = useState<Any | null>(null);
   const isOpen = (r: Any) => r.status === "ABERTO" || r.status === "EM_ANDAMENTO";
   const open = all.filter(isOpen);
-  const [topic, setTopic] = useTopic(["abertos", "respondidos", "aviso"] as const, "abertos");
+  const [topic, setTopic] = useTopic(["abertos", "respondidos", "aviso", "consentimentos"] as const, "abertos");
   const rows = topic === "abertos" ? open : all.filter((r) => !isOpen(r));
   const now = Date.now();
   return (
@@ -1169,23 +1254,14 @@ function PrivacyTab({ rows: all, slug }: { rows: Any[]; slug: string }) {
         items={[
           { key: "abertos", label: "Pedidos em aberto", count: open.length || undefined },
           { key: "respondidos", label: "Pedidos respondidos", count: all.length - open.length || undefined },
-          { key: "aviso", label: "Aviso de privacidade" },
+          { key: "aviso", label: "Política de privacidade" },
+          { key: "consentimentos", label: "Consentimentos", count: consents.length || undefined },
         ]}
       />
       {topic === "aviso" ? (
-        <Card>
-          <CardHeader title="Aviso de privacidade" subtitle="Página pública que explica aos clientes como os dados deles são usados" icon={<ShieldCheck className="size-4" />} />
-          <CardBody className="space-y-3 text-sm text-ink-2">
-            <p>
-              Os clientes leem o aviso e fazem pedidos sobre os próprios dados (ver, corrigir ou apagar) em{" "}
-              <a href={`/privacidade/${slug}`} target="_blank" rel="noopener" className="font-medium text-brand-700 hover:underline">
-                /privacidade/{slug}
-              </a>
-              . Cada pedido feito lá aparece em “Pedidos em aberto” e gera uma notificação.
-            </p>
-            <p>O prazo de resposta usado aqui é de 15 dias.</p>
-          </CardBody>
-        </Card>
+        <PolicyCard policy={policy} slug={slug} />
+      ) : topic === "consentimentos" ? (
+        <ConsentsCard rows={consents} />
       ) : (
       <Card>
         <CardHeader
@@ -1254,6 +1330,109 @@ function PrivacyTab({ rows: all, slug }: { rows: Any[]; slug: string }) {
   );
 }
 
+const CONSENT_KIND: Record<string, string> = { AVISO_PRIVACIDADE: "Aceitou o aviso de privacidade", MARKETING_SIM: "Aceitou receber novidades", MARKETING_NAO: "Não quer receber novidades" };
+const CONSENT_SOURCE: Record<string, string> = { CHAT_SITE: "Chat do site", DESCADASTRO: "Link do e-mail", CRM: "Cadastro (equipe)", PEDIDO_PRIVACIDADE: "Pedido de privacidade" };
+
+function PolicyCard({ policy, slug }: { policy: Any; slug: string }) {
+  const { run, pending } = useAction();
+  const [f, setF] = useState({ controllerName: policy.controllerName ?? "", dpoName: policy.dpoName ?? "", dpoEmail: policy.dpoEmail ?? "", retentionMonths: String(policy.retentionMonths ?? 24) });
+  const dirty = f.controllerName !== (policy.controllerName ?? "") || f.dpoName !== (policy.dpoName ?? "") || f.dpoEmail !== (policy.dpoEmail ?? "") || Number(f.retentionMonths) !== policy.retentionMonths;
+  const save = () => run(() => api<{ message: string }>("/api/privacy-policy", { body: { action: "salvar", controllerName: f.controllerName, dpoName: f.dpoName, dpoEmail: f.dpoEmail, retentionMonths: Number(f.retentionMonths) } }), (r) => r.message);
+  const publish = () => run(() => api<{ message: string }>("/api/privacy-policy", { body: { action: "publicar" } }), (r) => r.message);
+  return (
+    <Card>
+      <CardHeader
+        title="Política de privacidade"
+        subtitle="Página pública que explica aos clientes como os dados deles são usados. Cada aceite fica registrado com a versão publicada."
+        icon={<ShieldCheck className="size-4" />}
+        actions={policy.publishedAt ? <Badge tone="success">Versão {policy.version} publicada</Badge> : <Badge tone="warning">Texto-base, ainda não publicada</Badge>}
+      />
+      <CardBody className="space-y-4 text-sm text-ink-2">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Empresa responsável pelos dados (controlador)" htmlFor="pp-ctrl" hint="Razão social e CNPJ, se quiser.">
+            <Input id="pp-ctrl" value={f.controllerName} onChange={(e) => setF({ ...f, controllerName: e.target.value })} />
+          </Field>
+          <Field label="Por quanto tempo guarda os dados" htmlFor="pp-ret" hint="Depois disso, os dados de quem não compra mais são apagados ou anonimizados.">
+            <Select id="pp-ret" value={f.retentionMonths} onChange={(e) => setF({ ...f, retentionMonths: e.target.value })}>
+              {[12, 24, 36, 60].map((m) => (
+                <option key={m} value={m}>
+                  {m} meses
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Encarregado (DPO)" htmlFor="pp-dpo" hint="A pessoa que responde pelos dados na loja.">
+            <Input id="pp-dpo" value={f.dpoName} onChange={(e) => setF({ ...f, dpoName: e.target.value })} />
+          </Field>
+          <Field label="E-mail do encarregado" htmlFor="pp-dpoe">
+            <Input id="pp-dpoe" type="email" value={f.dpoEmail} onChange={(e) => setF({ ...f, dpoEmail: e.target.value })} />
+          </Field>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" disabled={!dirty || pending} onClick={save}>
+            Salvar
+          </Button>
+          <Button disabled={dirty || pending} onClick={publish}>
+            {policy.publishedAt ? "Publicar nova versão" : "Publicar política"}
+          </Button>
+          <a href={`/privacidade/${slug}`} target="_blank" rel="noopener" className="inline-flex h-10 items-center px-2 text-sm font-medium text-brand-700 hover:underline">
+            Ver página pública
+          </a>
+        </div>
+        <p className="text-[13px] text-ink-3">
+          Os clientes leem a política e fazem pedidos sobre os próprios dados (ver, corrigir ou apagar) em /privacidade/{slug}. Cada pedido aparece em “Pedidos em aberto”, com prazo de resposta de 15 dias. Revise o texto com a assessoria jurídica da loja.
+        </p>
+      </CardBody>
+    </Card>
+  );
+}
+
+function ConsentsCard({ rows }: { rows: Any[] }) {
+  return (
+    <Card>
+      <CardHeader title="Registro de consentimentos" subtitle="Quem aceitou ou recusou o quê, quando, por onde e sob qual versão da política. Serve de prova em caso de questionamento." icon={<ShieldCheck className="size-4" />} />
+      <Table>
+        <thead>
+          <tr>
+            <Th>Quando</Th>
+            <Th>Quem</Th>
+            <Th>O quê</Th>
+            <Th>Por onde</Th>
+            <Th>Versão</Th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.length === 0 && (
+            <tr>
+              <Td colSpan={5}>
+                <EmptyState title="Nenhum consentimento registrado ainda" description="Aceites no chat do site, descadastros e mudanças de permissão de marketing aparecem aqui." />
+              </Td>
+            </tr>
+          )}
+          {rows.map((r) => (
+            <Tr key={r.id}>
+              <Td className="whitespace-nowrap text-ink-3">{formatDateTime(r.createdAt)}</Td>
+              <Td>
+                {r.customerId ? (
+                  <Link href={`/crm/clientes/${r.customerId}`} className="font-medium hover:underline">
+                    {r.customerName ?? "Cliente"}
+                  </Link>
+                ) : (
+                  <span className="font-medium">Visitante</span>
+                )}
+                {r.email && <span className="block text-xs text-ink-3">{r.email}</span>}
+              </Td>
+              <Td>{CONSENT_KIND[r.kind] ?? r.kind}</Td>
+              <Td className="whitespace-nowrap">{CONSENT_SOURCE[r.source] ?? r.source}</Td>
+              <Td className="whitespace-nowrap text-ink-3">{r.policyVersion}</Td>
+            </Tr>
+          ))}
+        </tbody>
+      </Table>
+    </Card>
+  );
+}
+
 function PrivacyRequestModal({ req, onClose }: { req: Any; onClose: () => void }) {
   const { run, pending } = useAction();
   const [customerId, setCustomerId] = useState<string>(req.customerId ?? (req.candidates.length === 1 ? req.candidates[0].id : ""));
@@ -1267,8 +1446,8 @@ function PrivacyRequestModal({ req, onClose }: { req: Any; onClose: () => void }
   const guide: Record<string, string> = {
     ACESSO: "Confirme a identidade, abra o cliente e use “Exportar dados do cliente (JSON)”. Envie o arquivo ao titular por canal seguro.",
     CORRECAO: "Confirme a identidade e edite o cadastro do cliente no CRM.",
-    EXCLUSAO: "Confirme a identidade e use “Anonimizar cadastro…” no perfil do cliente (somente administradores). Pedidos e valores ficam guardados sem identificação.",
-    REVOGAR_MARKETING: "Desmarque “Permite comunicações de marketing” no perfil do cliente. Não exige outra confirmação.",
+    EXCLUSAO: "Confirme a identidade, escolha o cliente e conclua: o Jett apaga nome, e-mail, telefone e mensagens (somente administradores). Pedidos e valores ficam guardados sem identificação, como exige a lei. O titular recebe a resposta por e-mail.",
+    REVOGAR_MARKETING: "Confirme a identidade, escolha o cliente e conclua: o marketing é desligado e fica registrado. O titular recebe a resposta por e-mail.",
     OUTRO: "Leia os detalhes e responda ao titular pelo e-mail informado.",
   };
   return (
@@ -1297,6 +1476,7 @@ function PrivacyRequestModal({ req, onClose }: { req: Any; onClose: () => void }
       }
     >
       <div className="space-y-4 text-sm">
+        {!closed && <p className="text-[13px] text-ink-3">Ao concluir ou recusar, a resposta abaixo vai por e-mail para {req.email}.</p>}
         <div className="rounded-lg border border-line p-3">
           <p className="font-medium">{req.name}</p>
           <p className="text-xs text-ink-3">

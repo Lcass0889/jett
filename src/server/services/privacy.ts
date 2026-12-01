@@ -84,6 +84,21 @@ export async function updatePrivacyRequest(ctx: Ctx, id: string, raw: z.input<ty
   }
   const closing = i.status === "CONCLUIDO" || i.status === "RECUSADO";
   if (closing && !(i.resolution ?? req.resolution)) throw badRequest("Descreva a resposta dada ao titular antes de encerrar.");
+  if (closing && (req.status === "CONCLUIDO" || req.status === "RECUSADO")) throw badRequest("Pedido já respondido.");
+  // concluir faz o que o titular pediu (com a identidade conferida): apagar os dados ou parar o marketing
+  const customerId = i.customerId !== undefined ? i.customerId : req.customerId;
+  const checked = i.identityChecked ?? req.identityChecked;
+  if (i.status === "CONCLUIDO" && customerId && (req.type === "EXCLUSAO" || req.type === "REVOGAR_MARKETING")) {
+    if (!checked) throw badRequest("Confira a identidade do titular antes de concluir.");
+    const c = await prisma.customer.findFirst({ where: { id: customerId, organizationId: ctx.orgId } });
+    if (!c) throw notFound("Cliente");
+    if (req.type === "EXCLUSAO" && !c.name.startsWith("Cliente anonimizado")) await anonymizeCustomer(ctx, c.id, c.name);
+    if (req.type === "REVOGAR_MARKETING" && c.marketingAllowed) {
+      await prisma.customer.update({ where: { id: c.id }, data: { marketingAllowed: false, marketingUpdatedAt: new Date() } });
+      const { recordConsent } = await import("./privacy-policy");
+      await recordConsent(prisma, ctx.orgId, { customerId: c.id, email: c.email, kind: "MARKETING_NAO", source: "PEDIDO_PRIVACIDADE" });
+    }
+  }
   const upd = await prisma.privacyRequest.update({
     where: { id },
     data: {
@@ -95,7 +110,31 @@ export async function updatePrivacyRequest(ctx: Ctx, id: string, raw: z.input<ty
     },
   });
   await audit(prisma, ctx, "privacidade.atualizar", "PrivacyRequest", id, { status: upd.status, identidadeConferida: upd.identityChecked });
+  // e-mail e nome lidos antes de apagar (a exclusão também tira a identificação do próprio pedido)
+  if (closing) await tellRequester(ctx.orgId, { ...upd, email: req.email, name: req.name }).catch((e) => console.error("[privacidade] resposta ao titular não enviada", e));
   return upd;
+}
+
+/** Resposta ao titular no e-mail informado no pedido (não é marketing). */
+async function tellRequester(orgId: string, r: { number: number; name: string; email: string; type: string; status: string; resolution: string | null }) {
+  const org = await prisma.organization.findUniqueOrThrow({ where: { id: orgId } });
+  const store = (() => {
+    try {
+      return JSON.parse(org.settings)?.company?.displayName || org.name;
+    } catch {
+      return org.name;
+    }
+  })();
+  const { getMailAdapterForOrg } = await import("../mail/adapter");
+  const { getSettings } = await import("./settings");
+  const demo = (await getSettings(orgId)).demoAccount;
+  const done = r.status === "CONCLUIDO";
+  await getMailAdapterForOrg(demo).send({
+    to: r.email,
+    subject: `${store}: resposta ao seu pedido de privacidade nº ${r.number}`,
+    body: `Olá, ${r.name.split(" ")[0]}!\n\nSeu pedido “${TYPE_LABEL[r.type] ?? r.type}” foi ${done ? "atendido" : "analisado e não pôde ser atendido"}.\n\n${r.resolution ?? ""}\n\nSe tiver dúvida, responda este e-mail.\n\n${store}`,
+    fromName: store,
+  });
 }
 
 // ---------------------------------------------------------------- exportação

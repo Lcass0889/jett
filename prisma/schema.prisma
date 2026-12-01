@@ -959,6 +959,21 @@ model AutomationJob {
   @@index([status, dueAt])
 }
 
+/// Registro de consentimentos (LGPD): quem aceitou ou recusou o quê, quando, por onde e sob qual versão da política.
+model ConsentRecord {
+  id             String   @id @default(cuid())
+  organizationId String
+  customerId     String?
+  email          String?
+  kind           String // AVISO_PRIVACIDADE | MARKETING_SIM | MARKETING_NAO
+  source         String // CHAT_SITE | DESCADASTRO | CRM | PEDIDO_PRIVACIDADE
+  policyVersion  String
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([customerId])
+}
+
 /// Pedidos de titulares de dados (LGPD art. 18): registrados pelo formulário público ou pela equipe.
 model PrivacyRequest {
   id             String    @id @default(cuid())
@@ -1055,6 +1070,23 @@ model SignupRequest {
   createdAt   DateTime @default(now())
 
   @@index([email, createdAt])
+}
+
+/// Convite para a equipe: link pessoal por e-mail (72 h, uso único). A pessoa cria a própria senha ao aceitar.
+model MemberInvite {
+  id             String    @id @default(cuid())
+  organizationId String
+  email          String
+  name           String
+  role           String
+  tokenHash      String    @unique
+  expiresAt      DateTime
+  status         String    @default("PENDENTE") // PENDENTE | ACEITO | CANCELADO
+  invitedById    String?
+  acceptedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([organizationId, status])
 }
 
 /// "Esqueci minha senha": token de uso único enviado por e-mail (só o hash é guardado).

@@ -32,7 +32,7 @@ export default async function PrivacyPage({ params }: { params: Promise<{ slug: 
       <article className="mx-auto max-w-2xl space-y-5 rounded-2xl border border-line bg-surface p-6 text-[15px] leading-relaxed text-ink-2 sm:p-8">
         <h1 className="text-2xl font-semibold text-ink">Aviso de privacidade do atendimento</h1>
         <p>
-          Este aviso explica como <strong>{info.name}</strong> trata os seus dados pessoais quando você usa o atendimento on-line e recebe e-mails da loja, conforme a Lei Geral de Proteção de Dados (Lei nº 13.709/2018).
+          Este aviso explica como <strong>{info.controller || info.name}</strong> trata os seus dados pessoais quando você usa o atendimento on-line e recebe e-mails da loja, conforme a Lei Geral de Proteção de Dados (Lei nº 13.709/2018).
         </p>
         <section>
           <h2 className="mb-1 font-semibold text-ink">Quais dados usamos</h2>
@@ -55,18 +55,37 @@ export default async function PrivacyPage({ params }: { params: Promise<{ slug: 
         </section>
         <section>
           <h2 className="mb-1 font-semibold text-ink">Por quanto tempo</h2>
-          <p>Pelo tempo necessário para o atendimento e para cumprir obrigações legais. Depois disso, os dados são excluídos ou anonimizados.</p>
+          <p>Pelo tempo necessário para o atendimento e para cumprir obrigações legais: até {info.retentionMonths} meses depois do seu último contato ou compra. Depois disso, os dados são excluídos ou anonimizados. Pedidos e valores de compras podem ser guardados pelo prazo exigido em lei.</p>
         </section>
         <section>
           <h2 className="mb-1 font-semibold text-ink">Seus direitos</h2>
           <p>Você pode pedir confirmação de tratamento, acesso, correção, exclusão, portabilidade e informações sobre compartilhamento, além de revogar consentimentos, pelo formulário abaixo ou falando com a loja: {contact}.</p>
         </section>
+        {(info.dpoName || info.dpoEmail) && (
+          <section>
+            <h2 className="mb-1 font-semibold text-ink">Encarregado pelos dados (DPO)</h2>
+            <p>
+              {info.dpoName}
+              {info.dpoEmail && (
+                <>
+                  {info.dpoName ? " · " : ""}
+                  <a href={`mailto:${info.dpoEmail}`} className="underline">
+                    {info.dpoEmail}
+                  </a>
+                </>
+              )}
+            </p>
+          </section>
+        )}
         <section id="pedido" className="border-t border-line-2 pt-5">
           <h2 className="mb-1 font-semibold text-ink">Fazer um pedido sobre os seus dados</h2>
           <p className="mb-3 text-sm">A loja confirma a sua identidade antes de entregar ou apagar dados, e responde em até 15 dias. Pedidos e valores de compras podem ser guardados pelo prazo exigido em lei, sem uso para outras finalidades.</p>
           <PrivacyRequestForm slug={slug} />
         </section>
-        <p className="border-t border-line-2 pt-4 text-xs text-ink-3">Versão: privacidade-v2.</p>
+        <p className="border-t border-line-2 pt-4 text-xs text-ink-3">
+          Versão: privacidade-v{info.version}
+          {info.publishedAt ? `, publicada em ${new Date(info.publishedAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}` : ""}.
+        </p>
       </article>
     </main>
   );

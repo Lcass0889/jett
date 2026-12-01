@@ -45,6 +45,16 @@ export const publicChatSettingsSchema = z.object({
   autoRegister: z.boolean().default(true),
 });
 
+/** Política de privacidade da loja (página pública /privacidade/<loja>). A versão sobe a cada publicação. */
+export const privacySettingsSchema = z.object({
+  controllerName: z.string().max(160).default(""),
+  dpoName: z.string().max(120).default(""),
+  dpoEmail: z.string().max(160).default(""),
+  retentionMonths: z.number().int().min(6).max(120).default(24),
+  version: z.number().int().min(2).default(2),
+  publishedAt: z.string().nullable().default(null),
+});
+
 export const orgSettingsSchema = z.object({
   dataMode: z.enum(["DEMO", "PILOTO", "REAL"]).default("DEMO"),
   // conta de demonstração pública (npm run demo:account): dados fictícios, sem e-mail real, sem trocar senha/equipe/plano.
@@ -56,6 +66,7 @@ export const orgSettingsSchema = z.object({
   inventory: inventorySettingsSchema.prefault({}),
   smartStock: smartStockSettingsSchema.prefault({}),
   crm: crmSettingsSchema.prefault({}),
+  privacy: privacySettingsSchema.prefault({}),
   // agentes da loja: validado à parte (src/lib/agents.ts) para um bloco inválido não derrubar as outras configurações
   agents: z.unknown().optional(),
   metrics: z

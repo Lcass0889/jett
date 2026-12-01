@@ -27,6 +27,13 @@ export default async function UnsubscribePage({ params }: { params: Promise<{ to
             ) : (
               <p className="mt-2 text-sm text-ink-2">Pronto, {info.firstName}: você não recebe mais e-mails promocionais desta loja.</p>
             )}
+            <p className="mt-5 border-t border-line-2 pt-4 text-xs text-ink-3">
+              Quer ver, corrigir ou apagar todos os seus dados?{" "}
+              <a href={`/privacidade/${info.slug}#pedido`} className="font-medium text-brand-700 underline">
+                Faça um pedido de privacidade
+              </a>
+              .
+            </p>
           </>
         )}
       </div>

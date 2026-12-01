@@ -19,7 +19,7 @@ export async function unsubscribeInfo(token: string) {
   try {
     name = JSON.parse(org.settings)?.company?.displayName || org.name;
   } catch {}
-  return { storeName: name, firstName: c.name.split(" ")[0], subscribed: c.marketingAllowed };
+  return { storeName: name, firstName: c.name.split(" ")[0], subscribed: c.marketingAllowed, slug: org.slug };
 }
 
 export async function unsubscribe(token: string) {
@@ -28,6 +28,8 @@ export async function unsubscribe(token: string) {
   if (c.marketingAllowed) {
     await prisma.customer.update({ where: { id: c.id }, data: { marketingAllowed: false, marketingUpdatedAt: new Date() } });
     await audit(prisma, { orgId: c.organizationId, userId: null, actorType: "CUSTOMER" }, "cliente.descadastro", "Customer", c.id, { origem: "link do e-mail" });
+    const { recordConsent } = await import("./privacy-policy");
+    await recordConsent(prisma, c.organizationId, { customerId: c.id, kind: "MARKETING_NAO", source: "DESCADASTRO" });
   }
   return { ok: true as const };
 }

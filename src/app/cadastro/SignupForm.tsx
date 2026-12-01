@@ -3,15 +3,29 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ArrowLeft, ArrowRight, MailCheck } from "lucide-react";
-import { Button, Card, CardBody, Checkbox, Field, Input, Notice, ToastProvider } from "@/components/ui";
+import { Button, Card, CardBody, Checkbox, Field, Input, Notice, Select, ToastProvider } from "@/components/ui";
 import { api } from "@/lib/api";
 import { formatBRL } from "@/lib/money";
 import { PLAN } from "@/lib/plans";
 
+const SEGMENTS = ["Roupas e acessórios", "Calçados", "Esporte e lazer", "Beleza e cuidados", "Casa e decoração", "Eletrônicos e informática", "Alimentos e bebidas", "Pet shop", "Papelaria e presentes", "Outro"];
+const TIMEZONES: [string, string][] = [
+  ["America/Sao_Paulo", "Brasília (SP, RJ, MG, Sul, GO, DF)"],
+  ["America/Bahia", "Bahia"],
+  ["America/Fortaleza", "Ceará, RN, PB, PI, MA"],
+  ["America/Recife", "Pernambuco, Alagoas, Sergipe"],
+  ["America/Belem", "Pará, Amapá, Tocantins"],
+  ["America/Manaus", "Amazonas, Roraima"],
+  ["America/Cuiaba", "Mato Grosso, Mato Grosso do Sul"],
+  ["America/Porto_Velho", "Rondônia"],
+  ["America/Rio_Branco", "Acre"],
+  ["America/Noronha", "Fernando de Noronha"],
+];
+
 export function SignupForm() {
   const plan = PLAN.id;
   const cycle = "MENSAL";
-  const [f, setF] = useState({ company: "", name: "", email: "", password: "", confirm: "", terms: false, website: "" });
+  const [f, setF] = useState({ company: "", segment: "", document: "", timezone: "America/Sao_Paulo", name: "", email: "", password: "", confirm: "", terms: false, website: "" });
   const [pending, setPending] = useState<{ id: string; email: string; devCode?: string } | null>(null);
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -23,7 +37,7 @@ export function SignupForm() {
     if (f.password !== f.confirm) return setError("As senhas não conferem.");
     setLoading(true);
     try {
-      const r = await api<{ id: string; email: string; devCode?: string }>("/api/public/signup/start", { body: { company: f.company, name: f.name, email: f.email, password: f.password, plan, cycle, terms: f.terms, website: f.website } });
+      const r = await api<{ id: string; email: string; devCode?: string }>("/api/public/signup/start", { body: { company: f.company, segment: f.segment, document: f.document, timezone: f.timezone, name: f.name, email: f.email, password: f.password, plan, cycle, terms: f.terms, website: f.website } });
       setPending(r);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível continuar.");
@@ -72,6 +86,30 @@ export function SignupForm() {
                 <Input id="s-company" autoComplete="organization" value={f.company} onChange={(e) => setF({ ...f, company: e.target.value })} required />
               </Field>
               <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="O que a loja vende" htmlFor="s-seg" hint="Ajuda a IA a falar do jeito da loja.">
+                  <Select id="s-seg" value={f.segment} onChange={(e) => setF({ ...f, segment: e.target.value })}>
+                    <option value="">Escolha…</option>
+                    {SEGMENTS.map((x) => (
+                      <option key={x} value={x}>
+                        {x}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="CNPJ ou CPF" htmlFor="s-doc" hint="Opcional. Vai na fatura.">
+                  <Input id="s-doc" inputMode="numeric" value={f.document} onChange={(e) => setF({ ...f, document: e.target.value })} />
+                </Field>
+              </div>
+              <Field label="Fuso horário da loja" htmlFor="s-tz" hint="Usado no horário dos avisos e dos relatórios.">
+                <Select id="s-tz" value={f.timezone} onChange={(e) => setF({ ...f, timezone: e.target.value })}>
+                  {TIMEZONES.map(([v, l]) => (
+                    <option key={v} value={v}>
+                      {l}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Seu nome" htmlFor="s-name" required>
                   <Input id="s-name" autoComplete="name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required />
                 </Field>
@@ -97,6 +135,10 @@ export function SignupForm() {
                     Li e aceito os{" "}
                     <Link href="/termos" target="_blank" className="text-brand-700 underline">
                       termos de uso
+                    </Link>{" "}
+                    e a{" "}
+                    <Link href="/privacidade" target="_blank" className="text-brand-700 underline">
+                      política de privacidade
                     </Link>
                   </>
                 }
