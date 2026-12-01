@@ -96,6 +96,7 @@ function Inner({ user, orgName, dataMode, aiMode, billing, children }: { user: U
       ],
       "/agentes": [
         { key: "central", label: "Central de agentes" },
+        { key: "automacoes", label: "Automações" },
         { key: "assuntos", label: "Assuntos e horário" },
         { key: "laboratorio", label: "Laboratório de testes" },
       ],

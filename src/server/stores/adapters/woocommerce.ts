@@ -126,6 +126,8 @@ export function mapOrder(raw: unknown): ExtOrder | null {
     shippingCents: toCents(o.shipping_total) + toCents(o.shipping_tax),
     totalCents: toCents(o.total),
     payment: paymentFrom(str(o.payment_method), str(o.payment_method_title)),
+    // link "pagar pedido" do WooCommerce (pedido pendente). TODO confirmar com loja real
+    paymentUrl: str(o.payment_url) ?? undefined,
     // "Concluído" no WooCommerce = pedido entregue/finalizado (o inverso do que o Jett manda ao concluir)
     fulfillment: o.status === "completed" ? { status: "ENTREGUE", trackingCode: trackingOf(o), carrier: null } : undefined,
   };

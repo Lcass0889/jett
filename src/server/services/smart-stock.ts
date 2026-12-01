@@ -432,6 +432,9 @@ export async function checkUrgent(orgId: string, ids: string[] | null) {
   // episódio encerrado: o produto deixou de ser urgente (ou foi silenciado/adiado), então pode avisar de novo no futuro
   for (const r of rows) if (r.notifiedStatus && !urgentIds.has(r.product.id)) await watch(orgId, r.product.id, { notifiedStatus: null });
   if (learningUntil(smart.startedOn, ref)) return 0;
+  // Automações › "Aviso antes do estoque acabar" desligada: não avisa (o episódio fica livre para quando ligar)
+  const auto = await import("../automations/run");
+  if (!(await auto.stockAutomationOn(orgId, "ESTOQUE_ACABANDO"))) return 0;
   for (const r of g.fresh) {
     await notify(prisma, orgId, {
       type: "ESTOQUE_ACABANDO",
@@ -443,6 +446,10 @@ export async function checkUrgent(orgId: string, ids: string[] | null) {
     });
     await watch(orgId, r.product.id, { notifiedStatus: r.status });
   }
+  if (g.fresh.length)
+    await auto
+      .stockUrgentSent(orgId, g.fresh.map((r) => ({ name: r.product.name, productId: r.product.id, text: `${r.status === "ACABOU" ? `Acabou: ${r.product.name}` : `Vai faltar: ${r.product.name}`}. ${r.why} Sugestão de compra: ${r.suggestQty} un.` })))
+      .catch((e) => console.error("[estoque inteligente] aviso por e-mail não saiu", e));
   return g.fresh.length;
 }
 
@@ -456,13 +463,18 @@ export async function checkUrgentSafe(orgId: string, ids: string[] | null) {
   }
 }
 
-/** Resumo semanal dos empacados no sino (segunda-feira), fora do modo aprendizado. */
-export async function weeklyStuckNotice(orgId: string) {
+/** Resumo semanal dos empacados no sino e por e-mail (segunda-feira, ou na hora pelo botão), fora do modo aprendizado. */
+export async function weeklyStuckNotice(orgId: string, opts: { force?: boolean } = {}) {
   const { rows, smart, ref } = await loadInput(orgId, null);
   if (learningUntil(smart.startedOn, ref)) return false;
-  if (new Date(`${ref}T12:00:00Z`).getUTCDay() !== 1) return false;
+  if (!opts.force && new Date(`${ref}T12:00:00Z`).getUTCDay() !== 1) return false;
+  const auto = await import("../automations/run");
+  if (!(await auto.stockAutomationOn(orgId, "ESTOQUE_PARADO"))) return false;
   const g = smartGroups(rows);
   if (!g.stuck.length) return false;
+  await auto
+    .stuckListSent(orgId, g.stuck.map((r) => ({ name: r.product.name, productId: r.product.id, why: r.why, action: r.actions[0] ?? null, cents: r.stuckCents })), g.stuckCents, !!opts.force)
+    .catch((e) => console.error("[estoque inteligente] lista de empacados não saiu", e));
   const first = g.stuck[0];
   await notify(prisma, orgId, {
     type: "ESTOQUE_PARADO",

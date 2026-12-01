@@ -99,6 +99,8 @@ export type ExtOrder = {
   shippingCents: number;
   totalCents: number; // total pago pelo cliente (com frete e descontos)
   payment: ExtPayment | null;
+  /** Link do pedido na loja para o cliente pagar o Pix/boleto já gerado (lembrete de pagamento). TODO confirmar com loja real em cada plataforma. */
+  paymentUrl?: string | null;
   /** Envio/entrega marcados na loja. undefined = a plataforma não informa neste formato. */
   fulfillment?: ExtFulfillment | null;
   /** Devoluções parciais/reembolsos feitos na loja (só plataformas que informam por item). */

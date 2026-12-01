@@ -259,6 +259,7 @@ export async function simulateStorePendingOrder(c: StoreConn, sku: string, quant
     shippingCents: 0,
     totalCents: p.priceCents * quantity,
     payment: "BOLETO",
+    paymentUrl: `${c.storeUrl.replace(/\/$/, "")}/pedido/o${s.nextOrder - 1}/pagar`,
   };
   s.orders.push(order);
   await save(c, s);

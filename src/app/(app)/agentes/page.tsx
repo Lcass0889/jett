@@ -7,10 +7,12 @@ import { AGENT_IDS, type AgentId } from "@/lib/agents";
 import { AgentesView } from "./_components/AgentesView";
 import { planAllowsAgents } from "@/server/billing/service";
 import { ButtonLink, Card, CardBody, PageHeader } from "@/components/ui";
+import { automationPreview, automationsPage, type AutomationPreview, type AutomationsPage } from "@/server/automations/core";
+import { isAutoId, type AutoId } from "@/lib/automations";
 
 export const metadata = { title: "Agentes" };
 
-const TABS = ["central", "assuntos", "laboratorio"];
+const TABS = ["central", "automacoes", "assuntos", "laboratorio"];
 
 export default async function AgentesPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const s = await pageSession();
@@ -28,8 +30,25 @@ export default async function AgentesPage({ searchParams }: { searchParams: Prom
     conv = id ? await safe(() => getLabConversation(s, id)) : null;
     if (conv) pendingCount = await prisma.approvalRequest.count({ where: { organizationId: s.orgId, state: "PENDENTE", entityType: "Conversation", entityId: conv.id } });
   }
-  await trackUsage(prisma, s.orgId, s.userId, "agentes", agent ? `agente:${agent}` : `aba:${tab}`);
-  return <AgentesView tab={tab} agent={agent} d={plain(data)} labs={plain(labs)} conv={plain(conv)} pendingCount={pendingCount} />;
+  let autos: AutomationsPage | null = null;
+  let autoKey: AutoId | null = null;
+  let preview: AutomationPreview | null = null;
+  if (!agent && tab === "automacoes") {
+    autoKey = isAutoId(sp.a) ? sp.a : null;
+    [autos, preview] = await Promise.all([automationsPage(s, { key: autoKey }), autoKey ? automationPreview(s, autoKey) : null]);
+  }
+  await trackUsage(prisma, s.orgId, s.userId, "agentes", agent ? `agente:${agent}` : autoKey ? `automacao:${autoKey}` : `aba:${tab}`);
+  return (
+    <AgentesView
+      tab={tab}
+      agent={agent}
+      d={plain(data)}
+      labs={plain(labs)}
+      conv={plain(conv)}
+      pendingCount={pendingCount}
+      autos={autos ? { data: plain(autos), key: autoKey, preview: plain(preview), ver: sp.ver === "historico" ? "historico" : "central" } : null}
+    />
+  );
 }
 
 /** Plano Essencial: um assistente único responde tudo; agentes separados e laboratório ficam nos planos acima. */

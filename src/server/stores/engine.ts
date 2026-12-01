@@ -88,7 +88,8 @@ async function recordError(L: Loaded, e: unknown, what: string) {
   await prisma.storeConnection.update({ where: { id: L.row.id }, data: { errorCount: { increment: 1 }, lastError: `${what}: ${msg}`.slice(0, 300), ...(auth ? { status: "ERRO" } : {}) } });
   const hour = new Date().toISOString().slice(0, 13);
   const fresh = await logEvent(L, "ERRO", `${what}: ${msg}`, { ok: false, dedupKey: `erro:${hour}:${what}:${msg}`.slice(0, 190) });
-  if (fresh && auth) await notify(prisma, L.row.organizationId, { type: "LOJA", title: "A loja virtual parou de sincronizar", body: msg, href: "/configuracoes?tab=loja" });
+  // Automações › "Aviso de falha com a loja virtual": painel, sino e e-mail para a gestão (desligada: só o sino quando o acesso cai)
+  if (fresh) await (await import("../automations/run")).syncFailureSafe(L.row.organizationId, what, msg, auth);
 }
 
 // ------------------------------------------------------------------ conectar
@@ -829,20 +830,27 @@ async function cancelFromStore(L: Loaded, orderId: string, number: string): Prom
   return { result: "CANCELADO", orderId };
 }
 
-/** Pedido esperando pagamento: guarda quais produtos ele tem (só importa quando os dois lados valem no estoque). */
+/**
+ * Pedido esperando pagamento: guarda quem comprou, o valor e o link (para o lembrete de Pix/boleto) e quais produtos
+ * ele tem (no estoque, só importa quando os dois lados valem).
+ */
 async function markPending(L: Loaded, ext: ExtOrder) {
-  if (!L.options.stock || L.options.stockSource !== "AMBOS" || !ext.lines.length) return;
+  if (ext.status !== "PENDING") return;
+  const customer = ext.customer?.email ? await upsertCustomer(L, ext.customer).catch(() => null) : null;
+  const info = { number: ext.number, customerId: customer?.id ?? null, totalCents: ext.totalCents, payment: ext.payment, payUrl: ext.paymentUrl ?? null };
   const ids = new Set<string>();
-  for (const l of ext.lines) {
+  // produtos só travam o acerto de saldo quando os dois lados valem no estoque
+  const twoWay = L.options.stock && L.options.stockSource === "AMBOS";
+  for (const l of twoWay ? ext.lines : []) {
     const byLink = l.externalProductId ? await prisma.storeProductLink.findUnique({ where: { connectionId_externalKey: { connectionId: L.row.id, externalKey: keyOf(l.externalProductId, l.externalVariantId) } }, select: { productId: true } }) : null;
     const id = byLink?.productId ?? (l.sku ? (await prisma.product.findUnique({ where: { organizationId_sku: { organizationId: L.row.organizationId, sku: l.sku } }, select: { id: true } }))?.id : null);
     if (id) ids.add(id);
   }
-  if (!ids.size) return;
+  if (!ids.size && !info.customerId) return;
   await prisma.storePendingOrder.upsert({
     where: { connectionId_externalId: { connectionId: L.row.id, externalId: ext.externalId } },
-    create: { organizationId: L.row.organizationId, connectionId: L.row.id, externalId: ext.externalId, productIds: [...ids] },
-    update: { productIds: [...ids] },
+    create: { organizationId: L.row.organizationId, connectionId: L.row.id, externalId: ext.externalId, productIds: [...ids], ...info },
+    update: { productIds: [...ids], ...info },
   });
 }
 
@@ -858,26 +866,18 @@ async function ingestCart(L: Loaded, cart: ExtCart) {
   const title = `Carrinho abandonado na loja: ${first.name}${cart.lines.length > 1 ? ` e mais ${cart.lines.length - 1}` : ""}`.slice(0, 160);
   const c = await prisma.customer.findUniqueOrThrow({ where: { id: customer.id } });
   const orgId = L.row.organizationId;
-  const mail = await prisma.$transaction(async (tx) => {
+  await prisma.$transaction(async (tx) => {
     const op = await tx.opportunity.create({ data: { organizationId: orgId, customerId: c.id, title, estimatedValueCents: Math.max(0, cart.totalCents) } });
     await audit(tx, L.ctx, "oportunidade.criar", "Opportunity", op.id, { titulo: title, origem: "carrinho abandonado" });
-    if (!c.marketingAllowed || !c.email) return false;
-    const first = c.name.split(" ")[0];
-    const company = (await getOrg(orgId, tx)).parsed.company.displayName;
-    await createEmailDraftTx(tx, L.ctx, {
-      customerId: c.id,
-      orderId: null,
-      type: "ACOMPANHAMENTO",
-      eventKey: `cart:${L.row.id}:${cart.externalId}`.slice(0, 190),
-      createdByAi: true,
-      subject: `${first}, os itens ainda estão no seu carrinho`,
-      body: `Olá, ${first}!\n\nVimos que você deixou ${cart.lines.map((l) => `${l.quantity}× ${l.name}`).join(", ")} no carrinho da nossa loja.${cart.recoveryUrl ? `\n\nPara continuar de onde parou: ${cart.recoveryUrl}` : ""}\n\nSe ficou alguma dúvida sobre tamanho, prazo ou troca, é só responder este e-mail.\n\n${company}`,
-    });
-    return true;
   });
+  // Automações › "Carrinho abandonado em sequência": lembrete programado conforme o modo escolhido
+  const what = title.replace("Carrinho abandonado na loja: ", "");
+  const note = await (await import("../automations/run"))
+    .cartDetected(orgId, { connectionId: L.row.id, cartId: cart.externalId, customerId: c.id, customerName: c.name, productName: what, totalCents: cart.totalCents, recoveryUrl: cart.recoveryUrl, at: new Date(cart.updatedAt || Date.now()) })
+    .catch((e) => (console.error("[loja] carrinho sem automação", e), "Virou oportunidade."));
   await prisma.storeSyncEvent.updateMany({
     where: { connectionId: L.row.id, dedupKey: `cart:${cart.externalId}` },
-    data: { detail: `${c.name} deixou ${title.replace("Carrinho abandonado na loja: ", "")} (${formatBRL(cart.totalCents)}) no carrinho. Virou oportunidade.${mail ? " A IA preparou um e-mail de lembrete, que só sai depois de aprovado." : " Sem e-mail: o cliente não aceitou receber novidades."}`, href: "/crm?tab=oportunidades" },
+    data: { detail: `${c.name} deixou ${what} (${formatBRL(cart.totalCents)}) no carrinho. ${note}`, href: "/agentes?tab=automacoes&a=CARRINHO" },
   });
   return true;
 }
@@ -1116,6 +1116,7 @@ export async function syncConnection(L: Loaded, budgetMs = 20_000) {
     const pushed = await pushStock(L, 200);
     await refreshWebhooksDaily(L);
     await prisma.storeConnection.update({ where: { id: L.row.id }, data: { lastSyncAt: new Date(), errorCount: 0 } });
+    if (L.row.errorCount > 0) await (await import("../automations/run")).resolveSyncIssues(L.row.organizationId, "a sincronização seguinte deu certo").catch(() => 0);
     return { orders, carts, pushed, adjusted, historyPending };
   } catch (e) {
     await recordError(L, e, "Sincronizar com a loja");
@@ -1168,10 +1169,14 @@ async function refreshWebhooksDaily(L: Loaded) {
 }
 
 /** Cron: todas as lojas conectadas. */
-export async function runStoreCron(budgetPerStoreMs = 15_000) {
-  const rows = await prisma.storeConnection.findMany({ where: { status: "CONECTADA" }, orderBy: { lastSyncAt: { sort: "asc", nulls: "first" } }, take: 200 });
+export async function runStoreCron(budgetPerStoreMs = 15_000, opts: { minAgeMs?: number; budgetMs?: number } = {}) {
+  const began = Date.now();
+  // no agendador frequente: só as lojas que não sincronizam há um tempo (no máximo uma vez por hora cada)
+  const stale = opts.minAgeMs ? { OR: [{ lastSyncAt: null }, { lastSyncAt: { lt: new Date(Date.now() - opts.minAgeMs) } }] } : {};
+  const rows = await prisma.storeConnection.findMany({ where: { status: "CONECTADA", ...stale }, orderBy: { lastSyncAt: { sort: "asc", nulls: "first" } }, take: 200 });
   let synced = 0;
   for (const row of rows) {
+    if (opts.budgetMs && Date.now() - began > opts.budgetMs - budgetPerStoreMs) break;
     const r = await syncConnection(await load(row), budgetPerStoreMs);
     if (!("error" in r)) synced++;
   }

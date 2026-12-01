@@ -286,6 +286,8 @@ export function mapWebhookOrder(raw: unknown): ExtOrder | null {
       : arr(o.shipping_lines).reduce<number>((a, x) => a + toCents(obj(x).price), 0),
     totalCents: setAmount("total_price_set", "total_price"),
     payment: paymentFrom(arr(o.payment_gateway_names).map((g) => str(g))),
+    // página do pedido para o cliente (pagamento pendente). TODO confirmar com loja real
+    paymentUrl: str(o.order_status_url) ?? undefined,
     // https://shopify.dev/docs/api/admin-rest/latest/resources/fulfillment (shipment_status "delivered")
     fulfillment: optional(fulfillmentFrom(
       str(o.fulfillment_status) === "fulfilled" ? "FULFILLED" : str(o.fulfillment_status),

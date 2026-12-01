@@ -905,6 +905,60 @@ model StockPromotion {
   @@index([productId])
 }
 
+/// Automações da loja (Agentes › Automações): modo, ajuste e textos de cada uma. Sem linha = padrão.
+model AutomationConfig {
+  id               String    @id @default(cuid())
+  organizationId   String
+  key              String // SYNC_FALHA | RESUMO_DIARIO | ESTOQUE_ACABANDO | ESTOQUE_PARADO | PIX_PENDENTE | CARRINHO | BOAS_VINDAS | PARCELA
+  mode             String // DESLIGADA | LIGADA | RASCUNHO | REGRA
+  param            Int
+  steps            String    @default("[]") // JSON [{subject, body}]
+  textApprovedAt   DateTime?
+  textApprovedById String?
+  textApprovedBy   String?
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([organizationId, key])
+}
+
+/// Histórico do que cada automação fez. `refKey` impede repetir o mesmo envio/aviso.
+/// Falhas com a loja virtual ficam abertas até "Tentar de novo" (resolvedAt).
+model AutomationRun {
+  id             String    @id @default(cuid())
+  organizationId String
+  key            String
+  outcome        String // ENVIADO | AGENDADO | RASCUNHO | ALERTA | RESOLVIDO | IGNORADO
+  detail         String
+  href           String?
+  customerId     String?
+  emailDraftId   String?
+  refKey         String?
+  resolvedAt     DateTime?
+  resolvedBy     String?
+  createdAt      DateTime  @default(now())
+
+  @@unique([organizationId, refKey])
+  @@index([organizationId, createdAt])
+  @@index([organizationId, key, createdAt])
+}
+
+/// Mensagem de uma sequência que sai mais tarde (carrinho, boas-vindas, Pix). O agendador processa quando vence.
+model AutomationJob {
+  id             String   @id @default(cuid())
+  organizationId String
+  key            String
+  step           Int
+  customerId     String
+  dueAt          DateTime
+  payload        String   @default("{}") // JSON com o que a mensagem precisa (produto, valor, link, pedido)
+  status         String   @default("PENDENTE") // PENDENTE | FEITO | CANCELADO
+  refKey         String
+  createdAt      DateTime @default(now())
+
+  @@unique([organizationId, refKey])
+  @@index([status, dueAt])
+}
+
 /// Pedidos de titulares de dados (LGPD art. 18): registrados pelo formulário público ou pela equipe.
 model PrivacyRequest {
   id             String    @id @default(cuid())
@@ -1155,6 +1209,11 @@ model StorePendingOrder {
   connectionId   String
   externalId     String
   productIds     String[]
+  number         String? // número que o cliente vê (lembrete de Pix/boleto)
+  customerId     String?
+  totalCents     Int?
+  payment        String? // PIX | BOLETO | ...
+  payUrl         String? // link do pedido na loja para pagar (quando a plataforma informa)
   createdAt      DateTime        @default(now())
   connection     StoreConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
 

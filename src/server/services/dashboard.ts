@@ -199,7 +199,7 @@ export async function todayBoard(ctx: Ctx, ref: DateKey, openGaps: number) {
   for (const st of stores) {
     const silentHours = Math.floor((Date.now() - (st.lastSyncAt ?? st.createdAt).getTime()) / 3_600_000);
     if (st.status === "ERRO") items.push({ tone: "danger", title: "Loja virtual parou de sincronizar", short: st.lastError ?? "conecte de novo", href: "/configuracoes?tab=loja" });
-    else if (st.errorCount > 0) items.push({ tone: "danger", title: "Loja virtual com falha", short: `${st.lastError ?? "erro de comunicação"} · tente de novo`, href: "/configuracoes?tab=loja" });
+    else if (st.errorCount > 0) items.push({ tone: "danger", title: "Loja virtual com falha", short: `${st.lastError ?? "erro de comunicação"} · tente de novo`, href: "/agentes?tab=automacoes&a=SYNC_FALHA" });
     else if (st.importedAt && silentHours >= 30) items.push({ tone: "danger", title: "Loja virtual sem responder", short: `sem sincronizar há ${silentHours} horas · tente de novo`, href: "/configuracoes?tab=loja" });
   }
   for (const c of waiting) items.push({ tone: "info", title: `${c.customer?.name ?? "Cliente"} espera resposta`, short: c.subject ?? c.handoffReason ?? "", href: `/atendimento?c=${c.id}` });

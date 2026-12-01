@@ -19,6 +19,10 @@
     {
       "path": "/api/cron/lojas",
       "schedule": "0 13 * * *"
+    },
+    {
+      "path": "/api/cron/automacoes",
+      "schedule": "0 14 * * *"
     }
   ]
 }

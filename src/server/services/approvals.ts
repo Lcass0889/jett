@@ -60,8 +60,9 @@ export async function reviewApproval(ctx: Ctx, id: string, approve: boolean, not
   const payload = JSON.parse(a.payload) as Record<string, unknown>;
 
   if (a.actionType === "ENVIO_EMAIL") {
-    const { reviewEmail } = await import("./mailx");
+    const { reviewEmail, sendIfAutomation } = await import("./mailx");
     await reviewEmail(ctx, String(payload.emailId), approve, note, a.version);
+    if (approve) await sendIfAutomation(ctx, String(payload.emailId));
     return prisma.approvalRequest.findUniqueOrThrow({ where: { id } });
   }
   if (a.actionType === "ENVIO_CAMPANHA") {

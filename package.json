@@ -24,7 +24,8 @@
     "admin:reset": "tsx scripts/reset-admin-password.ts",
     "demo:build": "node scripts/build-demo.mjs",
     "demo:account": "tsx scripts/demo-account.ts",
-    "demo:account:supabase": "sh -c 'set -a; . ./.env.supabase; set +a; tsx scripts/demo-account.ts \"$@\"' --"
+    "demo:account:supabase": "sh -c 'set -a; . ./.env.supabase; set +a; tsx scripts/demo-account.ts \"$@\"' --",
+    "agendador:supabase": "sh -c 'set -a; . ./.env.supabase; set +a; tsx scripts/supabase-agendador.ts'"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

@@ -39,7 +39,7 @@ async function renderFor(tx: Tx, orgId: string, type: string, customerId: string
 export async function createEmailDraftTx(
   tx: Tx,
   ctx: Ctx,
-  i: { customerId: string | null; orderId: string | null; type: string; eventKey?: string; subject?: string; body?: string; createdByAi?: boolean; campaignId?: string | null },
+  i: { customerId: string | null; orderId: string | null; type: string; eventKey?: string; subject?: string; body?: string; createdByAi?: boolean; campaignId?: string | null; marketing?: boolean },
 ) {
   if (i.eventKey) {
     const existing = await tx.emailDraft.findUnique({ where: { organizationId_eventKey: { organizationId: ctx.orgId, eventKey: i.eventKey } } });
@@ -62,7 +62,8 @@ export async function createEmailDraftTx(
       orderId: i.orderId,
       campaignId: i.campaignId ?? null,
       type: i.type,
-      marketing: MARKETING_EMAIL_TYPES.has(i.type),
+      // tipos promocionais são sempre marketing; automações de novidade (carrinho, boas-vindas) também marcam
+      marketing: MARKETING_EMAIL_TYPES.has(i.type) || i.marketing === true,
       toEmail: r.toEmail,
       subject: i.subject ?? r.subject,
       body: i.body ?? r.body,
@@ -151,6 +152,21 @@ export async function reviewEmail(ctx: Ctx, id: string, approve: boolean, reason
     await audit(tx, ctx, approve ? "email.aprovar" : "email.rejeitar", "EmailDraft", id, { versao: d.version, motivo: reason ?? null });
     return tx.emailDraft.findUniqueOrThrow({ where: { id } });
   });
+}
+
+/**
+ * Mensagem de automação aprovada sai na hora (a aprovação já é a decisão de mandar).
+ * Outros e-mails continuam esperando o "Enviar" ou o agendamento. Nunca derruba a aprovação.
+ */
+export async function sendIfAutomation(ctx: Ctx, id: string) {
+  const d = await prisma.emailDraft.findFirst({ where: { id, organizationId: ctx.orgId }, select: { state: true, eventKey: true } });
+  if (!d || d.state !== "APROVADO" || !d.eventKey?.startsWith("auto:")) return null;
+  try {
+    return await sendEmail(ctx, id);
+  } catch (e) {
+    console.error("[automação] e-mail aprovado não saiu", e);
+    return null;
+  }
 }
 
 export async function scheduleEmail(ctx: Ctx, id: string, at: Date) {
