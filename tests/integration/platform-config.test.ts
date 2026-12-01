@@ -12,6 +12,7 @@ import { readiness, removeStoreApp, saveGeneralConfig, saveMailConfig, saveStore
 import { getMailAdapter, mailMode } from "@/server/mail/adapter";
 import { shopifyAdapter } from "@/server/stores/adapters/shopify";
 import { cronAuthorized } from "@/server/cron-auth";
+import { billingPix, readPixKey, savePlatformSettings } from "@/server/admin/settings";
 
 const received: string[] = [];
 let server: Server;
@@ -61,7 +62,7 @@ function smtp(sock: Socket) {
 }
 
 const clean = async () => {
-  await prisma.platformSetting.deleteMany({ where: { key: { startsWith: "env." } } });
+  await prisma.platformSetting.deleteMany({ where: { OR: [{ key: { startsWith: "env." } }, { key: { in: ["pix.key", "pix.holder", "billing.contact"] } }] } });
   clearPlatformEnvCache();
   await loadPlatformEnv(true);
 };
@@ -158,5 +159,25 @@ describe("Configuração da plataforma no painel", () => {
     await saveGeneralConfig("x", { APP_URL: "https://jett.test", AI_DAILY_LIMIT: "", PLATFORM_ADMIN_EMAILS: "" });
     expect((await readiness()).find((i) => i.id === "site")!.ok).toBe(true);
     expect(items.filter((i) => i.level === "obrigatorio").map((i) => i.id)).toEqual(["site", "segredos", "ia", "email", "pix"]);
+  });
+
+  it("chave Pix: aceita a chave ou o código Pix Copia e Cola (tira a chave e o titular); erro em português", async () => {
+    const f = (id: string, v: string) => `${id}${String(v.length).padStart(2, "0")}${v}`;
+    const evp = "123e4567-e89b-12d3-a456-426614174000";
+    const code = (acc: string) => f("00", "01") + f("26", acc) + f("52", "0000") + f("53", "986") + f("58", "BR") + f("59", "JETT TECNOLOGIA LTDA") + f("60", "SAO PAULO") + f("62", f("05", "***")) + "6304ABCD";
+    const estatico = code(f("00", "br.gov.bcb.pix") + f("01", evp) + f("02", "Mensalidade do Jett"));
+    expect(estatico.length).toBeGreaterThan(140);
+    expect(readPixKey(estatico)).toEqual({ key: evp, holder: "JETT TECNOLOGIA LTDA" });
+    expect(readPixKey(" " + evp + " ")).toEqual({ key: evp });
+    // cobrança única (só tem link, sem chave)
+    expect(() => readPixKey(code(f("00", "br.gov.bcb.pix") + f("25", "pix.banco.example/qr/v2/abc123")))).toThrow(/cobrança única/);
+    expect(() => readPixKey("x".repeat(150))).toThrow(/não parece uma chave Pix/);
+    // salvar pelo painel: titular vem do código quando o campo está vazio
+    expect(await savePlatformSettings("equipe@jett.test", { pixKey: estatico, pixHolder: "", contact: "" })).toMatch(/tirei a chave/);
+    expect(await billingPix()).toMatchObject({ key: evp, holder: "JETT TECNOLOGIA LTDA" });
+    // titular digitado vale mais que o do código
+    await savePlatformSettings("equipe@jett.test", { pixKey: estatico, pixHolder: "Jett", contact: "" });
+    expect((await billingPix())?.holder).toBe("Jett");
+    await expect(savePlatformSettings("x", { pixKey: evp, pixHolder: "n".repeat(130), contact: "" })).rejects.toThrow(/titular/);
   });
 });

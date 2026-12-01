@@ -43,8 +43,7 @@ export const POST = adminRoute(async ({ req, admin }) => {
       case "resetOwnerPassword":
         return { ok: true, ...(await adminResetStoreOwnerPassword(c.orgId, c.email)) };
       case "saveSettings":
-        await savePlatformSettings(admin.email, c.settings);
-        return { ok: true, message: "Configurações salvas." };
+        return { ok: true, message: await savePlatformSettings(admin.email, c.settings) };
       case "createAdmin":
         return { ok: true, ...(await createAdminUser(c.admin)) };
       case "setAdminActive":

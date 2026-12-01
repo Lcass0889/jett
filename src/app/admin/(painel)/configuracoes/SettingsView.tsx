@@ -62,7 +62,7 @@ export function SettingsView({ d, meId }: { d: SettingsData; meId: string }) {
       {tab === "email" && <MailCard m={d.config.mail} />}
       {tab === "lojas" && <StoreAppsCard apps={d.config.storeApps} />}
       {tab === "agendador" && <SchedulerCard s={d.config.scheduler} />}
-      {tab === "cobranca" && <BillingTab d={d} />}
+      {tab === "cobranca" && <BillingTab key={JSON.stringify(d.settings)} d={d} />}
       {tab === "equipe" && <TeamTab d={d} meId={meId} />}
     </div>
   );
@@ -388,7 +388,7 @@ function BillingTab({ d }: { d: SettingsData }) {
               cmd({ type: "saveSettings", settings: s });
             }}
           >
-            <Field label="Chave Pix" htmlFor="c-pix" hint="CNPJ, e-mail, telefone ou chave aleatória.">
+            <Field label="Chave Pix" htmlFor="c-pix" hint="CPF, CNPJ, e-mail, telefone ou chave aleatória. Também dá para colar o código Pix Copia e Cola.">
               <Input id="c-pix" value={s.pixKey} onChange={(e) => setS({ ...s, pixKey: e.target.value })} />
             </Field>
             <Field label="Nome do titular" htmlFor="c-holder">
