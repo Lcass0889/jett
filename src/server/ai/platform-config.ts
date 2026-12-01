@@ -16,32 +16,36 @@ export const AI_KEY_SETTING = "ai.apiKey";
 export const AI_MODEL_SETTING = "ai.model";
 
 /**
- * Segredo que cifra a chave. Usa PLATFORM_SECRET_KEY ou STORE_CREDENTIALS_KEY quando existem;
- * senão deriva do SESSION_SECRET (sempre presente). Se o segredo mudar, a chave salva deixa de abrir
- * e o painel pede para salvá-la de novo.
+ * Segredo que cifra as chaves salvas no painel. Usa PLATFORM_SECRET_KEY ou STORE_CREDENTIALS_KEY quando existem;
+ * senão deriva do SESSION_SECRET (sempre presente). Para abrir, tenta todos: acrescentar um desses segredos
+ * na hospedagem depois não tranca o que já foi salvo (e o próximo salvamento já usa o novo).
  */
-function cipherKey(): Buffer {
-  const base = process.env.PLATFORM_SECRET_KEY || process.env.STORE_CREDENTIALS_KEY || process.env.SESSION_SECRET || "dev-local";
-  return createHash("sha256").update(`platform-ai:${base}`).digest();
+function cipherKeys(): Buffer[] {
+  const bases = [process.env.PLATFORM_SECRET_KEY, process.env.STORE_CREDENTIALS_KEY, process.env.SESSION_SECRET].filter((b): b is string => !!b);
+  if (!bases.length) bases.push("dev-local");
+  return [...new Set(bases)].map((b) => createHash("sha256").update(`platform-ai:${b}`).digest());
 }
 
 export function sealSecret(plain: string): string {
   const iv = randomBytes(12);
-  const c = createCipheriv("aes-256-gcm", cipherKey(), iv);
+  const c = createCipheriv("aes-256-gcm", cipherKeys()[0], iv);
   const data = Buffer.concat([c.update(plain, "utf8"), c.final()]);
   return `v1:${iv.toString("base64")}:${c.getAuthTag().toString("base64")}:${data.toString("base64")}`;
 }
 
 export function unsealSecret(sealed: string): string | null {
-  try {
-    const [v, iv, tag, data] = sealed.split(":");
-    if (v !== "v1" || !iv || !tag || !data) return null;
-    const d = createDecipheriv("aes-256-gcm", cipherKey(), Buffer.from(iv, "base64"));
-    d.setAuthTag(Buffer.from(tag, "base64"));
-    return Buffer.concat([d.update(Buffer.from(data, "base64")), d.final()]).toString("utf8");
-  } catch {
-    return null;
+  const [v, iv, tag, data] = sealed.split(":");
+  if (v !== "v1" || !iv || !tag || !data) return null;
+  for (const k of cipherKeys()) {
+    try {
+      const d = createDecipheriv("aes-256-gcm", k, Buffer.from(iv, "base64"));
+      d.setAuthTag(Buffer.from(tag, "base64"));
+      return Buffer.concat([d.update(Buffer.from(data, "base64")), d.final()]).toString("utf8");
+    } catch {
+      // tenta o próximo segredo
+    }
   }
+  return null;
 }
 
 export const keyHint = (k: string) => (k.length > 8 ? `•••• ${k.slice(-4)}` : "••••");

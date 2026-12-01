@@ -20,7 +20,7 @@ Arquitetura: **banco PostgreSQL no Supabase** + **site na Vercel** (ou qualquer 
 
 ## 2. Variáveis de ambiente (painel da Vercel → Settings → Environment Variables)
 
-> Desde 01/12/2026 quase tudo pode ser configurado no painel **/admin → Configurações** (aba **Prontidão** mostra o que falta): endereço do site, e-mail (SMTP), chave da IA, Pix, aplicativos das lojas virtuais (Shopify, Nuvemshop, Tray, Loja Integrada), limite da IA, e-mails de aviso e o agendador das automações. O que for salvo lá vale antes da variável da Vercel; a variável continua como reserva. **Só ficam obrigatoriamente na Vercel:** `DATABASE_URL`/`DIRECT_URL`, `SESSION_SECRET`, `STORE_CREDENTIALS_KEY` e, para a tarefa diária da Vercel, `CRON_SECRET`.
+> Desde 01/12/2026 quase tudo pode ser configurado no painel **/admin → Configurações** (aba **Prontidão** mostra o que falta): endereço do site, e-mail (SMTP), chave da IA, Pix, aplicativos das lojas virtuais (Shopify, Nuvemshop, Tray, Loja Integrada), limite da IA, e-mails de aviso e o agendador das automações. O que for salvo lá vale antes da variável da Vercel; a variável continua como reserva. **Só ficam obrigatoriamente na Vercel:** `DATABASE_URL`/`DIRECT_URL`, `SESSION_SECRET` e, para a tarefa diária da Vercel, `CRON_SECRET`. `STORE_CREDENTIALS_KEY` é opcional (sem ela, as credenciais das lojas usam uma chave derivada do `SESSION_SECRET`; pôr depois não tranca o que já foi salvo). Variável nova ou trocada na Vercel só vale depois de **Deployments → Redeploy**.
 
 Todas estão explicadas em [`.env.example`](../.env.example). Para produção:
 

@@ -159,7 +159,7 @@ function GeneralCard({ g }: { g: SettingsData["config"]["general"] }) {
           </div>
         </form>
         <Notice tone="info" className="mt-5" title="O que fica só na Vercel">
-          Dois segredos não podem ficar aqui, porque protegem o próprio painel: <code>SESSION_SECRET</code> (as sessões de login) e <code>STORE_CREDENTIALS_KEY</code> (as chaves das lojas virtuais). Configure uma vez em Vercel → Settings → Environment Variables e não troque depois.
+          Um segredo não pode ficar aqui, porque protege o próprio painel: <code>SESSION_SECRET</code> (32 caracteres ou mais; protege os logins e as chaves salvas). Opcional: <code>STORE_CREDENTIALS_KEY</code>, uma chave separada para as credenciais das lojas virtuais. Configure em Vercel → Settings → Environment Variables (Production) e depois publique de novo em Deployments → Redeploy: sem isso a variável não vale. Não troque o <code>SESSION_SECRET</code> depois.
         </Notice>
       </CardBody>
     </Card>

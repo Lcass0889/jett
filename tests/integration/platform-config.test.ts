@@ -8,11 +8,13 @@ import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/server/db";
 import { clearPlatformEnvCache, loadPlatformEnv, platformEnv, platformEnvView, savePlatformEnv } from "@/server/platform/env";
-import { readiness, removeStoreApp, saveGeneralConfig, saveMailConfig, saveStoreApp, schedulerStatus, turnOnScheduler } from "@/server/platform/admin-config";
+import { readiness, removeStoreApp, serverSecrets, saveGeneralConfig, saveMailConfig, saveStoreApp, schedulerStatus, turnOnScheduler } from "@/server/platform/admin-config";
 import { getMailAdapter, mailMode } from "@/server/mail/adapter";
 import { shopifyAdapter } from "@/server/stores/adapters/shopify";
 import { cronAuthorized } from "@/server/cron-auth";
 import { billingPix, readPixKey, savePlatformSettings } from "@/server/admin/settings";
+import { seal, unseal } from "@/server/stores/crypto";
+import { sealSecret, unsealSecret } from "@/server/ai/platform-config";
 
 const received: string[] = [];
 let server: Server;
@@ -179,5 +181,38 @@ describe("Configuração da plataforma no painel", () => {
     await savePlatformSettings("equipe@jett.test", { pixKey: estatico, pixHolder: "Jett", contact: "" });
     expect((await billingPix())?.holder).toBe("Jett");
     await expect(savePlatformSettings("x", { pixKey: evp, pixHolder: "n".repeat(130), contact: "" })).rejects.toThrow(/titular/);
+  });
+
+  it("segredos do servidor: STORE_CREDENTIALS_KEY é opcional e pôr ela depois não tranca nada já salvo", () => {
+    const saved = { s: process.env.SESSION_SECRET, k: process.env.STORE_CREDENTIALS_KEY, p: process.env.PLATFORM_SECRET_KEY };
+    try {
+      process.env.SESSION_SECRET = "s".repeat(40);
+      delete process.env.STORE_CREDENTIALS_KEY;
+      delete process.env.PLATFORM_SECRET_KEY;
+      expect(serverSecrets()).toMatchObject({ ok: true });
+      expect(serverSecrets().detail).toMatch(/opcional/);
+      const loja = seal("token-da-loja");
+      const painel = sealSecret("senha-do-smtp");
+      // a pessoa acrescenta a chave na Vercel e publica de novo
+      process.env.STORE_CREDENTIALS_KEY = "k".repeat(48);
+      expect(serverSecrets()).toMatchObject({ ok: true });
+      expect(unseal(loja)).toBe("token-da-loja");
+      expect(unsealSecret(painel)).toBe("senha-do-smtp");
+      // o que for salvo agora usa a chave nova e também abre
+      expect(unseal(seal("novo"))).toBe("novo");
+      expect(unsealSecret(sealSecret("nova"))).toBe("nova");
+      // chave curta: o painel explica e lembra do Redeploy
+      process.env.STORE_CREDENTIALS_KEY = "curta";
+      expect(serverSecrets().ok).toBe(false);
+      expect(serverSecrets().detail).toMatch(/5 caracteres.*Redeploy/);
+      process.env.STORE_CREDENTIALS_KEY = "";
+      process.env.SESSION_SECRET = "";
+      expect(serverSecrets().detail).toMatch(/Falta SESSION_SECRET.*Redeploy/);
+    } finally {
+      for (const [n, v] of [["SESSION_SECRET", saved.s], ["STORE_CREDENTIALS_KEY", saved.k], ["PLATFORM_SECRET_KEY", saved.p]] as const) {
+        if (v === undefined) delete process.env[n];
+        else process.env[n] = v;
+      }
+    }
   });
 });

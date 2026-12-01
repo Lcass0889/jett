@@ -220,6 +220,20 @@ export async function runTickNow(by: string) {
 
 export type ReadyItem = { id: string; title: string; ok: boolean; level: "obrigatorio" | "recomendado" | "opcional"; detail: string; tab: string };
 
+/**
+ * Segredos que só podem ficar na hospedagem. SESSION_SECRET é o obrigatório; STORE_CREDENTIALS_KEY é opcional
+ * (sem ela, as credenciais das lojas usam uma chave derivada do SESSION_SECRET). Variável salva na Vercel só
+ * passa a valer depois de publicar de novo (Deployments → Redeploy).
+ */
+export function serverSecrets(): { ok: boolean; detail: string } {
+  const redeploy = " Depois de salvar em Vercel → Settings → Environment Variables (ambiente Production), publique de novo em Deployments → ⋯ → Redeploy: a variável só vale para publicações novas.";
+  const session = (process.env.SESSION_SECRET ?? "").trim().length;
+  const store = process.env.STORE_CREDENTIALS_KEY?.trim();
+  if (session < 32) return { ok: false, detail: (session ? `SESSION_SECRET tem só ${session} caracteres; precisa de 32 ou mais.` : "Falta SESSION_SECRET (32 caracteres ou mais).") + redeploy };
+  if (store && store.length < 32) return { ok: false, detail: `STORE_CREDENTIALS_KEY tem só ${store.length} caracteres; precisa de 32 ou mais (ou apague essa variável: ela é opcional).` + redeploy };
+  return { ok: true, detail: store ? "SESSION_SECRET e STORE_CREDENTIALS_KEY estão na hospedagem." : "SESSION_SECRET está na hospedagem. As chaves das lojas virtuais usam uma chave derivada dele (STORE_CREDENTIALS_KEY é opcional)." };
+}
+
 export async function readiness(scheduler?: SchedulerStatus): Promise<ReadyItem[]> {
   await loadPlatformEnv();
   const [pix, ai, sched, demo] = await Promise.all([
@@ -230,10 +244,10 @@ export async function readiness(scheduler?: SchedulerStatus): Promise<ReadyItem[
   ]);
   const site = appUrl();
   const mailOn = (platformEnv("MAIL_MODE") ?? "simulation") === "smtp" && !!platformEnv("SMTP_HOST") && !!platformEnv("MAIL_FROM");
-  const secretsOk = (process.env.SESSION_SECRET ?? "").length >= 32 && !!process.env.STORE_CREDENTIALS_KEY?.trim();
+  const secrets = serverSecrets();
   const items: ReadyItem[] = [
     { id: "site", title: "Endereço do site", ok: isHttps(site), level: "obrigatorio", detail: isHttps(site) ? site : "Os e-mails levam links para o Jett: salve o endereço com https://.", tab: "geral" },
-    { id: "segredos", title: "Segredos do servidor", ok: secretsOk, level: "obrigatorio", detail: secretsOk ? "SESSION_SECRET e STORE_CREDENTIALS_KEY estão na hospedagem." : "Ficam só na Vercel (não dá para guardar aqui): SESSION_SECRET (32+ caracteres) e STORE_CREDENTIALS_KEY.", tab: "geral" },
+    { id: "segredos", title: "Segredos do servidor", ok: secrets.ok, level: "obrigatorio", detail: secrets.detail, tab: "geral" },
     { id: "ia", title: "IA do atendimento", ok: ai?.mode === "provider", level: "obrigatorio", detail: ai?.mode === "provider" ? "Ligada para todas as lojas." : "Sem a chave, as lojas recebem respostas prontas do sistema.", tab: "ia" },
     { id: "email", title: "Envio de e-mail", ok: mailOn, level: "obrigatorio", detail: mailOn ? `Enviando por ${platformEnv("SMTP_HOST")}.` : "Em simulação: confirmações, convites, cobranças e campanhas não saem.", tab: "email" },
     { id: "pix", title: "Pix para receber as mensalidades", ok: billingMode() !== "manual" || !!pix.pixKey, level: "obrigatorio", detail: pix.pixKey ? `Chave ${pix.pixKey}.` : "Sem chave Pix, as lojas não sabem como pagar.", tab: "cobranca" },
