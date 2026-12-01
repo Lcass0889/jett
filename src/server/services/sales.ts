@@ -334,12 +334,19 @@ export async function listOrders(
   if (f.channel) where.channel = f.channel;
   if (f.fulfillment) where.fulfillmentStatus = f.fulfillment;
   if (f.customerId) where.customerId = f.customerId;
-  if (f.from || f.to) where.createdAt = { gte: f.from, lte: f.to };
+  const and: Prisma.OrderWhereInput[] = [];
+  // período: pedido confirmado conta pela data da confirmação; rascunho e cancelado sem confirmação, pela criação
+  if (f.from || f.to) {
+    const range = { gte: f.from, lte: f.to };
+    and.push({ OR: [{ confirmedAt: range }, { confirmedAt: null, createdAt: range }] });
+  }
   if (f.q) {
     const n = Number(f.q.replace(/\D/g, ""));
-    where.OR = [{ customer: { name: { contains: f.q, mode: "insensitive" } } }, ...(n ? [{ number: n }] : [])];
+    and.push({ OR: [{ customer: { name: { contains: f.q, mode: "insensitive" } } }, ...(n ? [{ number: n }] : [])] });
   }
-  const [total, items] = await Promise.all([
+  if (and.length) where.AND = and;
+  const confirmedWhere: Prisma.OrderWhereInput = { ...where, AND: [...and, { status: "CONFIRMED" }] };
+  const [total, items, gross, orgReturns] = await Promise.all([
     prisma.order.count({ where }),
     prisma.order.findMany({
       where,
@@ -348,12 +355,31 @@ export async function listOrders(
       skip: (page - 1) * pageSize,
       take: pageSize,
     }),
+    prisma.order.aggregate({ where: confirmedWhere, _sum: { totalCents: true } }),
+    prisma.returnRecord.groupBy({ by: ["orderId"], where: { organizationId: ctx.orgId }, _sum: { revenueCents: true } }),
   ]);
+  const returnedBy = new Map(orgReturns.map((r) => [r.orderId, r._sum.revenueCents ?? 0]));
+  // devoluções dos pedidos confirmados que entram no filtro (descontadas do total vendido)
+  let returnedInFilter = 0;
+  if (returnedBy.size) {
+    const hit = await prisma.order.findMany({ where: { ...confirmedWhere, id: { in: [...returnedBy.keys()] } }, select: { id: true } });
+    returnedInFilter = hit.reduce((a, o) => a + (returnedBy.get(o.id) ?? 0), 0);
+  }
   return {
     total,
     page,
     pageSize,
-    items: items.map((o) => ({ ...o, units: o.items.reduce((a, i) => a + i.quantity, 0), receivedCents: o.receipts.reduce((a, r) => a + r.amountCents, 0) })),
+    confirmedNetCents: (gross._sum.totalCents ?? 0) - returnedInFilter,
+    items: items.map((o) => {
+      const returnedCents = returnedBy.get(o.id) ?? 0;
+      return {
+        ...o,
+        units: o.items.reduce((a, i) => a + i.quantity, 0),
+        receivedCents: o.receipts.reduce((a, r) => a + r.amountCents, 0),
+        returnedCents,
+        netCents: Math.max(0, o.totalCents - returnedCents),
+      };
+    }),
   };
 }
 

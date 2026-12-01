@@ -20,7 +20,7 @@ const EXTRA_NAV: NavEntry[] = [{ href: "/agentes", label: "Agentes", icon: Workf
 
 export type ShellBilling = { status: string; trialDaysLeft: number | null; graceEndsAt: string | null; locked: boolean; cancelAt: string | null };
 
-type AssistantCtx = { messages: AssistantMsg[]; send: (t: string, ctx?: { customerId?: string; productId?: string }) => Promise<void>; loading: boolean; modeLabel: string };
+type AssistantCtx = { messages: AssistantMsg[]; send: (t: string, ctx?: { customerId?: string; productId?: string }) => Promise<void>; clear: () => void; loading: boolean; modeLabel: string };
 const ACtx = createContext<AssistantCtx | null>(null);
 export const useAssistant = () => useContext(ACtx)!;
 
@@ -48,6 +48,7 @@ function Inner({ user, orgName, dataMode, aiMode, billing, children }: { user: U
   const pathname = usePathname();
   const mailSim = useMailSimulated();
   const [notifications, setNotifications] = useState<ShellNotification[]>([]);
+  const [counts, setCounts] = useState<{ badges: Record<string, number>; subs: Record<string, Record<string, number>> } | null>(null);
   // listas do menu: as abas de cada setor (o primeiro item é a aba padrão); abas restritas só para quem tem acesso
   const navSubitems = useMemo(() => {
     const costs = can(user.role, "inventory:costs");
@@ -112,13 +113,20 @@ function Inner({ user, orgName, dataMode, aiMode, billing, children }: { user: U
         { key: "regras", label: "Regras da IA" },
       ],
     };
+    // números só onde algo espera alguém (vêm do servidor junto com as notificações)
+    if (counts)
+      for (const [href, items] of Object.entries(subs)) {
+        const c = counts.subs[href];
+        if (c) subs[href] = items.map((it) => (c[it.key] ? { ...it, count: c[it.key] } : it));
+      }
     return subs;
-  }, [user.role, mailSim]);
+  }, [user.role, mailSim, counts]);
   const [messages, setMessages] = useState<AssistantMsg[]>([]);
   const [loading, setLoading] = useState(false);
 
   const loadNotifications = useCallback(() => {
     api<ShellNotification[]>("/api/notifications").then(setNotifications).catch(() => {});
+    api<{ badges: Record<string, number>; subs: Record<string, Record<string, number>> }>("/api/nav-counts").then(setCounts).catch(() => {});
   }, []);
   useEffect(() => {
     loadNotifications();
@@ -158,12 +166,13 @@ function Inner({ user, orgName, dataMode, aiMode, billing, children }: { user: U
   return (
     <UCtx.Provider value={user}>
       <NavProgressProvider>
-      <ACtx.Provider value={{ messages, send, loading, modeLabel: aiMode }}>
+      <ACtx.Provider value={{ messages, send, clear: () => setMessages([]), loading, modeLabel: aiMode }}>
         <AppShell
           basePath=""
           shortLabels
           autoCollapse
           navSubitems={navSubitems}
+          navBadges={counts?.badges}
           extraNav={EXTRA_NAV}
           banner={billing ? <BillingBanner b={billing} admin={user.role === "ADMIN"} /> : undefined}
           orgName={orgName}

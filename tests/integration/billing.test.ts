@@ -124,6 +124,32 @@ describe("Assinatura das lojas", () => {
     expect((await syncSubscription(fx.org.id)).status).toBe("CANCELADA");
     await expect(assertWritable(fx.org.id)).rejects.toMatchObject({ status: 402 });
   });
+
+  it("assinar de novo depois de cancelar: aguarda o pagamento (sem acesso antes), e pagar abre o período", async () => {
+    expect((await sub(fx)).status).toBe("CANCELADA");
+    const { invoice } = await subscribe(fx.admin);
+    const s = await sub(fx);
+    expect(s.status).toBe("PENDENTE");
+    expect(s.periodEnd).toBeNull();
+    expect(invoice.status).toBe("ABERTA");
+    await expect(assertWritable(fx.org.id)).rejects.toMatchObject({ status: 402 });
+    await expect(subscribe(fx.admin)).rejects.toThrow(/falta só o pagamento/);
+    await markInvoicePaid(invoice.id, "teste");
+    const paid = await sub(fx);
+    expect(paid.status).toBe("ATIVA");
+    expect(paid.periodEnd!.getTime()).toBeGreaterThan(Date.now());
+    await assertWritable(fx.org.id);
+  });
+
+  it("conta suspensa com fatura vencida não reassina por fora: precisa pagar a vencida", async () => {
+    const f2 = await makeOrg("Cobranca2", { paid: false });
+    await syncSubscription(f2.org.id);
+    const inv = (await invoices(f2))[0];
+    await prisma.invoice.update({ where: { id: inv.id }, data: { status: "VENCIDA" } });
+    await setSub(f2, { status: "SUSPENSA", suspendedAt: new Date() });
+    await expect(subscribe(f2.admin)).rejects.toThrow(/fatura vencida/);
+    expect((await sub(f2)).status).toBe("SUSPENSA");
+  });
 });
 
 describe("Plano único", () => {

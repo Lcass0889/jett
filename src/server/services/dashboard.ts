@@ -175,15 +175,15 @@ const brl = (c: number) => new Intl.NumberFormat("pt-BR", { style: "currency", c
 
 /**
  * Abertura do painel: o dia de hoje (vendas e conversas novas) e "Para hoje",
- * com pessoas e produtos pelo nome. Ordem: cliente esperando, perguntas sem resposta,
- * falta de estoque, dinheiro parado, estoque baixo, retornos atrasados.
+ * com pessoas e produtos pelo nome. Ordem: loja virtual com falha, cliente esperando, perguntas sem resposta,
+ * saldo para conferir, falta de estoque, dinheiro parado, comprar esta semana, empacados, retornos atrasados.
  */
 export async function todayBoard(ctx: Ctx, ref: DateKey, openGaps: number) {
   const from = startOfDay(ref, ctx.tz);
   const to = endOfDay(ref, ctx.tz);
   const costs = can(ctx.role, "inventory:costs");
   if (costs) await ensureMetricsFresh(ctx.orgId);
-  const [orders, convs, waiting, smart, lots, overdue] = await Promise.all([
+  const [orders, convs, waiting, smart, lots, overdue, stores] = await Promise.all([
     prisma.order.aggregate({ where: { organizationId: ctx.orgId, status: "CONFIRMED", confirmedAt: { gte: from, lte: to } }, _count: { _all: true }, _sum: { totalCents: true } }),
     prisma.conversation.count({ where: { organizationId: ctx.orgId, channel: { not: LAB_CHANNEL }, createdAt: { gte: from, lte: to } } }),
     prisma.conversation.findMany({ where: { organizationId: ctx.orgId, channel: { not: LAB_CHANNEL }, status: "WAITING_HUMAN" }, orderBy: { updatedAt: "asc" }, take: 5, select: { id: true, subject: true, handoffReason: true, customer: { select: { name: true } } } }),
@@ -191,18 +191,30 @@ export async function todayBoard(ctx: Ctx, ref: DateKey, openGaps: number) {
     can(ctx.role, "inventory:read") ? smartStockSummary(ctx).catch(() => null) : null,
     costs ? prisma.lotMetric.findMany({ where: { organizationId: ctx.orgId, priorityGroup: { lte: 3 } }, orderBy: [{ priorityGroup: "asc" }, { capitalCents: "desc" }], take: 4 }) : [],
     prisma.followUpTask.count({ where: { organizationId: ctx.orgId, status: "ABERTA", dueAt: { lt: new Date() } } }),
+    // loja virtual com falha de sincronização (quem pode mexer na integração resolve)
+    can(ctx.role, "settings:write") ? prisma.storeConnection.findMany({ where: { organizationId: ctx.orgId, status: { not: "PAUSADA" } }, select: { status: true, lastError: true, errorCount: true, lastSyncAt: true, createdAt: true, importedAt: true } }) : [],
   ]);
   const names = new Map((await prisma.product.findMany({ where: { id: { in: lots.map((l) => l.productId) } }, select: { id: true, name: true } })).map((p) => [p.id, p.name]));
   const items: TodayItem[] = [];
+  for (const st of stores) {
+    const silentHours = Math.floor((Date.now() - (st.lastSyncAt ?? st.createdAt).getTime()) / 3_600_000);
+    if (st.status === "ERRO") items.push({ tone: "danger", title: "Loja virtual parou de sincronizar", short: st.lastError ?? "conecte de novo", href: "/configuracoes?tab=loja" });
+    else if (st.errorCount > 0) items.push({ tone: "danger", title: "Loja virtual com falha", short: `${st.lastError ?? "erro de comunicação"} · tente de novo`, href: "/configuracoes?tab=loja" });
+    else if (st.importedAt && silentHours >= 30) items.push({ tone: "danger", title: "Loja virtual sem responder", short: `sem sincronizar há ${silentHours} horas · tente de novo`, href: "/configuracoes?tab=loja" });
+  }
   for (const c of waiting) items.push({ tone: "info", title: `${c.customer?.name ?? "Cliente"} espera resposta`, short: c.subject ?? c.handoffReason ?? "", href: `/atendimento?c=${c.id}` });
   if (openGaps) items.push({ tone: "info", title: plural(openGaps, "pergunta ficou", "perguntas ficaram") + " sem resposta da IA", short: "cadastre a resposta na base", href: "/configuracoes?tab=conhecimento" });
-  for (const p of smart?.out ?? []) items.push({ tone: "danger", title: `${p.name} acabou`, short: "veja a sugestão de compra", href: `/inventario?tab=avisos&p=${p.id}` });
-  for (const p of smart?.now ?? []) items.push({ tone: "danger", title: `Comprar ${p.name}`, short: p.rangeText ?? "no ponto de compra", href: `/inventario?tab=avisos&p=${p.id}` });
   for (const p of smart?.check ?? []) items.push({ tone: "warning", title: `Confira ${p.name} na prateleira`, short: "o saldo pode não bater", href: `/inventario?tab=avisos&p=${p.id}` });
+  for (const p of smart?.out ?? [])
+    items.push({ tone: "danger", title: `${p.name} acabou`, short: p.perDay > 0 ? `cerca de ${brl(p.lostPerDayCents)} por dia sem vender` : `mínimo de ${p.minQuantity} un.`, href: `/inventario?tab=avisos&p=${p.id}` });
+  for (const p of smart?.now ?? [])
+    items.push({ tone: "danger", title: `${p.name} vai acabar`, short: p.rangeText && p.perDay > 0 ? `${p.rangeText}; compras levam ${plural(p.leadDays, "dia", "dias")}` : `restam ${p.balance} un.`, href: `/inventario?tab=avisos&p=${p.id}` });
   for (const l of lots)
     items.push({ tone: "warning", title: names.get(l.productId) ?? l.sku, short: l.priorityGroup === 1 ? `${brl(l.capitalCents ?? 0)} pagos e parados há ${l.ageDays ?? "?"} dias` : PRIORITY_GROUP_LABEL[l.priorityGroup!].toLowerCase(), href: `/inventario/sku/${l.productId}?lote=${l.lotId}` });
-  if (smart?.week) items.push({ tone: "warning", title: plural(smart.week, "produto para comprar", "produtos para comprar") + " esta semana", short: "ainda dá tempo", href: "/inventario?tab=avisos" });
-  if (smart?.stuck) items.push({ tone: "warning", title: plural(smart.stuck, "produto empacado", "produtos empacados"), short: "sem vender no tempo combinado", href: "/inventario?tab=avisos&ver=empacados" });
+  for (const p of smart?.weekList ?? []) items.push({ tone: "warning", title: `${p.name} está acabando`, short: p.rangeText ?? "comprar esta semana", href: `/inventario?tab=avisos&p=${p.id}` });
+  if (smart && smart.week > smart.weekList.length)
+    items.push({ tone: "warning", title: `Mais ${plural(smart.week - smart.weekList.length, "produto", "produtos")} para comprar esta semana`, short: "ainda dá tempo", href: "/inventario?tab=avisos" });
+  if (smart?.stuck) items.push({ tone: "warning", title: plural(smart.stuck, "produto empacado", "produtos empacados"), short: smart.stuckCents ? `${brl(smart.stuckCents)} parados no estoque` : "sem vender no tempo combinado", href: "/inventario?tab=avisos&ver=empacados" });
   if (overdue) items.push({ tone: "warning", title: plural(overdue, "retorno a cliente atrasado", "retornos a clientes atrasados"), short: "tarefas de pós-venda", href: "/crm?tab=tarefas" });
   return { ordersToday: orders._count._all, centsToday: orders._sum.totalCents ?? 0, convsToday: convs, items };
 }

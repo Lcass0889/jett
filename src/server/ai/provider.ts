@@ -105,17 +105,30 @@ function planStaff(i: PlanInput): Plan {
       calls.push({ name: "listSupplierDueRisks", args: {} });
       break;
     case "RECUPERACAO":
-    case "EXPLICAR_SKU":
-    case "CAMPANHA":
       if (sku) calls.push({ name: "getStockIntelligence", args: { sku } });
-      else if (intent !== "EXPLICAR_SKU") calls.push({ name: "listStagnantStock", args: { paidOnly: intent === "CAMPANHA" } });
+      else calls.push({ name: "listCostRecovery", args: {} });
+      break;
+    case "EXPLICAR_SKU":
+      if (sku) calls.push({ name: "getStockIntelligence", args: { sku } });
+      break;
+    case "CAMPANHA":
+      calls.push({ name: "getCampaignAudience", args: { sku: sku ?? null } });
+      break;
+    case "DESEMPENHO":
+      calls.push({ name: "getCommercialPerformance", args: {} });
+      break;
+    case "CLIENTES_INATIVOS":
+      calls.push({ name: "listInactiveCustomers", args: {} });
+      break;
+    case "APROVACOES":
+      calls.push({ name: "listPendingApprovals", args: {} });
       break;
     case "RESUMO_CLIENTE":
       if (i.context.customerId) calls.push({ name: "getCustomerSummary", args: { customerId: i.context.customerId } });
       break;
     case "CRIAR_EMAIL":
       if (i.context.customerId)
-        calls.push({ name: "createEmailDraft", args: { customerId: i.context.customerId, template: t.includes("satisfa") ? "PESQUISA_SATISFACAO" : t.includes("reativ") ? "REATIVACAO" : "ACOMPANHAMENTO", relatedOrderId: null } });
+        calls.push({ name: "createEmailDraft", args: { customerId: i.context.customerId, template: t.includes("satisfa") ? "PESQUISA_SATISFACAO" : t.includes("reativ") ? "REATIVACAO" : "ACOMPANHAMENTO", relatedOrderId: "ULTIMO" } });
       break;
     case "CRIAR_TAREFA":
       if (i.context.customerId) calls.push({ name: "createFollowUpTask", args: { customerId: i.context.customerId, reason: `Contato de relacionamento com ${i.context.customerName ?? "cliente"}` } });

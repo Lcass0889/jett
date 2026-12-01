@@ -22,7 +22,17 @@ export async function listConversations(ctx: Ctx, f: { tab?: string; q?: string 
   assertCan(ctx, "conversations:write");
   // conversas de teste do Laboratório dos agentes ficam fora do Atendimento
   const where: Prisma.ConversationWhereInput = { organizationId: ctx.orgId, channel: { not: LAB_CHANNEL }, ...(TAB_FILTER[f.tab ?? "todos"] ?? {}) };
-  if (f.q) where.OR = [{ subject: { contains: f.q, mode: "insensitive" } }, { customer: { name: { contains: f.q, mode: "insensitive" } } }, { contactName: { contains: f.q, mode: "insensitive" } }, { contactEmail: { contains: f.q, mode: "insensitive" } }];
+  const q = f.q?.trim();
+  if (q)
+    where.OR = [
+      { subject: { contains: q, mode: "insensitive" } },
+      { customer: { name: { contains: q, mode: "insensitive" } } },
+      { contactName: { contains: q, mode: "insensitive" } },
+      { contactEmail: { contains: q, mode: "insensitive" } },
+      { contactPhone: { contains: q, mode: "insensitive" } },
+      // o texto de qualquer mensagem da conversa (não só a última)
+      { messages: { some: { content: { contains: q, mode: "insensitive" } } } },
+    ];
   const [items, counts] = await Promise.all([
     prisma.conversation.findMany({ where, omit: { publicTokenHash: true }, include: { customer: { select: { id: true, name: true } }, messages: { orderBy: { createdAt: "desc" }, take: 1 } }, orderBy: { updatedAt: "desc" }, take: 200 }),
     prisma.conversation.groupBy({ by: ["status"], where: { organizationId: ctx.orgId, channel: { not: LAB_CHANNEL } }, _count: { _all: true } }),
@@ -34,18 +44,33 @@ export async function listConversations(ctx: Ctx, f: { tab?: string; q?: string 
   };
 }
 
+const digitsOf = (s: string) => s.replace(/\D/g, "");
+
+/** Cliente já cadastrado com o mesmo e-mail ou telefone (compara os 8 últimos dígitos, que cobrem DDD/+55 diferentes). */
+export async function findCustomerByContact(orgId: string, email: string | null, phone: string | null) {
+  if (email) {
+    const byEmail = await prisma.customer.findFirst({ where: { organizationId: orgId, email: { equals: email, mode: "insensitive" } }, select: { id: true, name: true } });
+    if (byEmail) return byEmail;
+  }
+  const tail = phone ? digitsOf(phone).slice(-8) : "";
+  if (tail.length < 8) return null;
+  const withPhone = await prisma.customer.findMany({ where: { organizationId: orgId, phone: { contains: tail.slice(-4) } }, select: { id: true, name: true, phone: true } });
+  const hit = withPhone.find((x) => digitsOf(x.phone ?? "").endsWith(tail));
+  return hit ? { id: hit.id, name: hit.name } : null;
+}
+
 export async function getConversation(ctx: Ctx, id: string) {
   assertCan(ctx, "conversations:write");
   const found = await prisma.conversation.findFirst({ where: { id, organizationId: ctx.orgId }, include: { customer: true, messages: { orderBy: { createdAt: "asc" } } } });
   if (!found) throw notFound("Conversa");
   const { publicTokenHash, ...c } = found; // o hash do token do visitante nunca vai para a tela
-  const matchingCustomer =
-    !c.customerId && c.contactEmail ? await prisma.customer.findFirst({ where: { organizationId: ctx.orgId, email: c.contactEmail }, select: { id: true, name: true } }) : null;
+  const matchingCustomer = !c.customerId ? await findCustomerByContact(ctx.orgId, c.contactEmail, c.contactPhone) : null;
+  const autoRegistered = !!c.customerId && c.messages.some((m) => m.authorType === "SYSTEM" && m.content.startsWith("Contato cadastrado automaticamente"));
   const userIds = [...new Set([c.assignedUserId, ...c.messages.map((m) => m.authorId)].filter(Boolean))] as string[];
   const users = await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } });
   const [orders, tickets] = c.customerId
     ? await Promise.all([
-        prisma.order.findMany({ where: { organizationId: ctx.orgId, customerId: c.customerId }, orderBy: { createdAt: "desc" }, take: 5 }),
+        prisma.order.findMany({ where: { organizationId: ctx.orgId, customerId: c.customerId, status: { not: "DRAFT" } }, orderBy: { createdAt: "desc" }, take: 5 }),
         prisma.supportTicket.findMany({ where: { organizationId: ctx.orgId, customerId: c.customerId, status: { not: "ENCERRADA" } } }),
       ])
     : [[], []];
@@ -66,6 +91,7 @@ export async function getConversation(ctx: Ctx, id: string) {
     ...c,
     isPublicChat: !!publicTokenHash,
     matchingCustomer,
+    autoRegistered,
     messages: c.messages.map((m) => ({ ...m, sourceRefs: parse<{ type: string; label: string; href?: string }[]>(m.sourceRefs, []), meta: parse<Record<string, unknown>>(m.meta, {}) })),
     userNames: Object.fromEntries(users.map((u) => [u.id, u.name])),
     orders,
@@ -194,8 +220,8 @@ export async function agentAction(ctx: Ctx, id: string, action: "assumir" | "dev
     // cria um cliente NOVO a partir do contato do chat do site; se o e-mail já existe, exige verificação e "vincular"
     if (c.customerId) throw badRequest("A conversa já tem cliente vinculado.");
     if (!c.contactName) throw badRequest("A conversa não tem dados de contato.");
-    if (c.contactEmail && (await prisma.customer.findFirst({ where: { organizationId: ctx.orgId, email: c.contactEmail } })))
-      throw badRequest("Já existe um cliente com esse e-mail. Confirme a identidade e use “Vincular e verificar”.");
+    if (await findCustomerByContact(ctx.orgId, c.contactEmail, c.contactPhone))
+      throw badRequest("Já existe um cliente com esse e-mail ou telefone. Confirme a identidade e use “Vincular e verificar”.");
     const cust = await prisma.customer.create({
       data: { organizationId: ctx.orgId, name: c.contactName, email: c.contactEmail, phone: c.contactPhone, preferredChannel: "EMAIL", marketingAllowed: false, notes: "Cadastrado a partir do chat do site." },
     });

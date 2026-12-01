@@ -50,7 +50,7 @@ function exampleMessages(conv: Any | null) {
 
 const nameOf = (c: Any) => c.customer?.name ?? (c.contactName ? `${c.contactName} (visitante)` : "Visitante não identificado");
 
-export function AtendimentoView({ tab, list, conv, customers, novaOpen }: { tab: string; list: Any; conv: Any | null; customers: { id: string; name: string }[]; novaOpen: boolean }) {
+export function AtendimentoView({ tab, list, conv, customers, novaOpen, searchQ = "" }: { tab: string; list: Any; conv: Any | null; customers: { id: string; name: string }[]; novaOpen: boolean; searchQ?: string }) {
   const setQuery = useSetQuery();
   const router = useNavRouter();
   // novas mensagens do chat do site chegam sem recarregar a página
@@ -60,12 +60,18 @@ export function AtendimentoView({ tab, list, conv, customers, novaOpen }: { tab:
     }, 10_000);
     return () => clearInterval(t);
   }, [router]);
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(searchQ);
+  // a busca vai ao servidor (procura no texto de todas as mensagens); enquanto digita, filtra a lista que já está na tela
+  useEffect(() => {
+    const t = setTimeout(() => q.trim() !== searchQ && setQuery({ q: q.trim() || null }), 400);
+    return () => clearTimeout(t);
+  }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
   const { run, pending } = useAction();
   const items = useMemo(() => {
     const n = normalize(q);
-    return (list.items as Any[]).filter((c) => !n || normalize(`${c.subject ?? ""} ${nameOf(c)} ${c.messages?.[0]?.content ?? ""}`).includes(n));
-  }, [list.items, q]);
+    if (!n || q.trim() === searchQ) return list.items as Any[];
+    return (list.items as Any[]).filter((c) => normalize(`${c.subject ?? ""} ${nameOf(c)} ${c.contactEmail ?? ""} ${c.messages?.[0]?.content ?? ""}`).includes(n));
+  }, [list.items, q, searchQ]);
   const counts = list.counts;
   const selectedId = conv?.id ?? "";
 
@@ -103,7 +109,12 @@ export function AtendimentoView({ tab, list, conv, customers, novaOpen }: { tab:
             </div>
           </div>
           <div className="min-h-0 flex-1 divide-y divide-line-2 overflow-y-auto scroll-thin">
-            {items.length === 0 && <EmptyState icon={<MessageSquarePlus className="size-5" />} title="Nenhuma conversa nesta aba" description="Crie uma conversa simulando a pergunta de um cliente." />}
+            {items.length === 0 &&
+              (q.trim() ? (
+                <EmptyState icon={<Search className="size-5" />} title="Nenhuma conversa encontrada" description="A busca procura no nome, no assunto e no texto das mensagens." />
+              ) : (
+                <EmptyState icon={<MessageSquarePlus className="size-5" />} title="Nenhuma conversa nesta aba" description="Crie uma conversa simulando a pergunta de um cliente." />
+              ))}
             {items.map((c) => {
               const last = c.messages?.[0];
               return (
@@ -467,6 +478,7 @@ function ContextPanel({ conv, customers }: { conv: Any; customers: { id: string;
               ) : (
                 <Badge tone="warning">Identidade não verificada</Badge>
               )}
+              {conv.autoRegistered && <Badge tone="info">Cadastrado automaticamente pelo chat</Badge>}
               <Badge tone={c.marketingAllowed ? "success" : "neutral"}>{c.marketingAllowed ? "Marketing permitido" : "Sem permissão de marketing"}</Badge>
               {st?.tags?.map((t: string) => (
                 <Badge key={t} tone="purple" withIcon={false}>
@@ -531,7 +543,7 @@ function ContextPanel({ conv, customers }: { conv: Any; customers: { id: string;
                 )}
                 {conv.matchingCustomer && (
                   <p className="mt-2 text-xs text-warn">
-                    Já existe um cliente com este e-mail: <strong>{conv.matchingCustomer.name}</strong>. Confirme a identidade (ex.: número de um pedido) antes de vincular abaixo.
+                    Já existe um cliente com este e-mail ou telefone: <strong>{conv.matchingCustomer.name}</strong>. Confirme a identidade (ex.: número de um pedido) antes de vincular abaixo.
                   </p>
                 )}
               </div>
@@ -554,7 +566,7 @@ function ContextPanel({ conv, customers }: { conv: Any; customers: { id: string;
             </Button>
           </>
         )}
-        {conv.handoffReason && (
+        {conv.handoffReason && conv.status !== "AI" && (
           <div>
             <p className="mb-1 text-[13px] font-semibold text-ink-2">Motivo do encaminhamento</p>
             <p className="text-xs text-ink-2">{conv.handoffReason}</p>

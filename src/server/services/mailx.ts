@@ -243,7 +243,11 @@ export async function listEmails(ctx: Ctx, f: { states?: string[]; q?: string; c
   ]);
   const blocked = await prisma.auditEvent.count({ where: { organizationId: ctx.orgId, action: "email.bloqueado" } });
   const recipientsBlocked = await prisma.campaignRecipient.count({ where: { organizationId: ctx.orgId, dispatchState: "BLOQUEADO" } });
-  return { total, page, pageSize, items, counts: Object.fromEntries(counts.map((c) => [c.state, c._count._all])), blocked: blocked + recipientsBlocked };
+  // data em que cada e-mail enviado saiu (último envio registrado)
+  const sentIds = items.filter((d) => d.state === "ENVIADO").map((d) => d.id);
+  const dispatches = sentIds.length ? await prisma.emailDispatch.groupBy({ by: ["emailDraftId"], where: { organizationId: ctx.orgId, emailDraftId: { in: sentIds } }, _max: { createdAt: true } }) : [];
+  const sentAt = new Map(dispatches.map((d) => [d.emailDraftId, d._max.createdAt]));
+  return { total, page, pageSize, items: items.map((d) => ({ ...d, sentAt: sentAt.get(d.id) ?? null })), counts: Object.fromEntries(counts.map((c) => [c.state, c._count._all])), blocked: blocked + recipientsBlocked };
 }
 
 export async function getEmail(ctx: Ctx, id: string) {

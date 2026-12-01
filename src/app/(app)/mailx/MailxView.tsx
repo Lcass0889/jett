@@ -179,7 +179,7 @@ export function MailxView(p: {
                     <Th align="center">Versão</Th>
                     <Th>Estado</Th>
                     <Th>Natureza</Th>
-                    <Th>{p.tab === "agendados" ? "Agendado para" : "Atualizado"}</Th>
+                    <Th>{p.tab === "agendados" ? "Agendado para" : p.tab === "enviados" ? "Enviado em" : "Atualizado"}</Th>
                   </tr>
                 </thead>
                 <tbody>
@@ -214,7 +214,7 @@ export function MailxView(p: {
                       <Td>
                         <KindBadge marketing={e.marketing} />
                       </Td>
-                      <Td className="whitespace-nowrap text-ink-3">{formatDateTime(p.tab === "agendados" ? e.scheduledAt : e.updatedAt)}</Td>
+                      <Td className="whitespace-nowrap text-ink-3">{formatDateTime(p.tab === "agendados" ? e.scheduledAt : p.tab === "enviados" ? e.sentAt ?? e.updatedAt : e.updatedAt)}</Td>
                     </Tr>
                   ))}
                 </tbody>

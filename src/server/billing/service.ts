@@ -371,7 +371,12 @@ export async function setPaymentInfo(ctx: Ctx, i: { method?: string; billingEmai
   await audit(prisma, ctx, "assinatura.pagamento", "Subscription", s.id, { forma: data.method ?? s.method });
 }
 
-/** Assinar: encerra o teste (ou reativa uma conta suspensa/cancelada) e gera a primeira fatura. */
+/**
+ * Assinar de novo (conta cancelada ou suspensa) ou assinar durante um acesso temporário.
+ * Sem acesso grátis: quem volta fica aguardando o pagamento (PENDENTE) com a primeira mensalidade
+ * já emitida; o período só começa quando o pagamento é confirmado. Quem assina durante um acesso
+ * temporário ainda válido não perde os dias: o primeiro período começa quando ele acabaria.
+ */
 export async function subscribe(ctx: Ctx) {
   assertAdmin(ctx);
   const s = await syncSubscription(ctx.orgId);
@@ -379,16 +384,23 @@ export async function subscribe(ctx: Ctx) {
   if (s.status === "PENDENTE") throw badRequest("A primeira fatura já foi emitida: falta só o pagamento.");
   if (!s.method) throw badRequest("Escolha a forma de pagamento.");
   const now = new Date();
-  // quem assina durante um acesso temporário não perde os dias: o primeiro período começa quando ele acabaria
-  const start = s.status === "TESTE" && s.trialEndsAt && s.trialEndsAt > now ? s.trialEndsAt : now;
   const plan: PlanId = DEFAULT_PLAN;
   const cycle: Cycle = "MENSAL";
-  const end = periodAfter(start, cycle);
-  const updated = await prisma.subscription.update({
-    where: { id: s.id },
-    data: { plan, cycle, nextPlan: null, nextCycle: null, status: "ATIVA", periodStart: start, periodEnd: end, cancelAtPeriodEnd: false, cancelReason: null, canceledAt: null, suspendedAt: null },
-  });
-  const inv = await issueInvoice(prisma, updated, { kind: "ASSINATURA", description: `Plano ${planOf(plan).name} mensal — ${fmt(start)} a ${fmt(end)}`, amountCents: priceOf(plan, cycle), dueDate: addDaysTo(start > now ? start : now, INVOICE_DUE_DAYS), periodStart: start, periodEnd: end });
+  const reset = { plan, cycle, nextPlan: null, nextCycle: null, cancelAtPeriodEnd: false, cancelReason: null, canceledAt: null };
+  let inv;
+  if (s.status === "TESTE" && s.trialEndsAt && s.trialEndsAt > now) {
+    const start = s.trialEndsAt;
+    const end = periodAfter(start, cycle);
+    const updated = await prisma.subscription.update({ where: { id: s.id }, data: { ...reset, status: "ATIVA", periodStart: start, periodEnd: end, suspendedAt: null } });
+    inv = await issueInvoice(prisma, updated, { kind: "ASSINATURA", description: `Plano ${planOf(plan).name} mensal — ${fmt(start)} a ${fmt(end)}`, amountCents: priceOf(plan, cycle), dueDate: addDaysTo(start, INVOICE_DUE_DAYS), periodStart: start, periodEnd: end });
+  } else {
+    if (await prisma.invoice.count({ where: { organizationId: ctx.orgId, status: "VENCIDA" } }))
+      throw badRequest("Há fatura vencida: pague-a para a conta voltar a funcionar.");
+    // faturas em aberto de antes deixam de valer: a cobrança recomeça pela primeira mensalidade
+    await prisma.invoice.updateMany({ where: { organizationId: ctx.orgId, status: "ABERTA" }, data: { status: "CANCELADA" } });
+    const updated = await prisma.subscription.update({ where: { id: s.id }, data: { ...reset, status: "PENDENTE", periodStart: null, periodEnd: null } });
+    inv = await issueFirstInvoice(prisma, updated);
+  }
   await audit(prisma, ctx, "assinatura.assinar", "Subscription", s.id, { plano: plan, ciclo: cycle, forma: s.method });
   try {
     await tell(ctx.orgId, "FATURA_NOVA");

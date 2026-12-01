@@ -84,13 +84,14 @@ export async function getCustomerProfile(ctx: Ctx, id: string) {
     prisma.opportunity.findMany({ where: { organizationId: ctx.orgId, customerId: id }, orderBy: { updatedAt: "desc" } }),
   ]);
   const agg = aggs.get(id);
+  const ticketHist = await ticketHistories(ctx.orgId, tickets.map((t) => t.id));
   return {
     customer: c,
     stats: { orders: agg?.orders ?? 0, totalCents: agg?.totalCents ?? 0, lastPurchase: agg?.lastPurchase ?? null, satisfactionAvg: satisfaction.length ? satisfaction.reduce((a, s) => a + s.score, 0) / satisfaction.length : null, satisfactionCount: satisfaction.length },
     tags: computeTags(c, agg, settings.crm),
     orders,
     conversations,
-    tickets,
+    tickets: tickets.map((t) => ({ ...t, history: ticketHist.get(t.id) ?? [] })),
     emails,
     tasks,
     satisfaction,
@@ -182,11 +183,53 @@ export async function setTicketStatus(ctx: Ctx, id: string, to: string, resoluti
 
 export async function listTickets(ctx: Ctx, f: { status?: string; type?: string }) {
   assertCan(ctx, "crm:write");
-  return prisma.supportTicket.findMany({
+  const tickets = await prisma.supportTicket.findMany({
     where: { organizationId: ctx.orgId, ...(f.status ? { status: f.status } : {}), ...(f.type ? { type: f.type } : {}) },
     include: { customer: { select: { id: true, name: true } } },
     orderBy: { createdAt: "desc" },
   });
+  const hist = await ticketHistories(ctx.orgId, tickets.map((t) => t.id));
+  return tickets.map((t) => ({ ...t, history: hist.get(t.id) ?? [] }));
+}
+
+const TICKET_STATUS_TEXT: Record<string, string> = { ABERTA: "Aberta", EM_ANALISE: "Em análise", ENCERRADA: "Encerrada" };
+
+/** Histórico de cada solicitação: abertura, mudanças de status e devoluções ligadas a ela (mais recente por último). */
+export async function ticketHistories(orgId: string, ticketIds: string[]) {
+  const out = new Map<string, { at: Date; text: string; by: string }[]>();
+  if (!ticketIds.length) return out;
+  const [events, returns] = await Promise.all([
+    prisma.auditEvent.findMany({ where: { organizationId: orgId, entityType: "SupportTicket", entityId: { in: ticketIds } }, orderBy: { createdAt: "asc" } }),
+    prisma.returnRecord.findMany({ where: { organizationId: orgId, ticketId: { in: ticketIds } }, orderBy: { createdAt: "asc" } }),
+  ]);
+  const itemIds = [...new Set(returns.map((r) => r.orderItemId))];
+  const userIds = [...new Set([...events.map((e) => e.actorId), ...returns.map((r) => r.createdById)].filter(Boolean))] as string[];
+  const [items, users] = await Promise.all([
+    itemIds.length ? prisma.orderItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, skuSnapshot: true } }) : [],
+    userIds.length ? prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }) : [],
+  ]);
+  const sku = new Map(items.map((i) => [i.id, i.skuSnapshot]));
+  const who = (id: string | null, type?: string) => (type === "AI" ? "IA" : id ? users.find((u) => u.id === id)?.name ?? "—" : "Sistema");
+  const push = (id: string, e: { at: Date; text: string; by: string }) => out.set(id, [...(out.get(id) ?? []), e]);
+  for (const e of events) {
+    if (!e.entityId) continue;
+    let m: Record<string, unknown> = {};
+    try {
+      m = JSON.parse(e.metadata || "{}");
+    } catch {}
+    const text =
+      e.action === "suporte.abrir"
+        ? "Solicitação aberta"
+        : e.action === "suporte.status"
+          ? `Status: ${TICKET_STATUS_TEXT[String(m.de)] ?? m.de} → ${TICKET_STATUS_TEXT[String(m.para)] ?? m.para}${m.resolucao ? ` — ${m.resolucao}` : ""}`
+          : e.action;
+    push(e.entityId, { at: e.createdAt, text, by: who(e.actorId, e.actorType) });
+  }
+  for (const r of returns) {
+    push(r.ticketId!, { at: r.createdAt, text: `Devolução registrada: ${r.quantity}× ${sku.get(r.orderItemId) ?? "item"}${r.restocked ? " (voltou ao estoque)" : ""}`, by: who(r.createdById) });
+  }
+  for (const list of out.values()) list.sort((a, b) => a.at.getTime() - b.at.getTime());
+  return out;
 }
 
 // ---------------------------------------------------------------- devoluções
@@ -213,6 +256,8 @@ export async function registerReturn(ctx: Ctx, raw: z.input<typeof returnInput>)
     const o = await tx.order.findFirst({ where: { id: i.orderId, organizationId: ctx.orgId } });
     if (!o) throw notFound("Pedido");
     if (o.status !== "CONFIRMED") throw badRequest("Devolução só se aplica a vendas confirmadas.");
+    if (i.ticketId && !(await tx.supportTicket.count({ where: { id: i.ticketId, organizationId: ctx.orgId, OR: [{ orderId: o.id }, ...(o.customerId ? [{ customerId: o.customerId }] : [])] } })))
+      throw badRequest("Solicitação de pós-venda não encontrada para este pedido.");
     const it = await tx.orderItem.findFirst({ where: { id: i.orderItemId, orderId: o.id }, include: { allocations: { orderBy: { createdAt: "desc" } } } });
     if (!it) throw notFound("Item");
     const available = it.quantity - it.returnedQuantity;

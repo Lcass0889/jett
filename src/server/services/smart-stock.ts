@@ -14,6 +14,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { assertCan, type Ctx } from "../context";
+import { can } from "../auth/permissions";
 import { audit, notify } from "../audit/audit";
 import { badRequest, notFound } from "../errors";
 import { getOrg, parseSettings } from "./settings";
@@ -224,8 +225,18 @@ export async function smartStockCount(orgId: string) {
 export async function smartStockSummary(ctx: Ctx) {
   assertCan(ctx, "inventory:read");
   const g = smartGroups((await loadInput(ctx.orgId, null)).rows);
-  const pick = (r: SmartRow) => ({ id: r.product.id, name: r.product.name, status: r.status, rangeText: r.rangeText, why: r.why });
-  return { check: g.check.slice(0, 3).map(pick), out: g.out.slice(0, 3).map(pick), now: g.now.slice(0, 3).map(pick), week: g.week.length, stuck: g.stuck.length, count: g.count };
+  const costs = can(ctx.role, "inventory:costs");
+  const pick = (r: SmartRow) => ({ id: r.product.id, name: r.product.name, status: r.status, rangeText: r.rangeText, why: r.why, perDay: r.perDay, lostPerDayCents: r.lostPerDayCents, leadDays: r.leadDays, minQuantity: r.product.minQuantity, balance: r.product.quantity });
+  return {
+    check: g.check.slice(0, 3).map(pick),
+    out: g.out.slice(0, 3).map(pick),
+    now: g.now.slice(0, 3).map(pick),
+    weekList: g.week.slice(0, 3).map(pick),
+    week: g.week.length,
+    stuck: g.stuck.length,
+    stuckCents: costs ? g.stuckCents : 0,
+    count: g.count,
+  };
 }
 
 // ------------------------------------------------------------------ ações

@@ -21,7 +21,46 @@ const ACTION_LABEL: Record<string, string> = {
   "pedido.status_entrega": "Status de entrega alterado",
   "pedido.desconto_aprovado": "Desconto aprovado aplicado",
   "devolucao.registrar": "Devolução registrada",
+  "satisfacao.registrar": "Satisfação registrada",
 };
+
+const TRACKING_LABEL: Record<string, string> = { TRACKED: "acompanhado", UNKNOWN: "desconhecido" };
+
+/** Detalhe legível de cada registro do pedido (o que o histórico guardou). */
+function auditDetail(action: string, metadata: string): string {
+  let m: Record<string, Any> = {};
+  try {
+    m = JSON.parse(metadata || "{}");
+  } catch {
+    return "";
+  }
+  const brl = (v: unknown) => (typeof v === "number" ? formatBRL(v) : "");
+  switch (action) {
+    case "pedido.criar":
+      return [m.total !== undefined && `total ${brl(m.total)}`, m.canal && `canal ${CHANNEL_LABEL[m.canal as keyof typeof CHANNEL_LABEL] ?? m.canal}`, m.loja && `pedido #${m.loja} da loja virtual`].filter(Boolean).join(" · ");
+    case "pedido.confirmar":
+      return m.total !== undefined ? `total ${brl(m.total)}` : "";
+    case "pedido.cancelar":
+      return [m.motivo && `motivo: ${m.motivo}`, m.statusAnterior === "CONFIRMED" && "estoque revertido"].filter(Boolean).join(" · ");
+    case "pedido.recebimento_rastreamento":
+      return m.tracking ? `agora ${TRACKING_LABEL[m.tracking] ?? m.tracking}` : "";
+    case "pedido.desconto_aprovado":
+      return [m.pct !== undefined && `${m.pct}%`, m.desconto !== undefined && brl(m.desconto)].filter(Boolean).join(" · ");
+    case "devolucao.registrar":
+      return [
+        m.quantidade && m.item && `${m.quantidade}× ${m.item}`,
+        m.condicao && (m.condicao === "AVARIADO" ? "avariado" : "em condição de venda"),
+        m.retornouEstoque ? "voltou ao estoque" : m.retornouEstoque === false && "não voltou ao estoque",
+        m.receitaRevertida !== undefined && `${brl(m.receitaRevertida)} a menos na venda`,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    case "satisfacao.registrar":
+      return m.nota !== undefined ? `nota ${m.nota}` : "";
+    default:
+      return "";
+  }
+}
 
 export function OrderDetailView({
   o,
@@ -48,7 +87,7 @@ export function OrderDetailView({
   const [fulOpen, setFulOpen] = useState(false);
   const [ful, setFul] = useState({ to: "", note: "" });
   const [retOpen, setRetOpen] = useState(false);
-  const [ret, setRet] = useState({ itemId: "", quantity: "1", condition: "VENDAVEL" as "VENDAVEL" | "AVARIADO", restock: true, reason: "" });
+  const [ret, setRet] = useState({ itemId: "", quantity: "1", condition: "VENDAVEL" as "VENDAVEL" | "AVARIADO", restock: true, reason: "", ticketId: "" });
   const [tkOpen, setTkOpen] = useState(false);
   const [tk, setTk] = useState({ type: "SUPORTE", description: "" });
 
@@ -57,7 +96,7 @@ export function OrderDetailView({
     const ev: { at: string; text: string; by: string }[] = [];
     for (const e of o.events) ev.push({ at: e.createdAt, text: e.fromStatus ? `Entrega: ${FULFILLMENT_LABEL[e.fromStatus] ?? e.fromStatus} → ${FULFILLMENT_LABEL[e.toStatus] ?? e.toStatus}${e.note ? ` — ${e.note}` : ""}` : `${e.note ?? "Confirmado"} · ${FULFILLMENT_LABEL[e.toStatus] ?? e.toStatus}`, by: name(e.actorId) });
     for (const r of o.receipts) ev.push({ at: r.receivedAt, text: `${r.amountCents >= 0 ? "Recebimento registrado" : "Reversão registrada"}: ${formatBRL(r.amountCents)}${r.note ? ` (${r.note})` : ""}`, by: name(r.createdById) });
-    for (const a of o.auditEvents) if (!["pedido.status_entrega", "pedido.recebimento"].includes(a.action)) ev.push({ at: a.createdAt, text: ACTION_LABEL[a.action] ?? a.action, by: a.actorType === "AI" ? "IA" : name(a.actorId) });
+    for (const a of o.auditEvents) if (!["pedido.status_entrega", "pedido.recebimento"].includes(a.action)) ev.push({ at: a.createdAt, text: [ACTION_LABEL[a.action] ?? a.action, auditDetail(a.action, a.metadata)].filter(Boolean).join(": "), by: a.actorType === "AI" ? "IA" : name(a.actorId) });
     return ev.sort((a, b) => b.at.localeCompare(a.at));
   }, [o]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -104,7 +143,7 @@ export function OrderDetailView({
                 >
                   Registrar recebimento
                 </Button>
-                <Button variant="secondary" icon={<Undo2 className="size-4" />} onClick={() => (setRet({ itemId: o.items[0]?.id ?? "", quantity: "1", condition: "VENDAVEL", restock: true, reason: "" }), setRetOpen(true))}>
+                <Button variant="secondary" icon={<Undo2 className="size-4" />} onClick={() => (setRet({ itemId: o.items[0]?.id ?? "", quantity: "1", condition: "VENDAVEL", restock: true, reason: "", ticketId: o.tickets.find((t: Any) => t.status !== "ENCERRADA")?.id ?? "" }), setRetOpen(true))}>
                   {perms.returns ? "Registrar devolução" : "Solicitar devolução"}
                 </Button>
               </>
@@ -503,7 +542,7 @@ export function OrderDetailView({
               loading={pending}
               onClick={async () => {
                 const quantity = Math.floor(Number(ret.quantity));
-                const payload = { orderItemId: ret.itemId, quantity, condition: ret.condition, restock: ret.restock && ret.condition === "VENDAVEL" };
+                const payload = { orderItemId: ret.itemId, quantity, condition: ret.condition, restock: ret.restock && ret.condition === "VENDAVEL", ticketId: ret.ticketId || null };
                 const r = perms.returns
                   ? await run(() => api(`/api/orders/${o.id}/returns`, { body: payload }), "Devolução registrada.")
                   : await run(() => api(`/api/orders/${o.id}/return-request`, { body: { ...payload, reason: ret.reason || "Solicitação do cliente" } }), "Solicitação de devolução enviada para aprovação do gestor.");
@@ -533,6 +572,18 @@ export function OrderDetailView({
           <Field label="Quantidade" htmlFor="d-q" hint={retItem ? `Máximo: ${retItem.quantity - retItem.returnedQuantity}` : undefined}>
             <Input id="d-q" type="number" min={1} value={ret.quantity} onChange={(e) => setRet({ ...ret, quantity: e.target.value })} />
           </Field>
+          {o.tickets.length > 0 && (
+            <Field label="Ligada à solicitação de pós-venda" htmlFor="d-tk" hint="Aparece no histórico da solicitação.">
+              <Select id="d-tk" value={ret.ticketId} onChange={(e) => setRet({ ...ret, ticketId: e.target.value })}>
+                <option value="">Nenhuma</option>
+                {o.tickets.map((t: Any) => (
+                  <option key={t.id} value={t.id}>
+                    #{t.number} · {TICKET_TYPE_LABEL[t.type] ?? t.type} ({TICKET_STATUS_LABEL[t.status] ?? t.status})
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
           <Field label="Condição" htmlFor="d-c">
             <Select id="d-c" value={ret.condition} onChange={(e) => setRet({ ...ret, condition: e.target.value as "VENDAVEL" | "AVARIADO", restock: e.target.value === "VENDAVEL" && ret.restock })}>
               <option value="VENDAVEL">Em condições de venda</option>

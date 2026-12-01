@@ -16,13 +16,13 @@
   var loja = src.searchParams.get("loja");
   if (!loja || !/^[a-z0-9-]{2,80}$/.test(loja)) return;
   var chatUrl = src.origin + "/chat/" + encodeURIComponent(loja);
-  var blue = "#2E9CDE";
+  var blue = "#1B78B5";
 
   var btn = document.createElement("button");
   btn.type = "button";
   btn.setAttribute("aria-label", "Abrir atendimento");
   btn.setAttribute("aria-expanded", "false");
-  btn.style.cssText = "position:fixed;right:20px;bottom:20px;z-index:2147483000;width:56px;height:56px;border-radius:50%;border:0;cursor:pointer;background:" + blue + ";color:#0E2A47;box-shadow:0 6px 20px rgba(14,42,71,.25);display:flex;align-items:center;justify-content:center";
+  btn.style.cssText = "position:fixed;right:20px;bottom:20px;z-index:2147483000;width:56px;height:56px;border-radius:50%;border:0;cursor:pointer;background:" + blue + ";color:#fff;box-shadow:0 6px 20px rgba(14,42,71,.25);display:flex;align-items:center;justify-content:center";
   btn.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
 
   var box = document.createElement("div");

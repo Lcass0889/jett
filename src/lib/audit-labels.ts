@@ -137,6 +137,11 @@ const TOOLS: Record<string, string> = {
   listPendingConversations: "listou atendimentos pendentes",
   createEmailDraft: "criou rascunho de e-mail",
   createFollowUpTask: "criou tarefa de acompanhamento",
+  getCommercialPerformance: "consultou o desempenho das vendas",
+  listInactiveCustomers: "listou clientes inativos",
+  listPendingApprovals: "listou aprovações pendentes",
+  listCostRecovery: "verificou a recuperação de custo",
+  getCampaignAudience: "calculou o público de uma campanha",
 };
 
 export function describeAction(action: string): string {
@@ -151,14 +156,33 @@ export function describeEntity(entityType: string): string {
   return ENTITIES[entityType] ?? entityType;
 }
 
-/** Detalhes do evento em texto legível ("motivo: Cliente desistiu; total: 59980"). */
+const MONEY_KEY = /^(total|valor|desconto|receitaRevertida|preco|precoNovo|precoAntigo|custo)$|Cents$/;
+const HIDDEN_KEY = /(^id$|Id$|^ids$|hash|token|senha|password)/i;
+const brl = (c: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(c / 100);
+
+/** Detalhes do evento em texto legível ("motivo: Cliente desistiu; total: R$ 599,80"). */
 export function describeMetadata(raw: string | null | undefined): string {
   if (!raw || raw === "{}") return "";
   try {
     const obj = JSON.parse(raw) as Record<string, unknown>;
     return Object.entries(obj)
-      .filter(([, v]) => v !== null && v !== undefined && v !== "")
-      .map(([k, v]) => `${k.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`)
+      .filter(([k, v]) => v !== null && v !== undefined && v !== "" && !HIDDEN_KEY.test(k))
+      .map(([k, v]) => {
+        const label = k.replace(/Cents$/, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+        const value =
+          typeof v === "number" && MONEY_KEY.test(k)
+            ? brl(v)
+            : typeof v === "boolean"
+              ? v
+                ? "sim"
+                : "não"
+              : Array.isArray(v)
+                ? v.map((x) => (typeof x === "object" ? JSON.stringify(x) : String(x))).join(", ")
+                : typeof v === "object"
+                  ? JSON.stringify(v)
+                  : String(v);
+        return `${label}: ${value}`;
+      })
       .join("; ");
   } catch {
     return raw;

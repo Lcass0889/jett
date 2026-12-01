@@ -207,7 +207,7 @@ export function CampaignEditor({
 
           <div className="space-y-2">
             <p className="text-[13px] font-semibold text-ink-2">Pré-visualização (exemplo para “{sampleName}”)</p>
-            <EmailPreview from={from} to={preview.eligible[0]?.email ?? null} subject={form.subject.replace(/\{\{cliente\}\}/g, sampleName)} body={form.body.replace(/\{\{cliente\}\}/g, sampleName)} />
+            <EmailPreview from={from} to={preview.eligible[0]?.email ?? null} subject={form.subject.replace(/\{\{cliente\}\}/g, sampleName)} body={form.body.replace(/\{\{cliente\}\}/g, sampleName)} marketing />
           </div>
 
           {!sent ? (

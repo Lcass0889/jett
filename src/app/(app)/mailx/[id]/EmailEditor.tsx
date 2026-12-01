@@ -136,7 +136,7 @@ export function EmailEditor({ email, from, canApprove, userNames }: { email: Any
 
         <div className="min-w-0 space-y-2">
           <p className="text-[13px] font-semibold text-ink-2">Pré-visualização</p>
-          <EmailPreview to={email.toEmail} subject={subject} body={body} from={from} />
+          <EmailPreview to={email.toEmail} subject={subject} body={body} from={from} marketing={email.marketing} />
         </div>
 
         <div className="space-y-5">

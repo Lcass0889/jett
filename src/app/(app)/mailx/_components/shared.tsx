@@ -220,7 +220,7 @@ export function NewEmailModal({
 }
 
 /** Pré-visualização no formato de e-mail. */
-export function EmailPreview({ to, subject, body, from }: { to: string | null; subject: string; body: string; from: string }) {
+export function EmailPreview({ to, subject, body, from, marketing = false }: { to: string | null; subject: string; body: string; from: string; marketing?: boolean }) {
   const simulated = useMailSimulated();
   return (
     <div className="overflow-hidden rounded-xl border border-line bg-surface">
@@ -239,6 +239,12 @@ export function EmailPreview({ to, subject, body, from }: { to: string | null; s
         </p>
       </div>
       <div className="whitespace-pre-wrap break-words px-4 py-4 text-sm leading-relaxed text-ink">{body || <span className="text-ink-3">(corpo vazio)</span>}</div>
+      {marketing && (
+        <div className="border-t border-line-2 px-4 py-3 text-[11px] leading-relaxed text-ink-3">
+          Para não receber mais e-mails promocionais, <span className="font-medium text-brand-700 underline">clique aqui</span>.
+          <span className="mt-0.5 block text-ink-3/80">Cada cliente recebe o próprio link de descadastro. E-mails sobre pedidos continuam chegando.</span>
+        </div>
+      )}
       {simulated && <div className="border-t border-line-2 bg-warn-50 px-4 py-2 text-[11px] text-warn">Envio simulado — nenhum e-mail real é enviado.</div>}
     </div>
   );

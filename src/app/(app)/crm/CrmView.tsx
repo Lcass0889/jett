@@ -291,6 +291,15 @@ function SupportTab({ tickets, options }: { tickets: Any[]; options: CrmOptions 
                 </p>
                 <p className="mt-1 text-sm text-ink-2">{t.description}</p>
                 {t.resolution && <p className="mt-1 text-xs text-ok">Resolução: {t.resolution}</p>}
+                {t.history?.length > 0 && (
+                  <ul className="mt-1 space-y-0.5 text-xs text-ink-3">
+                    {t.history.map((h: Any, k: number) => (
+                      <li key={k}>
+                        {formatDateTime(h.at)} — {h.text} ({h.by})
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <p className="mt-1 text-xs text-ink-3">
                   <Link href={`/crm/clientes/${t.customer.id}`} className="hover:underline">
                     {t.customer.name}

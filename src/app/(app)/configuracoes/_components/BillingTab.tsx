@@ -118,7 +118,7 @@ export function BillingTab({ b }: { b: BillingData }) {
             )}
             <div className="flex flex-wrap gap-2 border-t border-line-2 pt-4">
               {canSubscribe && (
-                <Button disabled={!s.method || pending} onClick={() => cmd({ type: "subscribe" }, "Assinatura ativa. A fatura foi gerada.")}>
+                <Button disabled={!s.method || pending} onClick={() => cmd({ type: "subscribe" }, s.status === "TESTE" ? "Assinatura feita. A fatura foi gerada." : "Fatura gerada. A conta volta a funcionar quando o pagamento for confirmado.")}>
                   Assinar o {p.name}
                 </Button>
               )}

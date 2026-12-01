@@ -43,6 +43,11 @@ export function CustomerProfileView({ p, options, returns, consent, userNames, p
     ];
     return ev.sort((a, b) => b.at.localeCompare(a.at));
   }, [p, returns, consent, userNames]); // eslint-disable-line react-hooks/exhaustive-deps
+  const returnedByOrder = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of returns) m.set(r.orderId, (m.get(r.orderId) ?? 0) + r.revenueCents);
+    return m;
+  }, [returns]);
 
   const toggleConsent = (v: boolean) => run(() => api(`/api/customers/${c.id}/consent`, { body: { allowed: v } }), v ? "Permissão de marketing registrada." : "Permissão de marketing revogada.");
 
@@ -152,7 +157,7 @@ export function CustomerProfileView({ p, options, returns, consent, userNames, p
                     <Th>Data</Th>
                     <Th>Canal</Th>
                     <Th>Itens</Th>
-                    <Th align="right">Total</Th>
+                    <Th align="right">Total líquido</Th>
                     <Th>Status</Th>
                     <Th>Entrega</Th>
                   </tr>
@@ -168,7 +173,10 @@ export function CustomerProfileView({ p, options, returns, consent, userNames, p
                       <Td className="whitespace-nowrap">{formatDate(o.confirmedAt ?? o.createdAt)}</Td>
                       <Td>{CHANNEL_LABEL[o.channel as keyof typeof CHANNEL_LABEL] ?? o.channel}</Td>
                       <Td className="text-ink-2">{o.items.map((i: Any) => `${i.quantity}× ${i.skuSnapshot}`).join(", ")}</Td>
-                      <Td align="right">{formatBRL(o.totalCents)}</Td>
+                      <Td align="right" className="whitespace-nowrap">
+                        {formatBRL(o.totalCents - (returnedByOrder.get(o.id) ?? 0))}
+                        {returnedByOrder.get(o.id) ? <span className="block text-xs text-ink-3">de {formatBRL(o.totalCents)}, com devolução</span> : null}
+                      </Td>
                       <Td>
                         <OrderStatusBadge status={o.status} />
                       </Td>
@@ -215,6 +223,15 @@ export function CustomerProfileView({ p, options, returns, consent, userNames, p
                     </p>
                     <p className="text-ink-2">{t.description}</p>
                     {t.resolution && <p className="mt-1 text-xs text-ok">Resolução: {t.resolution}</p>}
+                    {t.history?.length > 0 && (
+                      <ul className="mt-1 space-y-0.5 text-xs text-ink-3">
+                        {t.history.map((h: Any, k: number) => (
+                          <li key={k}>
+                            {formatDateTime(h.at)} — {h.text} ({h.by})
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                     <p className="mt-1 text-xs text-ink-3">
                       Aberta em {formatDateTime(t.createdAt)}
                       {t.orderId && (

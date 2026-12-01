@@ -80,7 +80,7 @@ function OrdersTab({ orders }: { orders: Any }) {
             ))}
           </Select>
         </Field>
-        <Field label="Período (criação)" htmlFor="v-periodo">
+        <Field label="Período" htmlFor="v-periodo">
           <Select id="v-periodo" value={url.get("periodo")} onChange={(e) => url.set({ periodo: e.target.value })}>
             <option value="">Todo o histórico</option>
             <option value="7d">Últimos 7 dias</option>
@@ -99,7 +99,9 @@ function OrdersTab({ orders }: { orders: Any }) {
           </Select>
         </Field>
       </CardBody>
-      <p className="px-5 py-3 text-[13px] text-ink-3">{orders.total} pedido(s) encontrados</p>
+      <p className="px-5 py-3 text-[13px] text-ink-3">
+        {orders.total === 1 ? "1 pedido" : `${orders.total} pedidos`}, somando <strong className="text-ink">{formatBRL(orders.confirmedNetCents ?? 0)}</strong> em vendas confirmadas
+      </p>
       <Table>
         <thead>
           <tr>
@@ -147,8 +149,8 @@ function OrdersTab({ orders }: { orders: Any }) {
                 ) : o.receiptTracking === "UNKNOWN" ? (
                   <Badge withIcon={false}>Desconhecido</Badge>
                 ) : (
-                  <span className={o.receivedCents >= o.totalCents ? "text-ok" : "text-warn"}>
-                    {formatBRL(o.receivedCents)} / {formatBRL(o.totalCents)}
+                  <span className={o.receivedCents >= o.netCents ? "text-ok" : "text-warn"} title={o.returnedCents ? `Total depois das devoluções: ${formatBRL(o.netCents)}` : undefined}>
+                    {o.receivedCents >= o.netCents ? "pago" : `falta ${formatBRL(o.netCents - o.receivedCents)}`}
                   </span>
                 )}
               </Td>

@@ -2,9 +2,9 @@
 
 import { describeAction, describeEntity } from "@/lib/audit-labels";
 import Link from "next/link";
-import { Ban, Bot, History, ShieldCheck, Zap } from "lucide-react";
+import { Ban, Bot, History, ShieldCheck, Trash2, Zap } from "lucide-react";
 import { AssistantPanel } from "@/components/assistant/AssistantPanel";
-import { Badge, Card, CardHeader, EmptyState, PageHeader } from "@/components/ui";
+import { Badge, Button, Card, CardHeader, EmptyState, PageHeader } from "@/components/ui";
 import { useAssistant } from "@/components/shell/RealShell";
 import { STAFF_SUGGESTIONS } from "@/lib/ai-intents";
 import { formatDateTime } from "@/lib/dates";
@@ -49,7 +49,16 @@ export function AssistenteView({ history, pendingApprovals }: { history: { total
       <PageHeader
         title="Assistente IA"
         subtitle="Pergunte como perguntaria a um colega: o que repor, o que está parado, quem precisa de retorno. A assistente explica os números do sistema e sugere o próximo passo; quem decide é você."
-        actions={<Badge tone={assistant.modeLabel.startsWith("IA simulada") ? "warning" : "purple"}>{assistant.modeLabel}</Badge>}
+        actions={
+          <>
+            <Badge tone={assistant.modeLabel.startsWith("IA simulada") ? "warning" : "purple"}>{assistant.modeLabel}</Badge>
+            {assistant.messages.length > 0 && (
+              <Button variant="secondary" size="sm" icon={<Trash2 className="size-4" />} onClick={assistant.clear}>
+                Limpar conversa
+              </Button>
+            )}
+          </>
+        }
       />
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
         <Card className="flex h-[calc(100vh-230px)] min-h-[520px] flex-col">

@@ -118,7 +118,9 @@ function PublicChatCard({ org }: { org: Any }) {
   const pc = org.settings.publicChat ?? { enabled: false };
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const url = `${origin}/chat/${org.slug}`;
+  const button = `<script src="${origin}/jett-chat.js?loja=${org.slug}" async></script>`;
   const embed = `<iframe src="${url}" title="Atendimento" style="width:100%;max-width:420px;height:620px;border:0;border-radius:16px"></iframe>`;
+  const copy = (text: string, msg: string) => navigator.clipboard?.writeText(text).then(() => toast(msg, "success"));
   return (
     <Card>
       <CardHeader
@@ -141,9 +143,23 @@ function PublicChatCard({ org }: { org: Any }) {
                 </ButtonLink>
               </div>
             </Field>
-            <Field label="Código para colocar no site da loja" htmlFor="pc-embed">
-              <Textarea id="pc-embed" readOnly rows={2} value={embed} className="font-mono text-xs" />
+            <Field label="Botão de chat no site da loja" htmlFor="pc-button" hint="Quem cuida do site cola este código uma vez: aparece um botão no canto da tela que abre o chat.">
+              <div className="flex gap-2">
+                <Textarea id="pc-button" readOnly rows={2} value={button} className="font-mono text-xs" />
+                <Button variant="secondary" className="self-start" onClick={() => copy(button, "Código copiado.")}>
+                  Copiar
+                </Button>
+              </div>
             </Field>
+            <details className="text-[13px] text-ink-2">
+              <summary className="cursor-pointer font-medium text-ink-2">Prefere o chat dentro da página, sem botão?</summary>
+              <div className="mt-2 flex gap-2">
+                <Textarea id="pc-embed" aria-label="Código do chat dentro da página" readOnly rows={2} value={embed} className="font-mono text-xs" />
+                <Button variant="secondary" className="self-start" onClick={() => copy(embed, "Código copiado.")}>
+                  Copiar
+                </Button>
+              </div>
+            </details>
           </div>
         ) : (
           <p className="text-sm text-ink-2">O chat do site está desligado. Para ligar ou mudar a mensagem de boas-vindas, fale com a equipe do Jett.</p>

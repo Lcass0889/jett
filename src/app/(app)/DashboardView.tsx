@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { describeAction, describeEntity } from "@/lib/audit-labels";
+import { describeAction, describeEntity, describeMetadata } from "@/lib/audit-labels";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useNavRouter } from "@/components/shell/nav-progress";
 import { ChevronRight, Clock3, FlaskConical, HeartHandshake, Mail, MessagesSquare, Plus, ShoppingCart } from "lucide-react";
@@ -273,7 +273,10 @@ export function DashboardView(p: {
                         <span className="text-ink">
                           <span className="font-semibold">{a.actorType === "AI" ? "Assistente" : a.actorName}</span> · {describeAction(a.action)}
                         </span>
-                        <span className="block truncate text-[13px] text-ink-3">{describeEntity(a.entityType)}</span>
+                        <span className="block truncate text-[13px] text-ink-3">
+                          {describeEntity(a.entityType)}
+                          {describeMetadata(a.metadata) && ` · ${describeMetadata(a.metadata)}`}
+                        </span>
                       </span>
                     </li>
                   ))}
@@ -383,6 +386,7 @@ function ActivityTable({ rows, full }: { rows: Any[]; full?: boolean }) {
           <Th>Quem</Th>
           <Th>O que aconteceu</Th>
           {full && <Th>Onde</Th>}
+          {full && <Th>Detalhe</Th>}
         </tr>
       </thead>
       <tbody>
@@ -395,11 +399,12 @@ function ActivityTable({ rows, full }: { rows: Any[]; full?: boolean }) {
               {!full && <span className="text-ink-3"> em {describeEntity(a.entityType).toLowerCase()}</span>}
             </Td>
             {full && <Td className="whitespace-nowrap text-ink-2">{describeEntity(a.entityType)}</Td>}
+            {full && <Td className="min-w-[200px] max-w-md break-words text-xs text-ink-2">{describeMetadata(a.metadata) || "—"}</Td>}
           </Tr>
         ))}
         {!rows.length && (
           <tr>
-            <Td colSpan={4}>
+            <Td colSpan={5}>
               <EmptyState title="Nada registrado ainda" description="As ações da equipe e da IA aparecem aqui assim que acontecem." />
             </Td>
           </tr>

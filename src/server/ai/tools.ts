@@ -10,12 +10,15 @@ import type { Ctx } from "../context";
 import { can, type Permission } from "../auth/permissions";
 import { matchProduct, searchKnowledgeEntries } from "@/lib/ai-intents";
 import { FULFILLMENT_LABEL } from "@/lib/constants";
-import { getRules } from "../services/settings";
 import { ensureMetricsFresh } from "../services/intelligence";
 import { listLowStockProducts } from "../services/inventory";
 import { requestApproval } from "../services/approvals";
 import { createEmailDraftTx } from "../services/mailx";
 import { getCustomerProfile } from "../services/crm";
+import { commercialKpis, periodFromPreset } from "../services/dashboard";
+import { getReferenceDate, getRules, getSettings } from "../services/settings";
+import { segmentCustomers } from "../services/segments";
+import { APPROVAL_TYPE_LABEL } from "@/lib/constants";
 import { forbidden } from "../errors";
 
 export type Source = { type: string; label: string; href?: string };
@@ -204,6 +207,8 @@ const getCustomerSummary = tool({
         stats: prof.stats,
         tags: prof.tags,
         openTickets: prof.tickets.filter((t) => t.status !== "ENCERRADA").length,
+        satisfactionAvg: prof.stats.satisfactionAvg,
+        satisfactionCount: prof.stats.satisfactionCount,
         conversations: prof.conversations.length,
       },
       sources: [{ type: "Cliente", label: prof.customer.name, href: `/crm/clientes/${a.customerId}` }],
@@ -234,7 +239,15 @@ const createEmailDraft = tool({
   run: async (ctx, a) => {
     const rules = await getRules(ctx.orgId);
     if (rules["ai.createEmailDrafts"] === "false") throw forbidden("Criação de rascunhos pela IA está desativada nas regras.");
-    const d = await prisma.$transaction((tx) => createEmailDraftTx(tx, { ...ctx, actorType: "AI" }, { customerId: a.customerId, orderId: a.relatedOrderId, type: a.template, createdByAi: true }));
+    // "ULTIMO": a última compra confirmada do cliente (pós-venda e pesquisa falam de um pedido; reativação não)
+    let orderId = a.relatedOrderId;
+    if (orderId === "ULTIMO")
+      orderId =
+        a.template === "REATIVACAO"
+          ? null
+          : (await prisma.order.findFirst({ where: { organizationId: ctx.orgId, customerId: a.customerId, status: "CONFIRMED" }, orderBy: { confirmedAt: "desc" }, select: { id: true } }))?.id ?? null;
+    else if (orderId && !(await prisma.order.count({ where: { id: orderId, organizationId: ctx.orgId, customerId: a.customerId } }))) orderId = null;
+    const d = await prisma.$transaction((tx) => createEmailDraftTx(tx, { ...ctx, actorType: "AI" }, { customerId: a.customerId, orderId, type: a.template, createdByAi: true }));
     return { data: { id: d.id, subject: d.subject, marketing: d.marketing }, sources: [{ type: "MailX", label: `Rascunho: ${d.subject}`, href: `/mailx/${d.id}` }] };
   },
 });
@@ -256,6 +269,109 @@ const createFollowUpTask = tool({
   },
 });
 
+
+const getCommercialPerformance = tool({
+  name: "getCommercialPerformance",
+  description: "Desempenho comercial dos últimos 30 dias: vendas confirmadas, faturamento líquido de devoluções, ticket médio, canais e mais vendidos.",
+  audience: ["STAFF"],
+  level: "AUTO",
+  permission: "reports:read",
+  args: z.object({}),
+  run: async (ctx) => {
+    const k = await commercialKpis(ctx, periodFromPreset(await getReferenceDate(ctx.orgId), "30d"), null);
+    return {
+      data: { ordersCount: k.ordersCount, revenue: k.revenue, avgTicket: k.avgTicket, byChannel: k.byChannel, topProducts: k.topProducts, conversations: k.conversations, autoResolutionRate: k.autoResolutionRate },
+      sources: [{ type: "Relatórios", label: "Abrir relatórios", href: "/?tab=relatorios" }],
+    };
+  },
+});
+
+const listInactiveCustomers = tool({
+  name: "listInactiveCustomers",
+  description: "Clientes sem compra há mais dias que o limite da loja, com a permissão de marketing de cada um.",
+  audience: ["STAFF"],
+  level: "AUTO",
+  permission: "crm:write",
+  args: z.object({ limit: z.number().int().min(1).max(30).default(15) }),
+  run: async (ctx, a) => {
+    const [rows, settings] = await Promise.all([segmentCustomers(ctx.orgId, { type: "TAG", tag: "Inativo" }), getSettings(ctx.orgId)]);
+    return {
+      data: { days: settings.crm.inactiveDays, total: rows.length, withMarketing: rows.filter((c) => c.marketingAllowed && c.email).length, items: rows.slice(0, a.limit).map((c) => ({ id: c.id, name: c.name, marketingAllowed: c.marketingAllowed })) },
+      sources: [{ type: "CRM", label: "Ver clientes", href: "/crm" }],
+    };
+  },
+});
+
+const listPendingApprovals = tool({
+  name: "listPendingApprovals",
+  description: "Aprovações esperando decisão de gestor ou administrador.",
+  audience: ["STAFF"],
+  level: "AUTO",
+  permission: "approvals:review",
+  args: z.object({}),
+  run: async (ctx) => {
+    const rows = await prisma.approvalRequest.findMany({ where: { organizationId: ctx.orgId, state: "PENDENTE" }, orderBy: { createdAt: "asc" }, take: 20 });
+    return {
+      data: rows.map((r) => ({ type: APPROVAL_TYPE_LABEL[r.actionType] ?? r.actionType, reason: r.reason, createdAt: r.createdAt, byAi: r.requestedByType === "AI" })),
+      sources: [{ type: "Aprovações", label: "Abrir aprovações", href: "/configuracoes?tab=aprovacoes" }],
+    };
+  },
+});
+
+const listCostRecovery = tool({
+  name: "listCostRecovery",
+  description: "Lotes com a pior recuperação de custo (comercial = receita líquida ÷ custo original; financeira = recebido ÷ custo original).",
+  audience: ["STAFF"],
+  level: "AUTO",
+  permission: "inventory:costs",
+  args: z.object({ limit: z.number().int().min(1).max(20).default(8) }),
+  run: async (ctx, a) => {
+    await ensureMetricsFresh(ctx.orgId);
+    const rows = await prisma.lotMetric.findMany({ where: { organizationId: ctx.orgId, originalCostCents: { gt: 0 } }, orderBy: { commercialBp: { sort: "asc", nulls: "first" } }, take: a.limit });
+    return {
+      data: rows.map((l) => ({ sku: l.sku, commercialBp: l.commercialBp, financialBp: l.financialBp, financialStatus: l.financialStatus, productId: l.productId })),
+      sources: [{ type: "Inventário inteligente", label: "Abrir visão geral do estoque", href: "/inventario?tab=visao" }],
+    };
+  },
+});
+
+const getCampaignAudience = tool({
+  name: "getCampaignAudience",
+  description: "Para um SKU: estoque, capital a custo, margem unitária ao preço atual e quantos clientes interessados podem receber campanha (com permissão de marketing).",
+  audience: ["STAFF"],
+  level: "AUTO",
+  permission: "inventory:costs",
+  args: z.object({ sku: z.string().min(1).max(60).nullable().default(null) }),
+  run: async (ctx, a) => {
+    await ensureMetricsFresh(ctx.orgId);
+    let product = a.sku ? await prisma.product.findFirst({ where: { organizationId: ctx.orgId, sku: a.sku.toUpperCase() } }) : null;
+    if (!product) {
+      // sem SKU: o lote pago e parado de maior capital
+      const lot = await prisma.lotMetric.findFirst({ where: { organizationId: ctx.orgId, flags: { contains: "|PAGO_PARADO|" } }, orderBy: { capitalCents: "desc" } });
+      if (lot) product = await prisma.product.findFirst({ where: { id: lot.productId, organizationId: ctx.orgId } });
+    }
+    if (!product) return { data: null, sources: [] };
+    const [lots, people] = await Promise.all([
+      prisma.lotMetric.findMany({ where: { organizationId: ctx.orgId, productId: product.id } }),
+      segmentCustomers(ctx.orgId, { type: "INTERESSE_PRODUTO", productId: product.id }),
+    ]);
+    const unitCost = lots.find((l) => l.unitCostCents != null)?.unitCostCents ?? null;
+    return {
+      data: {
+        sku: product.sku,
+        name: product.name,
+        priceCents: product.priceCents,
+        units: lots.reduce((t, l) => t + l.quantityRemaining, 0),
+        capitalCents: lots.reduce((t, l) => t + (l.capitalCents ?? 0), 0),
+        unitCostCents: unitCost,
+        eligible: people.filter((c) => c.marketingAllowed && c.email).length,
+        blocked: people.filter((c) => !c.marketingAllowed || !c.email).length,
+      },
+      sources: [{ type: "MailX", label: "Criar campanha no MailX", href: `/mailx?tab=campanhas&novo=${product.id}` }],
+    };
+  },
+});
+
 export const TOOLS = {
   searchProducts,
   getOrderStatus,
@@ -270,6 +386,11 @@ export const TOOLS = {
   listPendingConversations,
   createEmailDraft,
   createFollowUpTask,
+  getCommercialPerformance,
+  listInactiveCustomers,
+  listPendingApprovals,
+  listCostRecovery,
+  getCampaignAudience,
 } as const;
 
 export type ToolName = keyof typeof TOOLS;

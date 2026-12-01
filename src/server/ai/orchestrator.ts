@@ -8,7 +8,7 @@ import { AppError } from "../errors";
 import { audit, trackUsage } from "../audit/audit";
 import { formatBRL, formatBp } from "@/lib/money";
 import { formatDate } from "@/lib/dates";
-import { DUE_RISK_LABEL, SUPPLIER_STATUS_LABEL } from "@/lib/constants";
+import { CHANNEL_LABEL, DUE_RISK_LABEL, SUPPLIER_STATUS_LABEL } from "@/lib/constants";
 import { normalize } from "@/lib/ai-intents";
 import { getRules, getSettings } from "../services/settings";
 import { executeTool, toolSchema, toolSpecs, type Source } from "./tools";
@@ -387,11 +387,31 @@ function composeStaff(plan: Plan, rs: R[], c: { customerName: string | null; rul
       const lines = [...d.low.map((x: any) => `• ${x.sku} — saldo ${x.quantity} (mínimo ${x.min})`), ...d.replenish.filter((r: any) => !d.low.some((l: any) => l.sku === r.sku)).map((r: any) => `• ${r.sku} — saldo ${r.balance}, ${r.unitsSoldWindow} vendidas na janela, cobertura ${r.coverageDays == null ? "sem previsão" : `${Math.round(r.coverageDays)} dias`}`)];
       return lines.length ? `Produtos que merecem reposição:\n${lines.join("\n")}\n\nNenhuma compra é feita automaticamente.` : "Nenhum produto ativo abaixo do mínimo ou com cobertura curta.";
     }
-    case "ESTOQUE_PARADO":
     case "CAMPANHA": {
+      const d = find(rs, "getCampaignAudience");
+      if (!d) return "Não identifiquei o produto. Informe o SKU (ex.: “sugira uma campanha para o TRAIL-X-40”).";
+      const margin = d.unitCostCents != null ? `Margem bruta unitária ao preço atual: ${formatBRL(d.priceCents - d.unitCostCents)} (${Math.round(((d.priceCents - d.unitCostCents) / d.priceCents) * 100)}%).` : "Custo desconhecido: margem N/D.";
+      return `Sugestão para ${d.sku} (${d.name}): ${d.units} un. em estoque, ${formatBRL(d.capitalCents)} a custo. ${margin} Público com interesse (compras na mesma linha ou conversas sobre o produto): ${d.eligible} pode(m) receber, ${d.blocked} sem permissão de marketing ou sem e-mail (não recebem). Recomendo um rascunho de campanha no MailX: o gestor confere desconto, conteúdo e público antes de aprovar. Nenhum preço é alterado automaticamente.`;
+    }
+    case "DESEMPENHO": {
+      const d = find(rs, "getCommercialPerformance");
+      if (!d) return "Não foi possível consultar o desempenho.";
+      return `Últimos 30 dias: ${d.ordersCount} venda(s) confirmada(s), faturamento líquido ${formatBRL(d.revenue)}, ticket médio ${d.avgTicket != null ? formatBRL(d.avgTicket) : "—"}. Canais: ${d.byChannel.map((c: any) => `${CHANNEL_LABEL[c.channel as keyof typeof CHANNEL_LABEL] ?? c.channel} ${formatBRL(c.cents)}`).join("; ") || "—"}. Mais vendidos: ${d.topProducts.map((p: any) => `${p.sku} (${p.qty})`).join(", ") || "—"}. Atendimentos: ${d.conversations}${d.autoResolutionRate != null ? `, ${Math.round(d.autoResolutionRate * 100)}% resolvidos só pela IA` : ""}.`;
+    }
+    case "CLIENTES_INATIVOS": {
+      const d = find(rs, "listInactiveCustomers");
+      if (!d) return "Não foi possível consultar os clientes.";
+      if (!d.total) return "Nenhum cliente inativo pelo critério atual.";
+      return `Clientes inativos (sem compra há mais de ${d.days} dias): ${d.total}, dos quais ${d.withMarketing} permitem marketing.\n${d.items.map((c: any) => `• ${c.name} — marketing ${c.marketingAllowed ? "permitido" : "não permitido"}`).join("\n")}${d.total > d.items.length ? `\n… e mais ${d.total - d.items.length}.` : ""}\n\nSugestão: rascunho de reativação só para quem permitiu marketing.`;
+    }
+    case "APROVACOES": {
+      const d = find(rs, "listPendingApprovals");
+      if (!d) return "Não foi possível consultar as aprovações.";
+      if (!d.length) return "Nenhuma aprovação pendente.";
+      return `Aprovações pendentes:\n${d.map((a: any) => `• ${a.type}: ${a.reason}${a.byAi ? " (pedida pela IA)" : ""}`).join("\n")}`;
+    }
+    case "ESTOQUE_PARADO": {
       const d = find(rs, "listStagnantStock");
-      const si = find(rs, "getStockIntelligence");
-      if (si) return explainSku(si) + (plan.intent === "CAMPANHA" ? "\n\nSugestão: criar rascunho de campanha no MailX para clientes com interesse e permissão de marketing; o gestor confere desconto, margem, conteúdo e público antes de aprovar." : "");
       if (!d?.length) return "Não há lotes parados pelos critérios atuais.";
       return `Lotes parados (maior capital primeiro):\n${d.map((r: any) => `• ${r.sku} (${r.warehouse}) — ${r.qty} un., ${formatBRL(r.capitalCents)} a custo, ${r.ageDays ?? "?"} dias, fornecedor: ${SUPPLIER_STATUS_LABEL[r.supplierStatus]}`).join("\n")}\n\nAções possíveis: promoção/kit, campanha para interessados, transferência ou revisão de compras. Nada é executado automaticamente.`;
     }
@@ -402,6 +422,11 @@ function composeStaff(plan: Plan, rs: R[], c: { customerName: string | null; rul
     }
     case "RECUPERACAO":
     case "EXPLICAR_SKU": {
+      const rec = find(rs, "listCostRecovery");
+      if (rec) {
+        if (!rec.length) return "Ainda não há lotes com custo de compra para medir a recuperação.";
+        return `Recuperação de custo por lote (comercial = receita líquida ÷ custo original; financeira = recebimentos ÷ custo original), piores primeiro:\n${rec.map((l: any) => `• ${l.sku}: comercial ${formatBp(l.commercialBp)}, financeira ${l.financialBp != null ? formatBp(l.financialBp) : l.financialStatus === "NAO_MENSURADO" ? "não mensurada" : "N/D"}`).join("\n")}\n\nPagar o fornecedor não significa que a mercadoria se pagou com vendas.`;
+      }
       const si = find(rs, "getStockIntelligence");
       if (!si) return "Informe um SKU válido (ex.: “explique o SKU CORTA-VENTO-M”).";
       return explainSku(si);
@@ -409,7 +434,7 @@ function composeStaff(plan: Plan, rs: R[], c: { customerName: string | null; rul
     case "RESUMO_CLIENTE": {
       const d = find(rs, "getCustomerSummary");
       if (!d) return "Qual cliente? Informe o nome ou abra o perfil do cliente.";
-      return `${d.name}: ${d.stats.orders} compra(s), total ${formatBRL(d.stats.totalCents)}, última compra ${d.stats.lastPurchase ? formatDate(d.stats.lastPurchase) : "—"}. Etiquetas: ${d.tags.join(", ") || "—"}. ${d.conversations} conversa(s), ${d.openTickets} solicitação(ões) em aberto. Marketing: ${d.marketingAllowed ? "permitido" : "não permitido"}.`;
+      return `${d.name}: ${d.stats.orders} compra(s), total ${formatBRL(d.stats.totalCents)}, última compra ${d.stats.lastPurchase ? formatDate(d.stats.lastPurchase) : "—"}. Etiquetas: ${d.tags.join(", ") || "—"}. ${d.conversations} conversa(s), ${d.openTickets} solicitação(ões) em aberto, satisfação ${d.satisfactionCount ? `${d.satisfactionAvg.toFixed(1)} (${d.satisfactionCount} resp.)` : "sem respostas"}. Marketing: ${d.marketingAllowed ? "permitido" : "não permitido"}.`;
     }
     case "CRIAR_EMAIL": {
       const d = find(rs, "createEmailDraft");
@@ -426,7 +451,7 @@ function composeStaff(plan: Plan, rs: R[], c: { customerName: string | null; rul
       return `Atendimentos pendentes:\n${d.map((x: any) => `• ${x.customer} — ${x.subject ?? "sem assunto"} (${x.status === "WAITING_HUMAN" ? "aguardando humano" : "com atendente"}${x.reason ? `: ${x.reason}` : ""})`).join("\n")}`;
     }
     default:
-      return "Ainda não sei responder isso no modo demonstração. Posso ajudar com: reposição, estoque parado/pago, vencimentos de fornecedor, recuperação de custo, explicação de SKU, resumo de cliente, rascunho de e-mail, tarefas e atendimentos pendentes.";
+      return "Ainda não sei responder isso. Posso ajudar com: reposição, estoque parado ou pago e parado, vencimentos de fornecedor, recuperação de custo, explicação de um produto (pelo código), resumo de cliente, rascunho de e-mail, tarefas, atendimentos pendentes, clientes inativos, aprovações pendentes, campanha para um produto e desempenho das vendas.";
   }
 }
 
