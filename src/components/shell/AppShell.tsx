@@ -223,8 +223,8 @@ export function AppShell({
       if (layoutTimer.current) clearTimeout(layoutTimer.current);
       if (v) setLayoutOpen(true);
       else {
-        // recolheu: as listas abertas fecham junto; ao abrir de novo, o menu aparece limpo
-        setOpenGroup(null);
+        // recolheu: fecha as outras listas, mas a da área em que a pessoa está continua aberta
+        setOpenGroup(currentGroup.current);
         layoutTimer.current = setTimeout(() => setLayoutOpen(false), SLIDE_MS);
       }
     }, ms);
@@ -294,12 +294,17 @@ export function AppShell({
   };
   const current = [...mainNav, ...AUX_NAV].find((n) => isActive(n.href));
   // grupo aberto no menu: começa no módulo atual e acompanha a navegação
-  const [openGroup, setOpenGroup] = useState<string | null>(autoCollapse ? null : (current?.href ?? null));
+  const currentHref = current && navSubitems?.[current.href] ? current.href : null;
+  const [openGroup, setOpenGroup] = useState<string | null>(currentHref);
+  const currentGroup = useRef<string | null>(currentHref);
+  useEffect(() => {
+    currentGroup.current = currentHref;
+  }, [currentHref]);
   const [lastPath, setLastPath] = useState(pathname);
   if (lastPath !== pathname) {
     setLastPath(pathname);
-    // com o menu recolhido sozinho, trocar de tela não reabre lista nenhuma
-    if (current && navSubitems?.[current.href] && !(autoCollapse && !peek)) setOpenGroup(current.href);
+    // a lista da área atual fica aberta (também com o menu recolhido sozinho)
+    if (currentHref) setOpenGroup(currentHref);
   }
 
   const navLink = (n: NavEntry) => {
