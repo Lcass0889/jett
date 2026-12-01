@@ -29,11 +29,11 @@ export function AdminShell({ name, email, pendingPayments, children }: { name: s
           key={n.href}
           href={`${base}${n.href}`}
           onClick={() => setOpen(false)}
-          className={cx("flex items-center gap-3 rounded-lg px-3 py-2.5 text-[14px] font-medium transition-colors", active(n.href) ? "bg-white/[0.1] text-white" : "text-sidebar-text hover:bg-white/[0.06] hover:text-white")}
+          className={cx("flex items-center gap-3 rounded-lg px-3 py-2.5 text-[14px] font-medium transition-colors", active(n.href) ? "bg-white/[0.16] text-white" : "text-sidebar-text hover:bg-white/[0.06] hover:text-white")}
         >
           <n.icon className="size-[18px]" aria-hidden />
           <span className="flex-1">{n.label}</span>
-          {n.href === "/pagamentos" && pendingPayments > 0 && <span className="rounded-full bg-[var(--jett-sky)] px-1.5 text-[11px] font-semibold text-white">{pendingPayments}</span>}
+          {n.href === "/pagamentos" && pendingPayments > 0 && <span className="rounded-full bg-white px-1.5 text-[11px] font-semibold text-[#1b78b5]">{pendingPayments}</span>}
         </Link>
       ))}
     </nav>

@@ -352,19 +352,18 @@
 /*
  * Identidade Jett (brand/jett/GUIA.md), polida com a skill impeccable, só em /mockup-jett.
  * Mesma estrutura do sistema (menu escuro, faixa de boas-vindas, Manrope); o roxo vira azul.
- * Azul da marca #2E9CDE (escolhido pela usuária em 26/11): fundo de botões, aba ativa, gráficos e logo,
- * sempre com texto marinho (4,8:1); com branco daria 3:1, abaixo do mínimo. Textos e links em azul
- * usam o tom escuro da mesma cor (#18699A, 6:1 no branco).
+ * Desde 30/11 a usuária pediu um azul só, #1B78B5, no lugar do marinho e do azul-claro: menu, faixa de
+ * boas-vindas, botões, aba ativa, gráficos e links, sempre com texto branco por cima (4,8:1).
  */
 [data-skin="jett"] {
-  --color-brand: #2e9cde;
-  --color-brand-600: #4aaae4;
-  --color-brand-700: #18699a;
+  --color-brand: #1b78b5;
+  --color-brand-600: #2186c7;
+  --color-brand-700: #1b78b5;
   --color-brand-50: #e9f5fc;
   --color-brand-100: #d3eaf8;
-  --color-sidebar: #0e2a47;
-  --color-sidebar-2: #173a5e;
-  --color-sidebar-text: #b3c5d8;
+  --color-sidebar: #1b78b5;
+  --color-sidebar-2: #2186c7;
+  --color-sidebar-text: #e3f0f9;
   --color-canvas: #f5f8fb;
   --color-surface: #ffffff;
   --color-ink: #10243a;
@@ -372,32 +371,36 @@
   --color-ink-3: #5e7085;
   --color-line: #dde5ee;
   --color-line-2: #edf2f7;
-  --color-info: #18699a;
+  --color-info: #1b78b5;
   --color-info-50: #e9f5fc;
-  --jett-sky: #2e9cde;
+  --jett-sky: #1b78b5;
   --jett-sky-soft: #74c0ec;
   /* gráficos: barras no azul da marca (3:1 no branco); a linha de atendimentos em marinho */
-  --chart-brand: #2e9cde;
-  --chart-second: #0e2a47;
-  --chart-muted: #0e2a47;
+  --chart-brand: #1b78b5;
+  --chart-second: #5fb3e6;
+  --chart-muted: #9fb8cc;
   --chart-grid: #edf2f7;
   --chart-axis: #5e7085;
   --chart-tooltip-border: #dde5ee;
   --shadow-pop: 0 12px 32px -8px rgba(14, 42, 71, 0.18), 0 2px 6px rgba(14, 42, 71, 0.06);
-  -webkit-tap-highlight-color: rgba(46, 156, 222, 0.14);
+  -webkit-tap-highlight-color: rgba(27, 120, 181, 0.14);
   accent-color: var(--color-brand);
 }
-/* Fundo azul da marca leva texto e ícone marinho (4,8:1); ao pressionar, um tom acima, nunca mais escuro. */
+/* Fundo azul da marca (#1B78B5) leva texto e ícone brancos (4,8:1); ao pressionar, um tom mais escuro. */
 [data-skin="jett"] .bg-brand {
-  color: var(--color-sidebar);
+  color: #fff;
 }
 [data-skin="jett"] .bg-brand:active {
-  background-color: #2591d2;
+  background-color: #176aa0;
 }
-/* Contadores do menu recolhido (selo azul): número em marinho também. */
+/* Contadores do menu recolhido: no menu azul o selo é branco com número azul. */
 @media (min-width: 1024px) {
   [data-skin="jett"] .lg\:bg-brand {
-    color: var(--color-sidebar);
+    color: #fff;
+  }
+  [data-skin="jett"] .bg-sidebar .lg\:bg-brand {
+    background-color: #fff;
+    color: var(--color-brand);
   }
 }
 /* Texto na cor da marca usa o tom escuro (6:1 no branco). */
@@ -412,7 +415,17 @@
 [data-skin="jett"] nav[aria-label="Módulos"] a[aria-current="page"]::before {
   display: none;
 }
-/* Foco visível também sobre o marinho (menu e faixa de boas-vindas): anel azul-claro. */
+/* Menu azul: item ativo com fundo branco translúcido e ícone branco; passar o mouse clareia de leve. */
+[data-skin="jett"] nav[aria-label="Módulos"] a[aria-current="page"] {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+[data-skin="jett"] nav[aria-label="Módulos"] a[aria-current="page"] svg {
+  color: #fff;
+}
+[data-skin="jett"] nav[aria-label="Módulos"] a:not([aria-current="page"]):hover {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+/* Foco visível também sobre o azul (menu e faixa de boas-vindas): anel azul-claro. */
 [data-skin="jett"] .bg-sidebar *:focus-visible {
   outline-color: var(--jett-sky-soft);
 }

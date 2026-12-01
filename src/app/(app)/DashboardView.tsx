@@ -107,7 +107,7 @@ export function DashboardView(p: {
               <span className="inline-block first-letter:uppercase">{p.todayLabel}.</span> {hojeFrase}
             </p>
             <div className="mt-5 grid grid-cols-1 gap-2 sm:flex sm:flex-wrap lg:mt-6 [&>*]:justify-center">
-              <ButtonLink href="/vendas/nova" variant="primary" className="bg-[var(--jett-sky)] font-semibold text-sidebar hover:bg-[#4aaae4] active:bg-[#2591d2]" icon={<ShoppingCart className="size-4" aria-hidden />}>
+              <ButtonLink href="/vendas/nova" variant="primary" className="!bg-white font-semibold !text-[#1b78b5] hover:!bg-[#eaf4fb] active:!bg-[#d9ecf8]" icon={<ShoppingCart className="size-4" aria-hidden />}>
                 Registrar venda
               </ButtonLink>
               <Link href="/atendimento?nova=1" className="inline-flex h-10 items-center rounded-lg border border-white/30 px-4 text-sm font-medium text-white transition-colors hover:bg-white/10">

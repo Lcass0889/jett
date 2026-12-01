@@ -138,7 +138,7 @@ export default function DashboardPage() {
               {jett && <span className="first-letter:uppercase inline-block">{today}.</span>} {hojeFrase}
             </p>
             <div className="mt-5 flex flex-wrap gap-2 lg:mt-auto lg:pt-6 jt:grid jt:grid-cols-1 jt:sm:flex jt:lg:mt-6 jt:lg:pt-0 jt:[&>*]:justify-center">
-              <ButtonLink href={`${B}/vendas/nova`} variant="primary" className="jt:bg-[var(--jett-sky)] jt:font-semibold jt:text-sidebar jt:hover:bg-[#4aaae4] jt:active:bg-[#2591d2]" icon={<ShoppingCart className="size-4" aria-hidden />}>
+              <ButtonLink href={`${B}/vendas/nova`} variant="primary" className="jt:!bg-white jt:font-semibold jt:!text-[#1b78b5] jt:hover:!bg-[#eaf4fb] jt:active:!bg-[#d9ecf8]" icon={<ShoppingCart className="size-4" aria-hidden />}>
                 Registrar venda
               </ButtonLink>
               <Link href={`${B}/atendimento?nova=1`} className="inline-flex h-10 items-center rounded-lg border border-white/15 px-4 text-sm font-medium text-white transition-colors hover:bg-white/10 jt:border-white/30">

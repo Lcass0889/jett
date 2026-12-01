@@ -610,7 +610,7 @@ function Hero({ links }: { links: HomeLinks }) {
           <p data-enter className="inline-flex items-center gap-2 rounded-full border border-white/80 bg-white/70 px-3 py-1 text-[13px] font-semibold text-[#1b78b5] backdrop-blur">
             <span className="size-1.5 rounded-full bg-[#1b78b5]" aria-hidden /> Para lojas online e lojas de rua
           </p>
-          <h1 id="hero-title" data-enter className="mt-5 text-[40px] font-bold leading-[1.05] tracking-[-0.025em] text-sidebar sm:text-[54px] lg:text-[60px]">
+          <h1 id="hero-title" data-enter className="mt-5 text-[40px] font-bold leading-[1.05] tracking-[-0.025em] text-[#0e2a47] sm:text-[54px] lg:text-[60px]">
             Atendimento com IA, vendas e estoque da sua loja.
           </h1>
           <p data-enter className="mt-5 max-w-lg text-[17px] leading-relaxed text-ink-2">
@@ -860,7 +860,7 @@ function Overview() {
     <section aria-labelledby="visao-title" className="bg-white py-16 sm:py-20">
       <div className={WRAP}>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <h2 id="visao-title" className="max-w-xl text-[26px] font-bold leading-tight tracking-[-0.018em] text-sidebar sm:text-[30px]">
+          <h2 id="visao-title" className="max-w-xl text-[26px] font-bold leading-tight tracking-[-0.018em] text-[#0e2a47] sm:text-[30px]">
             Um sistema só para atender, vender e repor.
           </h2>
           <p className="max-w-sm text-[15px] leading-relaxed text-ink-2">Tudo conversa entre si: a venda baixa o estoque, o estoque abastece a resposta da IA, a conversa vira histórico do cliente.</p>
@@ -1751,7 +1751,7 @@ function Agents() {
 
         <div className="mt-16 border-t border-line pt-10">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-            <h3 className="text-[22px] font-bold tracking-[-0.015em] text-sidebar">Automações que trabalham por você</h3>
+            <h3 className="text-[22px] font-bold tracking-[-0.015em] text-[#0e2a47]">Automações que trabalham por você</h3>
             <p className="text-sm text-ink-3">Liga e desliga quando quiser. Nada sai para o cliente sem a regra que você escolheu.</p>
           </div>
           <ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -1827,7 +1827,7 @@ function Pricing({ links }: { links: HomeLinks }) {
             <div>
               <p className="text-sm font-bold text-[#1b78b5]">Plano Jett</p>
               <p className="mt-2 flex items-baseline gap-1.5">
-                <span className="font-figures text-5xl font-bold tracking-tight text-sidebar">{price}</span>
+                <span className="font-figures text-5xl font-bold tracking-tight text-[#0e2a47]">{price}</span>
                 <span className="text-ink-3">/mês</span>
               </p>
               <p className="mt-1 text-sm text-ink-3">Cobrado todo mês, por Pix. Cancele quando quiser.</p>
@@ -1906,7 +1906,7 @@ function Close({ links }: { links: HomeLinks }) {
       <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_center,rgba(255,255,255,0.94)_0%,rgba(255,255,255,0.86)_45%,rgba(255,255,255,0.55)_100%)]" />
       <div className={`${WRAP} flex min-h-[80svh] flex-col items-center justify-center py-24 text-center`}>
         <JettMark className="h-12 w-auto text-[#1b78b5]" />
-        <h2 id="fim-title" className="mt-6 max-w-3xl text-[38px] font-bold leading-[1.05] tracking-[-0.025em] text-sidebar sm:text-[56px]">
+        <h2 id="fim-title" className="mt-6 max-w-3xl text-[38px] font-bold leading-[1.05] tracking-[-0.025em] text-[#0e2a47] sm:text-[56px]">
           Sua loja atendendo, vendendo e repondo no mesmo lugar.
         </h2>
         <p className="mt-5 max-w-xl text-[17px] leading-relaxed text-ink-2">Crie a conta em poucos minutos, pague por Pix e conecte a loja virtual. A equipe entra assim que o acesso for liberado.</p>
@@ -1979,7 +1979,7 @@ const HOME_CSS = `
 .home-menu-veil[data-open] { opacity: 1; pointer-events: auto; }
 .home-screen { display: flex; align-items: center; min-height: 100svh; padding-block: 6rem; }
 @media (max-width: 1023px) { .home-screen { min-height: 0; padding-block: 4rem; } }
-.home-h2 { font-size: clamp(32px, 4vw, 46px); line-height: 1.08; letter-spacing: -0.022em; font-weight: 700; color: var(--color-sidebar); text-wrap: balance; }
+.home-h2 { font-size: clamp(32px, 4vw, 46px); line-height: 1.08; letter-spacing: -0.022em; font-weight: 700; color: #0e2a47; text-wrap: balance; }
 .home-lead { margin-top: 1.25rem; max-width: 34rem; font-size: 17px; line-height: 1.65; color: var(--color-ink-2); text-wrap: pretty; }
 .home h1 { text-wrap: balance; }
 .home-kicker { font-size: 13px; font-weight: 700; letter-spacing: .02em; color: #1b78b5; display: inline-flex; align-items: center; gap: .5rem; }

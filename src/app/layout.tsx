@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   icons: { icon: "/jett-icon.svg" },
 };
 
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#0e2a47" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#1b78b5" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
